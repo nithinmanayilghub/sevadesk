@@ -20,6 +20,7 @@ from opentelemetry import trace
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, FieldError, NotFound
+from app.core.versions import mark_conversation_changed
 
 # Import the modules, not the functions, so every call goes through <module>_service.<name>.
 from app.modules.accounts import service as accounts_service
@@ -192,6 +193,7 @@ def _create_confirmed(session: Session, choice: BookingChoice, who: BookingFor) 
             expires_at=None,
         )
     )
+    _mark_chat_changed(session, row)
     # A note in this request's trace: no ids, no name, no phone (AD-13).
     trace.get_current_span().add_event(
         "booking.created", {"state": row.state, "from_conversation": who.conversation_id is not None}
@@ -242,8 +244,20 @@ def _move_state(session: Session, actor: Actor, booking_id: uuid.UUID, to_state:
             raise NotFound()
         raise BookingStateChanged(row.state)
     # A note in this request's trace: no ids, no personal data (AD-13).
+    row = bookings.get_or_raise(booking_id)
+    _mark_chat_changed(session, row)
     trace.get_current_span().add_event("booking.state_changed", {"from": "confirmed", "to": to_state})
-    return _to_out(bookings.get_or_raise(booking_id))
+    return _to_out(row)
+
+
+def _mark_chat_changed(session: Session, row: Booking) -> None:
+    """A Booking on a chat changes what that chat's poll can show: bump its version (AD-7).
+
+    Every Booking write calls this. The bump happens only at commit (core/versions.py), so a
+    refused write never bumps. A phone-in Booking has no chat, so there is nothing to bump.
+    """
+    if row.conversation_id is not None:
+        mark_conversation_changed(session, row.conversation_id)
 
 
 def delete_for_customer(
