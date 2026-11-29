@@ -2,6 +2,7 @@
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, field_validator
 from pydantic_core import PydanticCustomError
@@ -80,6 +81,10 @@ class CustomerFacts:
 
     name: str | None
     phone: str | None
+
+
+# The two Calendar views (story 5.4): one day, or Monday to Sunday.
+CalendarView = Literal["day", "week"]
 
 
 class CalendarBooking(BaseModel):

@@ -10,6 +10,8 @@
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.routing import APIRoute, iter_route_contexts
@@ -467,6 +469,21 @@ def check_complete_booking(owners: TwoOwners) -> None:
     _b_booking_is_still_confirmed_after(owners, "complete")
 
 
+def check_get_calendar(owners: TwoOwners) -> None:
+    # A and B each book a job. A asks for the week of A's own job (a fixed day, so the answer is
+    # never empty by chance): A's job is in it, B's is not.
+    a_service, a_start = _ready_shop(owners.a)
+    b_service, b_start = _ready_shop(owners.b)
+    a_job = _phone_in(owners.a, a_service, a_start)
+    b_job = _phone_in(owners.b, b_service, b_start)
+    assert a_job.status_code == b_job.status_code == 201
+    a_day = datetime.fromisoformat(a_start).astimezone(ZoneInfo("Asia/Kolkata")).date().isoformat()
+    body = owners.a.get("/api/v1/calendar", params={"view": "week", "day": a_day}).json()
+    ids = [row["booking_id"] for row in body["bookings"]]
+    assert a_job.json()["booking_id"] in ids
+    assert b_job.json()["booking_id"] not in ids
+
+
 NO_TENANT_DATA: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/hello"): "a fixed greeting; reads no Business data",
     ("GET", "/api/health"): "is the server up; reads no Business data",
@@ -510,6 +527,7 @@ ISOLATION_CHECKS: dict[tuple[str, str], Callable[[TwoOwners], None]] = {
     ("POST", "/api/v1/inbox/conversations/{conversation_id}/bookings"): check_create_conversation_booking,
     ("POST", "/api/v1/bookings/{booking_id}/cancel"): check_cancel_booking,
     ("POST", "/api/v1/bookings/{booking_id}/complete"): check_complete_booking,
+    ("GET", "/api/v1/calendar"): check_get_calendar,
 }
 
 

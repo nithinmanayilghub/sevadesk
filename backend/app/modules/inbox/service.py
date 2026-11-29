@@ -5,6 +5,7 @@
 #   AR-15; a unit test guards this). reply / take_over / give_back call them (story 4.4).
 # - customer_details / delete_customer: the Customer detail sheet and the DPDP delete (story 4.5).
 # - create_phone_booking / create_conversation_booking: a team member books a job (story 5.2).
+# - calendar: the Calendar's jobs from bookings, plus each Customer's name and phone (story 5.4).
 #
 # This file is channel-neutral (NFR-9): it gets a Channel (channel.py) and never sees a
 # cookie or a phone number. No commit here: the request owns the transaction (AD-15).
@@ -12,6 +13,7 @@
 # Lock order: the Channel takes its own locks first (webchat: the visitor-token row), then
 # returns the Conversation row locked. Any new flow takes them in the same order.
 import uuid
+from datetime import date
 
 from opentelemetry import trace
 from sqlalchemy.orm import Session
@@ -24,7 +26,7 @@ from app.core.versions import mark_conversation_changed
 from app.modules.accounts import service as accounts_service
 from app.modules.accounts.schemas import Actor, Permission
 from app.modules.bookings import service as bookings_service
-from app.modules.bookings.schemas import BookingFor, BookingOut
+from app.modules.bookings.schemas import BookingFor, BookingOut, CalendarOut, CalendarView, CustomerFacts
 from app.modules.business import service as business_service
 from app.modules.inbox.channel import Channel
 from app.modules.inbox.models import Conversation, Customer, Message, VisitorToken
@@ -406,3 +408,22 @@ def create_conversation_booking(
         return BookingFor(customer_id=conversation.customer_id, conversation_id=conversation.id)
 
     return bookings_service.book_for_customer(session, actor, data, chat_customer)
+
+
+# ---------------------------------------------------------------- The Calendar (story 5.4, FR-26)
+
+
+def calendar(session: Session, actor: Actor, view: CalendarView, day: date | None) -> CalendarOut:
+    """The jobs of one Calendar view, with each Customer's name and phone.
+
+    bookings owns the Calendar (the Role check, the own-jobs filter, the window); inbox owns
+    Customers. So inbox hands bookings a lookup, and bookings calls it AFTER its filter, with
+    only the Customer ids of the jobs this Actor may see. No name or phone in any trace (AD-13).
+    """
+
+    def describe_customers(ids: set[uuid.UUID]) -> dict[uuid.UUID, CustomerFacts]:
+        return {
+            row.id: CustomerFacts(name=row.name, phone=row.phone) for row in CustomerRepository(session).by_ids(ids)
+        }
+
+    return bookings_service.list_calendar(session, actor, view, day, describe_customers)

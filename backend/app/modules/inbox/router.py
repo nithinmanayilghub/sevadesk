@@ -25,7 +25,11 @@
 # Bookings made by the team (story 5.2, FR-27), Owner and Staff. 409 = the time is taken.
 # - POST /api/v1/inbox/phone-bookings: for a Customer who phoned (found or made by phone).
 # - POST /api/v1/inbox/conversations/{id}/bookings: from a chat (any state), for its Customer.
+#
+# The Calendar (story 5.4, FR-26), every Role (a Technician-only User gets only their own jobs):
+# - GET /api/v1/calendar?view=day|week&day=YYYY-MM-DD: the jobs, with Customer names and phones.
 import uuid
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response
@@ -35,7 +39,7 @@ from app.core.db import SessionDep
 from app.core.errors import ErrorEnvelope
 from app.core.tokens import new_token
 from app.modules.accounts.dependencies import ActorDep
-from app.modules.bookings.schemas import BookingOut
+from app.modules.bookings.schemas import BookingOut, CalendarOut, CalendarView
 from app.modules.business.dependencies import ChatBusinessDep
 from app.modules.inbox import poll, service
 from app.modules.inbox.schemas import (
@@ -226,3 +230,21 @@ def create_conversation_booking(
     conversation_id: uuid.UUID, body: ConversationBookingIn, session: SessionDep, actor: ActorDep
 ) -> BookingOut:
     return service.create_conversation_booking(session, actor, conversation_id, body)
+
+
+# The day and week Calendar (story 5.4, FR-26). Here, not in bookings, because inbox gives the
+# Customer names (bookings never imports inbox). Every Role may call it; a Technician-only
+# User gets only their own jobs (bookings checks both). day: missing = the Business's today.
+# The range keeps the date math far from its limits (a far date is a 422, not a crash).
+@router.get(
+    "/calendar",
+    operation_id="get_calendar",
+    responses={401: _ERROR, 403: _ERROR, 422: _ERROR},
+)
+def get_calendar(
+    view: CalendarView,
+    session: SessionDep,
+    actor: ActorDep,
+    day: Annotated[date | None, Query(ge=date(2000, 1, 1), le=date(2099, 12, 31))] = None,
+) -> CalendarOut:
+    return service.calendar(session, actor, view, day)

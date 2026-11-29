@@ -16,7 +16,6 @@
 import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Literal
 from zoneinfo import ZoneInfo
 
 from opentelemetry import trace
@@ -37,6 +36,7 @@ from app.modules.bookings.schemas import (
     BookingOut,
     CalendarBooking,
     CalendarOut,
+    CalendarView,
     CustomerFacts,
     FreeSlotsOut,
     SlotOut,
@@ -44,8 +44,6 @@ from app.modules.bookings.schemas import (
 from app.modules.bookings.slots import free_slots, window_days
 from app.modules.business import service as business_service
 from app.modules.business.schemas import ServiceOut
-
-CalendarView = Literal["day", "week"]
 
 
 class SlotUnavailable(AppError):
