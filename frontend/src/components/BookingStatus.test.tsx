@@ -17,6 +17,12 @@ test.each([
   expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
 });
 
+test("the pill never stretches in a flex column (the detail sheet)", () => {
+  // Regression (manual check at 360px): in the sheet's flex column the badge filled the width.
+  render(<BookingStatus state="confirmed" />);
+  expect(screen.getByText("Confirmed")).toHaveClass("self-start");
+});
+
 test("confirmed is emerald and cancelled is zinc (UX-DR6)", () => {
   render(
     <>
