@@ -390,46 +390,43 @@ def delete_customer(session: Session, actor: Actor, customer_id: uuid.UUID) -> N
 
     Either every row goes, or (on any error, the rollback) none does: never a half delete.
 
-    Lock order, the same as a Customer send (webchat.open_conversation): visitor token rows
-    first, then Conversation rows. A send that is saving right now holds those locks; we wait
-    for it, and then delete its new Message too. Two flows that take locks in the same order
-    can only queue, never wait on each other in a circle (a deadlock).
+    Lock order (AD-15): bookings.delete_for_customer owns it. It checks the Role, takes the
+    capacity lock (the FIRST lock of this flow, like every Booking flow), deletes the Bookings,
+    and only THEN calls delete_own_rows below. Inside it, the order is the same as a Customer
+    send (webchat.open_conversation): visitor token rows, then Conversation rows. A send that is
+    saving right now holds those locks; we wait for it, and then delete its new Message too.
+    Flows that take locks in the same order can only queue, never deadlock.
     """
-    accounts_service.require_roles(actor, Permission.MANAGE_CUSTOMER_DATA)
     customers, tokens = CustomerRepository(session), VisitorTokenRepository(session)
     conversations, messages = ConversationRepository(session), MessageRepository(session)
+    counts = {"conversations": 0, "messages": 0}
 
-    # The Customer row first: a second delete of the same Customer waits here, then gets a 404.
-    if customers.lock(customer_id) is None:
-        raise NotFound()  # missing, already deleted, or another Business's (the filter hides it)
+    def delete_own_rows() -> None:
+        # The Customer row first: a second delete of the same Customer waits here, then gets a 404.
+        if customers.lock(customer_id) is None:
+            raise NotFound()  # missing, already deleted, or another Business's (the filter hides it)
 
-    # Which visitor tokens are theirs: the ones their Conversations point at. A token's
-    # Conversations always belong to ONE Customer (open_conversation makes the Customer and the
-    # Conversation together), so deleting these tokens takes nobody else's chat.
-    token_ids = conversations.visitor_token_ids_of(customer_id)
-    tokens.lock_ids(token_ids)  # lock 1, like a send
-    conversation_ids = conversations.lock_for_customer(customer_id)  # lock 2, like a send
+        # Which visitor tokens are theirs: the ones their Conversations point at. A token's
+        # Conversations always belong to ONE Customer (open_conversation makes the Customer and
+        # the Conversation together), so deleting these tokens takes nobody else's chat.
+        token_ids = conversations.visitor_token_ids_of(customer_id)
+        tokens.lock_ids(token_ids)  # lock 1, like a send
+        conversation_ids = conversations.lock_for_customer(customer_id)  # lock 2, like a send
 
-    # Story 5.5: call bookings.delete_for_customer(customer_id) HERE, before our own rows (AD-13).
-    # Until then a Customer WITH a Booking cannot be deleted (the bookings foreign key refuses).
-    # Lock order for 5.5 (AD-15): the capacity lock must be the FIRST lock of this flow, before
-    # customers.lock above (the from-chat Booking takes the capacity lock, then reads this
-    # Customer). Do it like bookings.book_for_customer: a bookings door that takes the lock,
-    # then calls back into inbox for its own rows.
+        # Children first, parent last: each foreign key still points at a row that exists.
+        counts["messages"] = messages.delete_where(Message.conversation_id.in_(conversation_ids))
+        conversations.delete_where(Conversation.id.in_(conversation_ids))
+        tokens.delete_where(VisitorToken.id.in_(token_ids))
+        customers.delete_where(Customer.id == customer_id)
+        counts["conversations"] = len(conversation_ids)
 
-    # Children first, parent last: each foreign key still points at a row that exists.
-    deleted_messages = messages.delete_where(Message.conversation_id.in_(conversation_ids))
-    conversations.delete_where(Conversation.id.in_(conversation_ids))
-    tokens.delete_where(VisitorToken.id.in_(token_ids))
-    customers.delete_where(Customer.id == customer_id)
+        # Open Chat Pages and Inbox screens: their next poll must not say "no change" (AD-7).
+        for conversation_id in conversation_ids:
+            mark_conversation_changed(session, conversation_id)
 
-    # Open Chat Pages and Inbox screens: their next poll must not say "no change" (AD-7).
-    for conversation_id in conversation_ids:
-        mark_conversation_changed(session, conversation_id)
+    deleted_bookings = bookings_service.delete_for_customer(session, actor, customer_id, delete_own_rows)
     # A timed note in this request's trace: counts only, no ids and no text (NFR-8).
-    trace.get_current_span().add_event(
-        "customer.deleted", {"conversations": len(conversation_ids), "messages": deleted_messages}
-    )
+    trace.get_current_span().add_event("customer.deleted", {**counts, "bookings": deleted_bookings})
 
 
 # ---------------------------------------------------------------- Bookings by the team (story 5.2)

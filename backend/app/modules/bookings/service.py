@@ -5,6 +5,8 @@
 # - booking_options (story 5.2): what the booking form needs (Services, Technicians).
 # - cancel_booking, complete_booking (story 5.3, FR-27): move a confirmed Booking to cancelled
 #   or completed. Both use _move_state: one guarded UPDATE, so a second change is refused (AR-14).
+# - delete_for_customer (Story 5.5, NFR-8): THE door for deleting a Customer's data. Like
+#   book_for_customer: Role check, capacity lock, its own rows, THEN the caller's callback.
 #
 # How it gets its facts: the Service and the Working Hours from business, the active
 # Technicians from accounts (AR-7), and the live Bookings from its own repository. Then the
@@ -242,6 +244,28 @@ def _move_state(session: Session, actor: Actor, booking_id: uuid.UUID, to_state:
     # A note in this request's trace: no ids, no personal data (AD-13).
     trace.get_current_span().add_event("booking.state_changed", {"from": "confirmed", "to": to_state})
     return _to_out(bookings.get_or_raise(booking_id))
+
+
+def delete_for_customer(
+    session: Session, actor: Actor, customer_id: uuid.UUID, delete_own_rows: Callable[[], None]
+) -> int:
+    """Delete a Customer's Bookings, then let the caller delete its own rows (NFR-8, AR-11).
+
+    The same seam as book_for_customer: bookings owns the lock order (AD-15), so no caller can
+    get it wrong.
+    1. Role check first (FR-10): only who may delete Customer data gets past here.
+    2. The capacity lock, before ANY read: a booking from this Customer's chat cannot run now.
+    3. Delete this Customer's Bookings (the tenant filter keeps other Businesses' rows safe).
+       Bookings point at the Customer and the Conversations, so they must go first.
+    4. delete_own_rows(): inbox deletes its rows (a 404 there rolls back step 3 too).
+    No commit here: the request owns the transaction. Returns how many Bookings were deleted.
+    """
+    accounts_service.require_roles(actor, Permission.MANAGE_CUSTOMER_DATA)
+    bookings = BookingRepository(session)
+    bookings.take_capacity_lock()
+    deleted = bookings.delete_where(Booking.customer_id == customer_id)
+    delete_own_rows()
+    return deleted
 
 
 def booking_options(session: Session, actor: Actor) -> BookingOptionsOut:

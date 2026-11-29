@@ -24,7 +24,7 @@ pytestmark = pytest.mark.usefixtures("fixed_clock")
 __all__ = ["fixed_clock"]  # imported so pytest can find the fixture by name
 
 
-def _statements_of(post) -> list[str]:
+def _statements_of(post, status: int = 201) -> list[str]:
     """Every SQL statement sent while `post()` runs. The listener is always removed again."""
     statements: list[str] = []
 
@@ -37,7 +37,7 @@ def _statements_of(post) -> list[str]:
         response = post()
     finally:
         event.remove(engine, "before_cursor_execute", record)  # never leak into other tests
-    assert response.status_code == 201, response.text
+    assert response.status_code == status, response.text
     return statements
 
 
