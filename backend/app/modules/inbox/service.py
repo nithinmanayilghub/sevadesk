@@ -26,7 +26,7 @@ from app.core.versions import mark_conversation_changed, read_or_seed_version, r
 from app.modules.accounts import service as accounts_service
 from app.modules.accounts.schemas import Actor, Permission
 from app.modules.bookings import service as bookings_service
-from app.modules.bookings.schemas import BookingOut, NewBooking
+from app.modules.bookings.schemas import BookingFor, BookingOut
 from app.modules.business import service as business_service
 from app.modules.inbox.channel import Channel
 from app.modules.inbox.models import Conversation, Customer, Message, VisitorToken
@@ -412,9 +412,10 @@ def delete_customer(session: Session, actor: Actor, customer_id: uuid.UUID) -> N
 
     # Story 5.5: call bookings.delete_for_customer(customer_id) HERE, before our own rows (AD-13).
     # Until then a Customer WITH a Booking cannot be deleted (the bookings foreign key refuses).
-    # Lock order for 5.5 (AD-15): bookings' capacity lock must be the FIRST lock of this flow,
-    # before customers.lock above. The from-chat Booking flow takes the capacity lock and then
-    # touches this Customer's row; taking them in the other order here would deadlock.
+    # Lock order for 5.5 (AD-15): the capacity lock must be the FIRST lock of this flow, before
+    # customers.lock above (the from-chat Booking takes the capacity lock, then reads this
+    # Customer). Do it like bookings.book_for_customer: a bookings door that takes the lock,
+    # then calls back into inbox for its own rows.
 
     # Children first, parent last: each foreign key still points at a row that exists.
     deleted_messages = messages.delete_where(Message.conversation_id.in_(conversation_ids))
@@ -432,9 +433,8 @@ def delete_customer(session: Session, actor: Actor, customer_id: uuid.UUID) -> N
 
 
 # ---------------------------------------------------------------- Bookings by the team (story 5.2)
-# Lock order (AD-15, AR-23): inbox calls bookings FIRST, before it reads or writes its own rows.
-# bookings.take_capacity_lock is the first lock of the flow; create_confirmed takes it again
-# (fine: Postgres counts it twice, and both end with the transaction).
+# Lock order (AD-15, AR-23): bookings.book_for_customer owns it. It checks the Role, takes the
+# capacity lock, and only THEN calls our callback, which reads or writes inbox's own rows.
 
 
 def create_phone_booking(session: Session, actor: Actor, data: PhoneBookingIn) -> BookingOut:
@@ -443,25 +443,17 @@ def create_phone_booking(session: Session, actor: Actor, data: PhoneBookingIn) -
     The Customer is found by phone, or made with this name and phone. A found Customer keeps
     its stored name. No name or phone in any trace or log (AD-13).
     """
-    accounts_service.require_roles(actor, Permission.USE_INBOX_AND_BOOKINGS)
-    # FIRST the capacity lock, THEN the phone lookup. Two phone-ins with one new phone now go in
-    # line: the second one waits here, then finds the Customer the first one made.
-    bookings_service.take_capacity_lock(session)
-    customers = CustomerRepository(session)
-    customer = customers.find_by_phone(data.customer_phone)
-    if customer is None:
-        customer = customers.add(Customer(name=data.customer_name, phone=data.customer_phone))
-    return bookings_service.create_confirmed(
-        session,
-        actor,
-        NewBooking(
-            customer_id=customer.id,
-            conversation_id=None,
-            service_id=data.service_id,
-            starts_at=data.starts_at,
-            technician_membership_id=data.technician_membership_id,
-        ),
-    )
+
+    def find_or_make_customer() -> BookingFor:
+        # Runs under the capacity lock: two phone-ins with one new phone go in line, and the
+        # second one finds the Customer the first one made.
+        customers = CustomerRepository(session)
+        customer = customers.find_by_phone(data.customer_phone)
+        if customer is None:
+            customer = customers.add(Customer(name=data.customer_name, phone=data.customer_phone))
+        return BookingFor(customer_id=customer.id)
+
+    return bookings_service.book_for_customer(session, actor, data, find_or_make_customer)
 
 
 def create_conversation_booking(
@@ -472,17 +464,9 @@ def create_conversation_booking(
     It is for that Conversation's Customer. Any Conversation state is fine (agent, handoff,
     closed), and the state does not change. Another Business's id is a 404.
     """
-    accounts_service.require_roles(actor, Permission.USE_INBOX_AND_BOOKINGS)
-    bookings_service.take_capacity_lock(session)  # first, as in every inbox -> bookings flow
-    conversation = ConversationRepository(session).get_or_raise(conversation_id)
-    return bookings_service.create_confirmed(
-        session,
-        actor,
-        NewBooking(
-            customer_id=conversation.customer_id,
-            conversation_id=conversation.id,
-            service_id=data.service_id,
-            starts_at=data.starts_at,
-            technician_membership_id=data.technician_membership_id,
-        ),
-    )
+
+    def chat_customer() -> BookingFor:
+        conversation = ConversationRepository(session).get_or_raise(conversation_id)
+        return BookingFor(customer_id=conversation.customer_id, conversation_id=conversation.id)
+
+    return bookings_service.book_for_customer(session, actor, data, chat_customer)

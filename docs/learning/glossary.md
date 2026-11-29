@@ -224,3 +224,5 @@ Plain-word meanings. Newest terms at the bottom.
 - **Deadlock** - Two transactions each hold a lock that the other one waits for. Neither can go on; Postgres kills one of them.
 - **Normalize (a phone)** - Turn every way of writing one value into one stored form. "98765 43210" and "+91 98765-43210" both become `+919876543210`.
 - **`AwareDatetime`** - A Pydantic type for a moment that carries a timezone. A time without one is refused with a 422, so the server never guesses the zone.
+- **Booking door (`book_for_customer`)** - The one bookings function that makes a confirmed Booking. The caller passes a callback that finds its Customer; bookings runs it only AFTER the Role check and the capacity lock. So the lock order (AD-15) lives in one place, and no caller can get it wrong.
+- **Callback** - A function you hand to another function, so that one can call it at the right moment. inbox hands `find_or_make_customer` to bookings; bookings calls it under the lock.

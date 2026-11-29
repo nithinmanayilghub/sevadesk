@@ -7,7 +7,7 @@
 #
 # Booking states (AD-10): requested -> confirmed | declined | expired,
 #                         confirmed -> completed | cancelled.
-# Only bookings functions change the state (AD-9). Story 5.2 adds the first write (create_confirmed).
+# Only bookings functions change the state (AD-9). Story 5.2 adds the first write (book_for_customer).
 import uuid
 from datetime import datetime
 

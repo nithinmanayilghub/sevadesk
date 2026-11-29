@@ -1,4 +1,4 @@
-# Integration tests: the one Booking write path, bookings.create_confirmed (story 5.2, AD-9, FR-27).
+# Integration tests: the one Booking door, bookings.book_for_customer (story 5.2, AD-9, FR-27).
 # They call the front door directly, inside a tenant scope, like the free-Slot tests.
 # The shop and the fixed clock: see booking_helpers.py.
 import uuid
@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 import pytest
 from opentelemetry import trace
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 from tests.integration.booking_helpers import (
     HOUR,
@@ -27,7 +27,7 @@ from app.core.tenancy import tenant_scope
 from app.modules.accounts.schemas import Actor, Role
 from app.modules.bookings import service as bookings_service
 from app.modules.bookings.models import Booking
-from app.modules.bookings.schemas import BookingOut, NewBooking
+from app.modules.bookings.schemas import BookingChoice, BookingFor, BookingOut
 from app.modules.bookings.service import SlotUnavailable, TechnicianBusy
 
 pytestmark = pytest.mark.usefixtures("fixed_clock")
@@ -43,15 +43,10 @@ def _create(
     actor: Actor | None = None,
 ) -> BookingOut:
     """Call the front door in its own committed transaction, like one request would."""
-    data = NewBooking(
-        customer_id=new_customer(business_id),
-        conversation_id=None,
-        service_id=service_id,
-        starts_at=start,
-        technician_membership_id=technician_id,
-    )
+    choice = BookingChoice(service_id=service_id, starts_at=start, technician_membership_id=technician_id)
+    who = BookingFor(customer_id=new_customer(business_id))
     with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
-        return bookings_service.create_confirmed(session, actor or owner_actor(business_id), data)
+        return bookings_service.book_for_customer(session, actor or owner_actor(business_id), choice, lambda: who)
 
 
 def _free_starts(business_id: uuid.UUID, service_id: uuid.UUID) -> list[datetime]:
@@ -207,3 +202,42 @@ def test_options_are_forbidden_for_technician_only(sign_up_owner, invite_member)
     owner, _, _ = make_shop(sign_up_owner)
     technician = invite_member(owner, ["technician"])
     assert technician.client.get("/api/v1/bookings/options").status_code == 403
+
+
+# ---------------------------------------------------------------- the door: book_for_customer
+# The caller finds its Customer in a callback, and bookings decides WHEN it runs: after the Role
+# check and after the capacity lock (AD-15). So no caller can get the lock order wrong.
+
+
+def test_find_customer_runs_under_the_capacity_lock(sign_up_owner):
+    # Behaviour: when the callback runs, this transaction already holds the capacity lock.
+    _, business_id, service_id = make_shop(sign_up_owner)
+    customer_id = new_customer(business_id)
+    held: list[int] = []
+    with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
+
+        def find_customer() -> BookingFor:
+            # pg_locks lists the locks each connection holds. Ours: pid = pg_backend_pid().
+            sql = "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()"
+            held.append(session.scalar(text(sql)))
+            return BookingFor(customer_id=customer_id)
+
+        choice = BookingChoice(service_id=service_id, starts_at=MON_10)
+        bookings_service.book_for_customer(session, owner_actor(business_id), choice, find_customer)
+    assert held == [1], "the Customer was found before the capacity lock was taken"
+
+
+def test_technician_only_user_never_reaches_find_customer(sign_up_owner):
+    # Behaviour: the Role check comes first: a Technician-only User makes no Customer at all.
+    _, business_id, service_id = make_shop(sign_up_owner)
+    actor = owner_actor(business_id).model_copy(update={"roles": {Role.TECHNICIAN}})
+    called: list[bool] = []
+
+    def find_customer() -> BookingFor:
+        called.append(True)
+        return BookingFor(customer_id=uuid.uuid4())
+
+    with Session(get_engine()) as session, tenant_scope(business_id), pytest.raises(Forbidden):
+        choice = BookingChoice(service_id=service_id, starts_at=MON_10)
+        bookings_service.book_for_customer(session, actor, choice, find_customer)
+    assert called == []

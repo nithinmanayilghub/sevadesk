@@ -1,12 +1,14 @@
 # The bookings front door (AD-2). Other modules and routes call only these functions.
 # - list_free_slots (story 5.1, FR-17): the free Slots of one Service for the next 7 days.
-# - create_confirmed (story 5.2, FR-27): THE write path for a confirmed Booking (AD-9).
+# - book_for_customer (story 5.2, FR-27): THE door for a confirmed Booking (AD-9). It owns the
+#   lock order (AD-15): Role check, capacity lock, THEN the caller finds its Customer.
 # - booking_options (story 5.2): what the booking form needs (Services, Technicians).
 #
 # How it gets its facts: the Service and the Working Hours from business, the active
 # Technicians from accounts (AR-7), and the live Bookings from its own repository. Then the
 # pure function in slots.py does the math.
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -20,7 +22,14 @@ from app.modules.accounts import service as accounts_service
 from app.modules.accounts.schemas import Actor, Permission
 from app.modules.bookings.models import Booking
 from app.modules.bookings.repository import BookingRepository
-from app.modules.bookings.schemas import BookingOptionsOut, BookingOut, FreeSlotsOut, NewBooking, SlotOut
+from app.modules.bookings.schemas import (
+    BookingChoice,
+    BookingFor,
+    BookingOptionsOut,
+    BookingOut,
+    FreeSlotsOut,
+    SlotOut,
+)
 from app.modules.bookings.slots import free_slots, window_days
 from app.modules.business import service as business_service
 from app.modules.business.schemas import ServiceOut
@@ -113,40 +122,43 @@ def _choose_technician(session: Session, picked: uuid.UUID | None) -> uuid.UUID:
     return picked
 
 
-def take_capacity_lock(session: Session) -> None:
-    """Take this Business's capacity lock, held until the request's transaction ends (AD-9).
+def book_for_customer(
+    session: Session, actor: Actor, choice: BookingChoice, find_customer: Callable[[], BookingFor]
+) -> BookingOut:
+    """Save a confirmed Booking in a free Slot (FR-27). The ONE door for it (AD-9).
 
-    For callers that must lock BEFORE their own writes (AD-15 lock order): inbox calls this
-    first in the phone-in flow, then finds or makes the Customer, then calls create_confirmed.
-    """
-    BookingRepository(session).take_capacity_lock()
-
-
-def create_confirmed(session: Session, actor: Actor, data: NewBooking) -> BookingOut:
-    """Save a confirmed Booking in a free Slot (FR-27). The ONE write path for it (AD-9).
-
-    Steps, in this order:
-    1. Role check first (FR-10): a Technician-only User learns nothing.
+    `find_customer` is the caller's own step: find or make the Customer (and say which chat, if
+    any). bookings decides WHEN it runs, so no caller can get the lock order wrong (AD-15):
+    1. Role check first (FR-10): a Technician-only User learns nothing and makes nothing.
     2. The capacity lock, before ANY read: two bookings of one Business now go in line.
-    3. The Service must be active and ours (404 otherwise).
-    4. The recount: the time must be one of the free Slots RIGHT NOW (else SlotUnavailable).
+    3. find_customer(): the caller's rows are read or written only now, under the lock. Two
+       phone-ins with one new phone: the second waits at 2, then finds the first one's Customer.
+    4. The Service must be active and ours (404 otherwise).
+    5. The recount: the time must be one of the free Slots RIGHT NOW (else SlotUnavailable).
        It runs after the lock, so it sees every Booking committed by whoever held it before us.
-    5. The Technician: chosen or checked, and not busy then (else 422 / TechnicianBusy).
-    No commit here: the request owns the transaction (AD-15). The lock ends with it.
+    6. The Technician: chosen or checked, and not busy then (else 422 / TechnicianBusy).
+    No commit here: the request owns the transaction (AD-15). The lock ends with it, and a
+    refusal at 4-6 rolls back the Customer made at 3 too.
     """
     accounts_service.require_roles(actor, Permission.USE_INBOX_AND_BOOKINGS)
-    take_capacity_lock(session)
-    service = business_service.get_active_service(session, data.service_id)
+    BookingRepository(session).take_capacity_lock()
+    who = find_customer()
+    return _create_confirmed(session, choice, who)
+
+
+def _create_confirmed(session: Session, choice: BookingChoice, who: BookingFor) -> BookingOut:
+    """Steps 4-6 and the insert. Private: only book_for_customer calls it, under the lock."""
+    service = business_service.get_active_service(session, choice.service_id)
     tz = ZoneInfo(business_service.business_timezone(session))
 
     # Aware datetimes compare by the real moment: 10:00+05:30 equals 04:30Z.
     free_starts = {slot.start for slot in _free_slots(session, service, tz, _now())}
-    if data.starts_at not in free_starts:
+    if choice.starts_at not in free_starts:
         raise SlotUnavailable()
 
-    starts_at = data.starts_at.astimezone(UTC)
+    starts_at = choice.starts_at.astimezone(UTC)
     ends_at = starts_at + timedelta(minutes=service.duration_minutes)
-    technician_id = _choose_technician(session, data.technician_membership_id)
+    technician_id = _choose_technician(session, choice.technician_membership_id)
     bookings = BookingRepository(session)
     if bookings.technician_busy(technician_id, starts_at, ends_at):
         raise TechnicianBusy()
@@ -156,8 +168,8 @@ def create_confirmed(session: Session, actor: Actor, data: NewBooking) -> Bookin
             state="confirmed",
             starts_at=starts_at,
             ends_at=ends_at,
-            customer_id=data.customer_id,
-            conversation_id=data.conversation_id,
+            customer_id=who.customer_id,
+            conversation_id=who.conversation_id,
             technician_membership_id=technician_id,
             service_id=service.service_id,
             # The Price is copied from the Service now: a later Price change leaves this job alone.
@@ -167,7 +179,7 @@ def create_confirmed(session: Session, actor: Actor, data: NewBooking) -> Bookin
     )
     # A note in this request's trace: no ids, no name, no phone (AD-13).
     trace.get_current_span().add_event(
-        "booking.created", {"state": row.state, "from_conversation": data.conversation_id is not None}
+        "booking.created", {"state": row.state, "from_conversation": who.conversation_id is not None}
     )
     return BookingOut(
         booking_id=row.id,

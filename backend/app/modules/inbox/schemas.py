@@ -10,8 +10,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, field_validator
+from pydantic import BaseModel, field_validator
 from pydantic_core import PydanticCustomError
+
+from app.modules.bookings.schemas import BookingChoice
 
 MAX_BODY = 2000  # characters
 
@@ -232,29 +234,11 @@ def normalize_phone(raw: str) -> str:
     return "+91" + match.group(1)
 
 
-class ConversationBookingIn(BaseModel):
-    """A Booking made by hand from a Conversation in any state (UJ-2). The Customer is the chat's."""
+class ConversationBookingIn(BookingChoice):
+    """A Booking made by hand from a Conversation in any state (UJ-2). The Customer is the chat's.
 
-    service_id: uuid.UUID
-    starts_at: AwareDatetime  # a moment WITH a timezone: we never guess one (AR-5)
-    technician_membership_id: uuid.UUID | None = None  # None = "the only Technician"
-
-    # "Book" tapped before a pick sends "" (or null). Say what to pick, in plain words, instead
-    # of Pydantic's own text ("Input should be a valid UUID, ..."). mode="before": this runs
-    # before Pydantic tries to read the value as a UUID or a datetime.
-    @field_validator("service_id", mode="before")
-    @classmethod
-    def service_picked(cls, value: object) -> object:
-        if value is None or value == "":
-            raise PydanticCustomError("service_missing", "Pick a service.")
-        return value
-
-    @field_validator("starts_at", mode="before")
-    @classmethod
-    def time_picked(cls, value: object) -> object:
-        if value is None or value == "":
-            raise PydanticCustomError("time_missing", "Pick a time.")
-        return value
+    The fields and their rules (Service, time, Technician) come from bookings' BookingChoice.
+    """
 
 
 class PhoneBookingIn(ConversationBookingIn):
