@@ -27,7 +27,8 @@ export function BookingStatus({ state }: { state: BookingState }) {
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium",
+        // self-start: a pill keeps its own width, also inside a flex column (the detail sheet).
+        "inline-flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium",
         className,
       )}
     >
