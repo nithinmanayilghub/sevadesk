@@ -22,18 +22,27 @@ export const BOOKING_BADGES: Record<BookingState, { label: string; icon: LucideI
   expired: { label: "Expired", icon: TimerOff, className: ZINC },
 };
 
+// The icon and the label of a state, drawn once: the pill below and the Calendar block both use it.
+export function BookingStatusLabel({ state }: { state: BookingState }) {
+  const { label, icon: Icon } = BOOKING_BADGES[state];
+  return (
+    <>
+      <Icon className="size-3.5" aria-hidden="true" />
+      {label}
+    </>
+  );
+}
+
 export function BookingStatus({ state }: { state: BookingState }) {
-  const { label, icon: Icon, className } = BOOKING_BADGES[state];
   return (
     <span
       className={cn(
         // self-start: a pill keeps its own width, also inside a flex column (the detail sheet).
         "inline-flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium",
-        className,
+        BOOKING_BADGES[state].className,
       )}
     >
-      <Icon className="size-3.5" aria-hidden="true" />
-      {label}
+      <BookingStatusLabel state={state} />
     </span>
   );
 }
