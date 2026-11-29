@@ -12,6 +12,7 @@ from collections.abc import Callable
 import pytest
 from sqlalchemy.orm import Session
 from tests.integration.booking_helpers import HOUR, MON_10, NOW, book, fixed_clock, make_shop, new_customer, owner_actor
+from tests.integration.conftest import set_owner_roles
 
 from app.core.db import get_engine
 from app.core.errors import NotFound
@@ -151,3 +152,51 @@ def test_unknown_booking_is_404(sign_up_owner):
     _, business_id, _ = make_shop(sign_up_owner)
     with pytest.raises(NotFound):
         _run(business_id, CANCEL, uuid.uuid7())
+
+
+# --- Over HTTP (the routes in bookings/router.py) -------------------------------------------
+
+
+def _url(booking_id: uuid.UUID, action: str) -> str:
+    return f"/api/v1/bookings/{booking_id}/{action}"
+
+
+def test_owner_cancels_over_http(sign_up_owner):
+    # Behaviour: POST .../cancel gives 200 and the cancelled Booking.
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    booking_id = book(business_id, service_id, MON_10, "confirmed")
+    response = owner.post(_url(booking_id, "cancel"))
+    assert response.status_code == 200, response.text
+    assert response.json()["state"] == "cancelled"
+
+
+def test_staff_completes_over_http(sign_up_owner, invite_member):
+    # Behaviour: Staff have Inbox access, so they may complete a Booking (FR-27).
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    booking_id = book(business_id, service_id, MON_10, "confirmed")  # before the invite: one member
+    staff = invite_member(owner, ["staff"])
+    response = staff.client.post(_url(booking_id, "complete"))
+    assert response.status_code == 200, response.text
+    assert response.json()["state"] == "completed"
+
+
+def test_second_cancel_gives_409_with_message(sign_up_owner):
+    # Behaviour: the User gets a clear message when the state already changed (AR-14).
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    booking_id = book(business_id, service_id, MON_10, "confirmed")
+    assert owner.post(_url(booking_id, "cancel")).status_code == 200
+    response = owner.post(_url(booking_id, "cancel"))
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert error["code"] == "booking_state_changed"
+    assert "cancelled" in error["message"]
+
+
+def test_technician_only_gets_403(sign_up_owner):
+    # Behaviour: a Technician-only User may not change Bookings, and a 403 never says if an id exists.
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    booking_id = book(business_id, service_id, MON_10, "confirmed")
+    set_owner_roles(business_id, ["technician"])
+    assert owner.post(_url(booking_id, "cancel")).status_code == 403
+    assert owner.post(_url(uuid.uuid7(), "complete")).status_code == 403
+    assert _state(business_id, booking_id) == "confirmed"

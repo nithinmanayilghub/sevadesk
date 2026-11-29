@@ -1,18 +1,23 @@
 # Code guard (story 4.4, AD-10, AR-15): only inbox's named functions change a Conversation's
 # state. This test reads the source code (it does not run it) and lists every place that
-# writes something called "state". The list must be exactly the two named setters.
+# writes something called "state". The list must be exactly the named setters.
 #
 # Forms it catches: x.state = …, x.state += …, x.state: str = …, (a, x.state) = …,
-# setattr(x, "state", …), Conversation(state=…), .values(state=…), and SQL text "SET state".
+# setattr(x, "state", …), Conversation(state=…), .values(state=…), update_where({"state": …}),
+# and SQL text "SET state".
 # Tests are not scanned: they set state by raw SQL on purpose.
-# When bookings (Epic 5) gets its own state setters, add them to ALLOWED.
+# bookings owns Booking state (AR-15): its one guarded setter is listed too (story 5.3).
 import ast
 import re
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[2] / "app"
 SERVICE = "app/modules/inbox/service.py"
-ALLOWED = {(SERVICE, "start_handoff"), (SERVICE, "end_handoff")}
+ALLOWED = {
+    (SERVICE, "start_handoff"),
+    (SERVICE, "end_handoff"),
+    ("app/modules/bookings/repository.py", "move_state"),
+}
 _SQL_SET_STATE = re.compile(r"SET\s+state\b", re.IGNORECASE)
 
 
@@ -46,6 +51,10 @@ def _writes_state(node: ast.AST) -> bool:
                 return True
         if name in {"Conversation", "values"} and any(k.arg == "state" for k in node.keywords):
             return True
+        # TenantRepository.update_where takes the new values as a dict: {"state": …}.
+        if name == "update_where" and node.args and isinstance(node.args[0], ast.Dict):
+            if any(isinstance(k, ast.Constant) and k.value == "state" for k in node.args[0].keys):
+                return True
     return isinstance(node, ast.Constant) and isinstance(node.value, str) and bool(_SQL_SET_STATE.search(node.value))
 
 
@@ -85,6 +94,7 @@ def test_the_guard_catches_every_form():
         "Conversation(state='a')",
         "update(C).values(state='a')",
         "text('UPDATE conversations SET state = 1')",
+        "repo.update_where({'state': 'a'}, x)",
     ]
     for source in forms:
         assert any(_writes_state(node) for node in ast.walk(ast.parse(source))), source
