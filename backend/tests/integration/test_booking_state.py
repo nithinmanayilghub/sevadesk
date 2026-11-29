@@ -12,7 +12,7 @@ from collections.abc import Callable
 import pytest
 from sqlalchemy.orm import Session
 from tests.integration.booking_helpers import HOUR, MON_10, NOW, book, fixed_clock, make_shop, new_customer, owner_actor
-from tests.integration.conftest import set_owner_roles
+from tests.integration.conftest import assert_not_found, set_owner_roles
 
 from app.core.db import get_engine
 from app.core.errors import NotFound
@@ -200,3 +200,10 @@ def test_technician_only_gets_403(sign_up_owner):
     assert owner.post(_url(booking_id, "cancel")).status_code == 403
     assert owner.post(_url(uuid.uuid7(), "complete")).status_code == 403
     assert _state(business_id, booking_id) == "confirmed"
+
+
+def test_unknown_id_over_http_is_404(sign_up_owner):
+    # Behaviour: an Owner posts with a random id; the API gives our own 404, not a 500.
+    owner, _, _ = make_shop(sign_up_owner)
+    response = owner.post(_url(uuid.uuid7(), "complete"))
+    assert_not_found(response)
