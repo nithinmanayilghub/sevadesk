@@ -1,6 +1,5 @@
 # The inbox front door (AD-2). Other modules call only these functions.
-# - poll_conversation: a Conversation's new Messages + snapshot + cursor (story 4.2, AD-7).
-#   The Chat Page poll (chat_poll.py) calls it on its slow path.
+# - message_out: one Message row as MessageOut. The poll (poll.py) and the sends both use it.
 # - receive_message: save one Customer Message, once, with the next seq (AR-12, AR-13).
 # - start_handoff / end_handoff: the ONLY code that changes a Conversation's state (AD-10,
 #   AR-15; a unit test guards this). reply / take_over / give_back call them (story 4.4).
@@ -14,7 +13,6 @@
 # returns the Conversation row locked. Any new flow takes them in the same order.
 import uuid
 
-import redis
 from opentelemetry import trace
 from sqlalchemy.orm import Session
 
@@ -22,7 +20,7 @@ from app.core.errors import AppError, NotFound
 from app.core.rate_limit import AttemptLimiter
 from app.core.redis_client import get_redis
 from app.core.tenancy import current_business_id
-from app.core.versions import mark_conversation_changed, read_or_seed_version, read_version
+from app.core.versions import mark_conversation_changed
 from app.modules.accounts import service as accounts_service
 from app.modules.accounts.schemas import Actor, Permission
 from app.modules.bookings import service as bookings_service
@@ -37,9 +35,6 @@ from app.modules.inbox.repository import (
     VisitorTokenRepository,
 )
 from app.modules.inbox.schemas import (
-    ChatCursor,
-    ChatPollOut,
-    ChatSnapshot,
     ConversationBookingIn,
     ConversationStateOut,
     CustomerOut,
@@ -84,7 +79,7 @@ def chat_send_conversation_limiter() -> AttemptLimiter:
     )
 
 
-def _out(row: Message) -> MessageOut:
+def message_out(row: Message) -> MessageOut:
     return MessageOut(
         seq=row.seq,
         author_type=row.author_type,
@@ -101,38 +96,6 @@ def chat_unavailable() -> AppError:
     return AppError("dependency_unavailable", CHAT_UNAVAILABLE, 503)
 
 
-def poll_conversation(session: Session, conversation: Conversation | None, after_seq: int) -> ChatPollOut:
-    """A Conversation's Messages after after_seq, a snapshot, and a new cursor.
-
-    Channel-neutral: the caller finds the Conversation (Channel.find_conversation), or passes
-    None before the first Message. Writes nothing to Postgres (AD-5). Run inside the tenant scope.
-    """
-    if conversation is None:
-        return ChatPollOut(changed=True, messages=[], snapshot=None, cursor=None)
-    business_id = current_business_id()
-    # The order rule (core/versions.py): the version FIRST, then the Messages. A send that
-    # commits in between leaves us with an older version, so the next poll reads again.
-    try:
-        version = read_or_seed_version(business_id, conversation.id)
-    except redis.RedisError as error:
-        raise chat_unavailable() from error
-    # Read the row AGAIN, after the version (story 4.4). The caller loaded it earlier; a
-    # take-over that committed in between would give an OLD state with a NEW version, and
-    # every later poll would then say "no change" while the screen shows the wrong state.
-    session.refresh(conversation)
-    rows = MessageRepository(session).list_after(conversation.id, after_seq)
-    # The newest seq we really send. Not conversation.last_seq: that was read by an earlier
-    # query and can be older than a row this query saw (each query sees the newest commits).
-    # min(): a forged, too-high after_seq comes back down, so new Messages are never hidden.
-    next_seq = rows[-1].seq if rows else min(after_seq, conversation.last_seq)
-    return ChatPollOut(
-        changed=True,
-        messages=[_out(row) for row in rows],
-        snapshot=ChatSnapshot(conversation_state=conversation.state),
-        cursor=ChatCursor(business_id=business_id, after_seq=next_seq, version=version).format(),
-    )
-
-
 def receive_message(session: Session, channel: Channel, data: SendMessageIn) -> MessageOut:
     """Save one Customer Message, or return it if this client_message_id was already saved."""
     # 1. The sender's Conversation, LOCKED: other writers to it wait until we commit.
@@ -143,7 +106,7 @@ def receive_message(session: Session, channel: Channel, data: SendMessageIn) -> 
     #    Checked BEFORE the limit, so a retry is never refused as "too many".
     existing = messages.find_by_client_id(conversation.id, data.client_message_id)
     if existing is not None:
-        return _out(existing)
+        return message_out(existing)
 
     # 3. Count it (count first, like log-in: many sends at once cannot all slip past 0).
     wait = chat_send_conversation_limiter().hit(f"{current_business_id()}:{conversation.id}")
@@ -181,7 +144,7 @@ def _append(session: Session, conversation: Conversation, message: Message) -> M
     conversation.last_message_at = max(conversation.last_message_at, row.created_at)
     # Open Chat Pages and Inbox screens must see it: raise the version, after the commit (AD-7).
     mark_conversation_changed(session, conversation.id)
-    return _out(row)
+    return message_out(row)
 
 
 # ---------------------------------------------------------------- Conversation state (AD-10)
@@ -229,7 +192,7 @@ def reply(session: Session, actor: Actor, conversation_id: uuid.UUID, data: Send
     # A retry of a reply we already saved (the answer got lost): hand back the same one.
     existing = MessageRepository(session).find_by_client_id(conversation.id, data.client_message_id)
     if existing is not None:
-        return _out(existing)
+        return message_out(existing)
     start_handoff(session, conversation)
     return _append(
         session,
@@ -242,30 +205,6 @@ def reply(session: Session, actor: Actor, conversation_id: uuid.UUID, data: Send
             client_message_id=data.client_message_id,
         ),
     )
-
-
-def poll_for_member(session: Session, actor: Actor, conversation_id: uuid.UUID, cursor: str | None) -> ChatPollOut:
-    """One open Conversation in the Inbox: what changed since the cursor (AD-7, same shape as
-    the Chat Page poll). Writes nothing to Postgres.
-
-    Fast path, Redis only: the cursor's Business must be the actor's (a cursor is only a
-    claim), and the version key is built from the ACTOR's Business, never the cursor's. A
-    version key exists only for a Conversation that its own Business has polled or changed,
-    so another Business's id never matches here and goes on to the slow path's 404.
-    """
-    accounts_service.require_roles(actor, Permission.USE_INBOX_AND_BOOKINGS)
-    parsed = ChatCursor.parse(cursor)
-    ours = parsed is not None and parsed.business_id == actor.business_id
-    if ours:
-        try:
-            unchanged = read_version(actor.business_id, conversation_id) == parsed.version
-        except redis.RedisError as error:
-            raise chat_unavailable() from error
-        if unchanged:
-            return ChatPollOut(changed=False, messages=[], snapshot=None, cursor=parsed.format())
-    # Slow path: Postgres. get_or_raise hides other Businesses' rows: a 404 for them.
-    conversation = ConversationRepository(session).get_or_raise(conversation_id)
-    return poll_conversation(session, conversation, parsed.after_seq if ours else 0)
 
 
 def take_over(session: Session, actor: Actor, conversation_id: uuid.UUID) -> ConversationStateOut:
@@ -390,46 +329,43 @@ def delete_customer(session: Session, actor: Actor, customer_id: uuid.UUID) -> N
 
     Either every row goes, or (on any error, the rollback) none does: never a half delete.
 
-    Lock order, the same as a Customer send (webchat.open_conversation): visitor token rows
-    first, then Conversation rows. A send that is saving right now holds those locks; we wait
-    for it, and then delete its new Message too. Two flows that take locks in the same order
-    can only queue, never wait on each other in a circle (a deadlock).
+    Lock order (AD-15): bookings.delete_for_customer owns it. It checks the Role, takes the
+    capacity lock (the FIRST lock of this flow, like every Booking flow), deletes the Bookings,
+    and only THEN calls delete_own_rows below. Inside it, the order is the same as a Customer
+    send (webchat.open_conversation): visitor token rows, then Conversation rows. A send that is
+    saving right now holds those locks; we wait for it, and then delete its new Message too.
+    Flows that take locks in the same order can only queue, never deadlock.
     """
-    accounts_service.require_roles(actor, Permission.MANAGE_CUSTOMER_DATA)
     customers, tokens = CustomerRepository(session), VisitorTokenRepository(session)
     conversations, messages = ConversationRepository(session), MessageRepository(session)
+    counts = {"conversations": 0, "messages": 0}
 
-    # The Customer row first: a second delete of the same Customer waits here, then gets a 404.
-    if customers.lock(customer_id) is None:
-        raise NotFound()  # missing, already deleted, or another Business's (the filter hides it)
+    def delete_own_rows() -> None:
+        # The Customer row first: a second delete of the same Customer waits here, then gets a 404.
+        if customers.lock(customer_id) is None:
+            raise NotFound()  # missing, already deleted, or another Business's (the filter hides it)
 
-    # Which visitor tokens are theirs: the ones their Conversations point at. A token's
-    # Conversations always belong to ONE Customer (open_conversation makes the Customer and the
-    # Conversation together), so deleting these tokens takes nobody else's chat.
-    token_ids = conversations.visitor_token_ids_of(customer_id)
-    tokens.lock_ids(token_ids)  # lock 1, like a send
-    conversation_ids = conversations.lock_for_customer(customer_id)  # lock 2, like a send
+        # Which visitor tokens are theirs: the ones their Conversations point at. A token's
+        # Conversations always belong to ONE Customer (open_conversation makes the Customer and
+        # the Conversation together), so deleting these tokens takes nobody else's chat.
+        token_ids = conversations.visitor_token_ids_of(customer_id)
+        tokens.lock_ids(token_ids)  # lock 1, like a send
+        conversation_ids = conversations.lock_for_customer(customer_id)  # lock 2, like a send
 
-    # Story 5.5: call bookings.delete_for_customer(customer_id) HERE, before our own rows (AD-13).
-    # Until then a Customer WITH a Booking cannot be deleted (the bookings foreign key refuses).
-    # Lock order for 5.5 (AD-15): the capacity lock must be the FIRST lock of this flow, before
-    # customers.lock above (the from-chat Booking takes the capacity lock, then reads this
-    # Customer). Do it like bookings.book_for_customer: a bookings door that takes the lock,
-    # then calls back into inbox for its own rows.
+        # Children first, parent last: each foreign key still points at a row that exists.
+        counts["messages"] = messages.delete_where(Message.conversation_id.in_(conversation_ids))
+        conversations.delete_where(Conversation.id.in_(conversation_ids))
+        tokens.delete_where(VisitorToken.id.in_(token_ids))
+        customers.delete_where(Customer.id == customer_id)
+        counts["conversations"] = len(conversation_ids)
 
-    # Children first, parent last: each foreign key still points at a row that exists.
-    deleted_messages = messages.delete_where(Message.conversation_id.in_(conversation_ids))
-    conversations.delete_where(Conversation.id.in_(conversation_ids))
-    tokens.delete_where(VisitorToken.id.in_(token_ids))
-    customers.delete_where(Customer.id == customer_id)
+        # Open Chat Pages and Inbox screens: their next poll must not say "no change" (AD-7).
+        for conversation_id in conversation_ids:
+            mark_conversation_changed(session, conversation_id)
 
-    # Open Chat Pages and Inbox screens: their next poll must not say "no change" (AD-7).
-    for conversation_id in conversation_ids:
-        mark_conversation_changed(session, conversation_id)
+    deleted_bookings = bookings_service.delete_for_customer(session, actor, customer_id, delete_own_rows)
     # A timed note in this request's trace: counts only, no ids and no text (NFR-8).
-    trace.get_current_span().add_event(
-        "customer.deleted", {"conversations": len(conversation_ids), "messages": deleted_messages}
-    )
+    trace.get_current_span().add_event("customer.deleted", {**counts, "bookings": deleted_bookings})
 
 
 # ---------------------------------------------------------------- Bookings by the team (story 5.2)

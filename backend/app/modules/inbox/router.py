@@ -6,7 +6,7 @@
 # Both are public: no ActorDep. The slug picks the Business (AD-3 b) and the visitor cookie
 # picks the chat (AD-16). Neither takes a conversation_id (AR-10).
 #
-# The poll's fast and slow paths live in chat_poll.py. This file only reads the HTTP facts.
+# Both polls (chat and Inbox thread) live in poll.py. This file only reads the HTTP facts.
 #
 # Logged-in Inbox routes (story 4.3), for Owner and Staff (the Role check is in service.py):
 # - GET /api/v1/inbox/conversations?cursor=…&limit=…: one page of the Inbox list (FR-23).
@@ -37,7 +37,7 @@ from app.core.tokens import new_token
 from app.modules.accounts.dependencies import ActorDep
 from app.modules.bookings.schemas import BookingOut
 from app.modules.business.dependencies import ChatBusinessDep
-from app.modules.inbox import chat_poll, service
+from app.modules.inbox import poll, service
 from app.modules.inbox.schemas import (
     ChatPollOut,
     ConversationBookingIn,
@@ -89,7 +89,7 @@ def list_chat_messages(
     if token is None:
         # A first visit gets its cookie now. It has no chat yet, so the poll needs no token.
         set_visitor_cookie(response, new_token())
-    return chat_poll.poll_chat(session, chat_slug, token, cursor, client_ip(request))
+    return poll.poll_chat(session, chat_slug, token, cursor, client_ip(request))
 
 
 @router.post(
@@ -154,7 +154,7 @@ def poll_inbox_conversation(
     cursor: Annotated[str | None, Query(max_length=128)] = None,
 ) -> ChatPollOut:
     service.count_inbox_poll(actor)  # the poll limit first, before the service's queries
-    return service.poll_for_member(session, actor, conversation_id, cursor)
+    return poll.poll_for_member(session, actor, conversation_id, cursor)
 
 
 @router.post(
