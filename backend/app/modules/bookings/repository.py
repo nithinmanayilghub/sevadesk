@@ -46,6 +46,15 @@ class BookingRepository(TenantRepository[Booking]):
         key = func.hashtext(str(current_business_id()))
         self.session.execute(select(func.pg_advisory_xact_lock(BOOKINGS_LOCK_NAMESPACE, key)))
 
+    def move_state(self, booking_id: uuid.UUID, from_state: str, to_state: str) -> bool:
+        """Move ONE Booking from `from_state` to `to_state`. True if it moved (AR-14, AR-15).
+
+        UPDATE bookings SET state = :to WHERE id = :id AND state = :from. If two requests run
+        it at once, Postgres makes the second wait for the first one's row lock. Then it checks
+        the WHERE again, sees the new state, and changes 0 rows. So only one of them wins.
+        """
+        return self.update_where({"state": to_state}, Booking.id == booking_id, Booking.state == from_state) == 1
+
     def technician_busy(self, technician_id: uuid.UUID, start: datetime, end: datetime) -> bool:
         """True when this Technician already has a CONFIRMED job that overlaps [start, end) (AD-9).
 
