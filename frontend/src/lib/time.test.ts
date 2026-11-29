@@ -1,6 +1,17 @@
 // Tests for the time and date helpers (UX-DR4): "10:00 am – 6:00 pm" and "Fri, 25 Dec".
 import { describe, expect, test } from "vitest";
-import { formatDate, formatDuration, formatListTime, formatSlot, formatTime, formatTimeRange, toTimeInput } from "./time";
+import {
+  addDays,
+  formatClockRange,
+  formatDate,
+  formatDuration,
+  formatListTime,
+  formatSlot,
+  formatTime,
+  formatTimeRange,
+  localDate,
+  toTimeInput,
+} from "./time";
 
 test("formatTime shows a 12-hour clock with lowercase am/pm", () => {
   expect(formatTime("00:00")).toBe("12:00 am");
@@ -61,5 +72,30 @@ describe("formatSlot", () => {
   test("a late UTC time is already the next Business day", () => {
     // 19:00 UTC on Sun 29 Nov is 00:30 on Mon 30 Nov in India.
     expect(formatSlot("2026-11-29T19:00:00Z", "Asia/Kolkata")).toBe("Mon, 30 Nov, 12:30 am");
+  });
+});
+
+// The Calendar (story 5.4): plain dates move by whole days, and moments are read on the
+// Business clock, never the viewer's.
+describe("calendar helpers", () => {
+  test("addDays crosses a month end and a year end", () => {
+    expect(addDays("2026-11-30", 7)).toBe("2026-12-07");
+    expect(addDays("2026-12-28", 7)).toBe("2027-01-04");
+  });
+
+  test("addDays goes backwards too", () => {
+    expect(addDays("2026-12-01", -1)).toBe("2026-11-30");
+  });
+
+  test("localDate is the Business date of a moment", () => {
+    // 18:30 UTC on Sun 29 Nov is midnight on Mon 30 Nov in India.
+    expect(localDate("2026-11-29T18:30:00Z", "Asia/Kolkata")).toBe("2026-11-30");
+    expect(localDate("2026-11-29T18:29:00Z", "Asia/Kolkata")).toBe("2026-11-29");
+  });
+
+  test("formatClockRange shows a job's start and end on the Business clock", () => {
+    expect(formatClockRange("2026-11-30T04:30:00Z", "2026-11-30T05:30:00Z", "Asia/Kolkata")).toBe(
+      "10:00 am – 11:00 am",
+    );
   });
 });
