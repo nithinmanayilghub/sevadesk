@@ -15,17 +15,21 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { api } from "@/api/client";
-import type { components } from "@/api/schema";
+import type { components, operations } from "@/api/schema";
 import { Button } from "@/components/ui/button";
 import { addDays, formatClockRange, formatDate, localDate } from "@/lib/time";
 import { useLoad } from "@/lib/useLoad";
 import { cn } from "@/lib/utils";
 import { type BookingChange, BookingDetailSheet } from "./BookingDetailSheet";
-import { BOOKING_BADGES } from "./BookingStatus";
+import { BOOKING_BADGES, BookingStatusLabel } from "./BookingStatus";
 import { BookingSheet } from "./BookingSheet";
 import { LoadFailed } from "./LoadFailed";
 
-type View = "day" | "week";
+// The views come from the API, and every view needs a button label here, so a new backend
+// view without a label is a type error.
+type View = operations["get_calendar"]["parameters"]["query"]["view"];
+const VIEW_LABELS: Record<View, string> = { day: "Day", week: "Week" };
+const VIEWS = Object.keys(VIEW_LABELS) as View[];
 type Calendar = components["schemas"]["CalendarOut"];
 type Row = components["schemas"]["CalendarBooking"];
 
@@ -131,7 +135,7 @@ function CalendarBody({
           <ChevronRight aria-hidden="true" />
         </Button>
         <div className="ml-auto flex gap-1" role="group" aria-label="View">
-          {(["day", "week"] as const).map((option) => (
+          {VIEWS.map((option) => (
             <Button
               key={option}
               variant={view === option ? "default" : "outline"}
@@ -139,7 +143,7 @@ function CalendarBody({
               aria-pressed={view === option}
               onClick={() => onView(option)}
             >
-              {option === "day" ? "Day" : "Week"}
+              {VIEW_LABELS[option]}
             </Button>
           ))}
         </div>
@@ -190,14 +194,13 @@ function Days({ calendar, onOpen }: { calendar: Calendar; onOpen: (bookingId: st
 }
 
 function Block({ row, timeZone, onOpen }: { row: Row; timeZone: string; onOpen: (bookingId: string) => void }) {
-  const { label, icon: Icon, className } = BOOKING_BADGES[row.state];
   return (
     <button
       type="button"
       onClick={() => onOpen(row.booking_id)}
       className={cn(
         "flex min-h-11 w-full flex-col items-start gap-0.5 rounded-md border border-transparent p-2 text-left text-sm",
-        className,
+        BOOKING_BADGES[row.state].className,
         // A request holds its Slot but is not confirmed yet (UX-DR14).
         row.state === "requested" && "border-2 border-dashed border-status-requested",
       )}
@@ -206,8 +209,7 @@ function Block({ row, timeZone, onOpen }: { row: Row; timeZone: string; onOpen: 
       <span className="w-full truncate">{row.service_name}</span>
       <span className="w-full truncate">{row.customer_name ?? row.customer_phone ?? "Customer"}</span>
       <span className="inline-flex items-center gap-1 text-xs">
-        <Icon className="size-3.5" aria-hidden="true" />
-        {label}
+        <BookingStatusLabel state={row.state} />
       </span>
     </button>
   );
