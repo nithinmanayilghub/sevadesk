@@ -10,6 +10,10 @@
 # - list_calendar (story 5.4, FR-26): the jobs of a day or a week. A Technician-only User gets
 #   only their own (AR-7). The Customer facts come through the caller's callback, like above.
 #
+# Every capacity write (book, cancel, complete, delete) gets its repository from ONE private
+# step, _capacity_writer: Role check, THEN the capacity lock. So the lock order is written
+# once; a code guard test makes sure no write takes the lock any other way.
+#
 # How it gets its facts: the Service and the Working Hours from business, the active
 # Technicians from accounts (AR-7), and the live Bookings from its own repository. Then the
 # pure function in slots.py does the math.
@@ -162,14 +166,43 @@ def book_for_customer(
     No commit here: the request owns the transaction (AD-15). The lock ends with it, and a
     refusal at 4-6 rolls back the Customer made at 3 too.
     """
-    accounts_service.require_roles(actor, Permission.USE_INBOX_AND_BOOKINGS)
-    BookingRepository(session).take_capacity_lock()
+    bookings = _capacity_writer(session, actor, Permission.USE_INBOX_AND_BOOKINGS)  # steps 1 and 2
     who = find_customer()
-    return _create_confirmed(session, choice, who)
+    return _create_confirmed(session, bookings, choice, who)
 
 
-def _create_confirmed(session: Session, choice: BookingChoice, who: BookingFor) -> BookingOut:
-    """Steps 4-6 and the insert. Private: only book_for_customer calls it, under the lock."""
+def _capacity_writer(session: Session, actor: Actor, permission: Permission) -> BookingRepository:
+    """The ONE way to get a repository for a capacity write (AD-9, AD-15).
+
+    1. Role check first (FR-10): a refused User learns nothing and no lock is taken.
+    2. The capacity lock, before ANY read: writes of one Business go in line. It is held until
+       the request's transaction ends (commit or rollback).
+    Every write (book, cancel, complete, delete; Epic 6 adds more) starts here, so the order is
+    written once. A code guard (tests/unit/test_capacity_writer_guard.py) keeps it that way.
+    """
+    accounts_service.require_roles(actor, permission)
+    bookings = BookingRepository(session)
+    bookings.take_capacity_lock()
+    return bookings
+
+
+def _record_write(session: Session, row: Booking, event: str, attributes: dict[str, str | bool]) -> None:
+    """After a Booking row is written: bump its chat's version (AD-7), and add a trace note.
+
+    A Booking on a chat changes what that chat's poll can show, so its version goes up. The
+    bump happens only at commit (core/versions.py), so a write that is refused later never
+    bumps. A phone-in Booking has no chat: nothing to bump.
+    The trace note carries no ids, no name, no phone (AD-13).
+    """
+    if row.conversation_id is not None:
+        mark_conversation_changed(session, row.conversation_id)
+    trace.get_current_span().add_event(event, attributes)
+
+
+def _create_confirmed(
+    session: Session, bookings: BookingRepository, choice: BookingChoice, who: BookingFor
+) -> BookingOut:
+    """Steps 4-6 and the insert. `bookings` comes from _capacity_writer, so the lock is held."""
     service = business_service.get_active_service(session, choice.service_id)
     tz = ZoneInfo(business_service.business_timezone(session))
 
@@ -181,7 +214,6 @@ def _create_confirmed(session: Session, choice: BookingChoice, who: BookingFor) 
     starts_at = choice.starts_at.astimezone(UTC)
     ends_at = starts_at + timedelta(minutes=service.duration_minutes)
     technician_id = _choose_technician(session, choice.technician_membership_id)
-    bookings = BookingRepository(session)
     if bookings.technician_busy(technician_id, starts_at, ends_at):
         raise TechnicianBusy()
 
@@ -199,10 +231,8 @@ def _create_confirmed(session: Session, choice: BookingChoice, who: BookingFor) 
             expires_at=None,
         )
     )
-    _mark_chat_changed(session, row)
-    # A note in this request's trace: no ids, no name, no phone (AD-13).
-    trace.get_current_span().add_event(
-        "booking.created", {"state": row.state, "from_conversation": who.conversation_id is not None}
+    _record_write(
+        session, row, "booking.created", {"state": row.state, "from_conversation": who.conversation_id is not None}
     )
     return _to_out(row)
 
@@ -241,29 +271,15 @@ def _move_state(session: Session, actor: Actor, booking_id: uuid.UUID, to_state:
        missing (or another Business's) -> 404; any other state -> 409.
     No commit here: the request owns the transaction (AD-15).
     """
-    accounts_service.require_roles(actor, Permission.USE_INBOX_AND_BOOKINGS)
-    bookings = BookingRepository(session)
-    bookings.take_capacity_lock()
+    bookings = _capacity_writer(session, actor, Permission.USE_INBOX_AND_BOOKINGS)  # steps 1 and 2
     if not bookings.move_state(booking_id, "confirmed", to_state):
         row = bookings.get(booking_id)
         if row is None:
             raise NotFound()
         raise BookingStateChanged(row.state)
-    # A note in this request's trace: no ids, no personal data (AD-13).
     row = bookings.get_or_raise(booking_id)
-    _mark_chat_changed(session, row)
-    trace.get_current_span().add_event("booking.state_changed", {"from": "confirmed", "to": to_state})
+    _record_write(session, row, "booking.state_changed", {"from": "confirmed", "to": to_state})
     return _to_out(row)
-
-
-def _mark_chat_changed(session: Session, row: Booking) -> None:
-    """A Booking on a chat changes what that chat's poll can show: bump its version (AD-7).
-
-    Every Booking write calls this. The bump happens only at commit (core/versions.py), so a
-    refused write never bumps. A phone-in Booking has no chat, so there is nothing to bump.
-    """
-    if row.conversation_id is not None:
-        mark_conversation_changed(session, row.conversation_id)
 
 
 def delete_for_customer(
@@ -280,9 +296,9 @@ def delete_for_customer(
     4. delete_own_rows(): inbox deletes its rows (a 404 there rolls back step 3 too).
     No commit here: the request owns the transaction. Returns how many Bookings were deleted.
     """
-    accounts_service.require_roles(actor, Permission.MANAGE_CUSTOMER_DATA)
-    bookings = BookingRepository(session)
-    bookings.take_capacity_lock()
+    # No _record_write here: the chats go too (step 4), so there is no version to bump, and
+    # inbox adds the trace note for the whole delete.
+    bookings = _capacity_writer(session, actor, Permission.MANAGE_CUSTOMER_DATA)  # steps 1 and 2
     deleted = bookings.delete_where(Booking.customer_id == customer_id)
     delete_own_rows()
     return deleted

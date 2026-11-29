@@ -42,6 +42,8 @@ class BookingRepository(TenantRepository[Booking]):
         - "xact" = transaction-level: Postgres releases it at commit or rollback by itself, so
           it can never leak (a session-level lock would stay held on a pooled connection).
         - Taking it twice in one transaction is fine: Postgres just counts it twice.
+        Only bookings.service._capacity_writer calls this, after the Role check (a code guard
+        test checks it), so every write takes the steps in the same order.
         """
         key = func.hashtext(str(current_business_id()))
         self.session.execute(select(func.pg_advisory_xact_lock(BOOKINGS_LOCK_NAMESPACE, key)))
