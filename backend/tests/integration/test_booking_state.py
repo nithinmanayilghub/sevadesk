@@ -5,6 +5,7 @@
 #
 # Most tests run at the service level: each "request" is one transaction that commits at the
 # end, like a real request does (AD-15).
+import threading
 import uuid
 from collections.abc import Callable
 
@@ -112,6 +113,37 @@ def test_requested_booking_is_refused(sign_up_owner):
     with pytest.raises(BookingStateChanged):
         _run(business_id, CANCEL, booking_id)
     assert _state(business_id, booking_id) == "requested"
+
+
+def test_cancel_and_complete_at_once_one_wins(sign_up_owner):
+    # Behaviour: two changes at the same moment -> exactly one wins, the other gets a 409 (AR-14).
+    # Same trick as test_booking_race.py: session 1 cancels and does NOT commit; a thread tries
+    # to complete; it must wait; then session 1 commits and the thread finishes.
+    _, business_id, service_id = make_shop(sign_up_owner)
+    booking_id = book(business_id, service_id, MON_10, "confirmed")
+    actor = owner_actor(business_id)
+    result: dict = {}
+
+    def complete_in_thread() -> None:
+        try:
+            result["out"] = _run(business_id, COMPLETE, booking_id)
+        except Exception as error:  # noqa: BLE001 - the test reads the error below
+            result["error"] = error
+
+    with Session(get_engine()) as first, tenant_scope(business_id):
+        first.begin()
+        CANCEL(first, actor, booking_id)  # not committed yet
+        thread = threading.Thread(target=complete_in_thread)
+        thread.start()
+        thread.join(timeout=1)
+        waited = thread.is_alive()  # still running = waiting for session 1
+        first.commit()
+    thread.join(timeout=10)
+
+    assert not thread.is_alive(), "session 2 never finished"
+    assert waited, "session 2 did not wait for session 1"
+    assert isinstance(result.get("error"), BookingStateChanged), result
+    assert _state(business_id, booking_id) == "cancelled"
 
 
 def test_unknown_booking_is_404(sign_up_owner):
