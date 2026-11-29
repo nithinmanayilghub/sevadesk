@@ -3085,6 +3085,14 @@
           },
           "state": {
             "type": "string",
+            "enum": [
+              "requested",
+              "confirmed",
+              "declined",
+              "expired",
+              "completed",
+              "cancelled"
+            ],
             "title": "State"
           },
           "starts_at": {

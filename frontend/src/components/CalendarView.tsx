@@ -10,6 +10,8 @@
 //   (AR-7). This file only draws what it gets.
 // - Each block: colored by the status rules, with an icon and a label; a requested job has a
 //   dashed border (UX-DR6, UX-DR14). Every time is on the Business clock.
+// - Tap a block: the Booking detail sheet (BookingDetailSheet). After Cancel / Complete, the
+//   block takes the new state from the POST answer; after a 409, the view loads again.
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { api } from "@/api/client";
@@ -18,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { addDays, formatClockRange, formatDate, localDate } from "@/lib/time";
 import { useLoad } from "@/lib/useLoad";
 import { cn } from "@/lib/utils";
+import { type BookingChange, BookingDetailSheet } from "./BookingDetailSheet";
 import { BOOKING_BADGES } from "./BookingStatus";
 import { BookingSheet } from "./BookingSheet";
 import { LoadFailed } from "./LoadFailed";
@@ -82,8 +85,26 @@ function CalendarBody({
     () => api.GET("/api/v1/calendar", { params: { query: { view, ...(anchor ? { day: anchor } : {}) } } }),
     [view, anchor],
   );
-  // The tapped job. The Booking detail sheet for it comes next (story 5.4, task 5).
-  const [, setSelectedId] = useState<string | null>(null);
+  // The open job, by id only: the sheet always reads the NEWEST copy from the data, so after a
+  // reload it shows the real state (and closes if the job is gone).
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected =
+    calendar.status === "ready" ? (calendar.data.bookings.find((row) => row.booking_id === selectedId) ?? null) : null;
+
+  function changed(change: BookingChange) {
+    if (change === "reload") {
+      calendar.reload(); // the old data stays on screen until the new data comes
+      return;
+    }
+    // The POST answered with the new state: show it at once, no reload needed.
+    calendar.replace((current) => ({
+      ...current,
+      bookings: current.bookings.map((row) =>
+        row.booking_id === change.booking_id ? { ...row, state: change.state } : row,
+      ),
+    }));
+    setSelectedId(null);
+  }
 
   // Where Previous / Next start from: the chosen day, or the first day the server showed.
   const base = anchor ?? (calendar.status === "ready" ? calendar.data.start : null);
@@ -124,7 +145,17 @@ function CalendarBody({
 
       {calendar.status === "loading" && <Placeholder />}
       {(calendar.status === "failed" || calendar.status === "not_found") && <LoadFailed onRetry={calendar.reload} />}
-      {calendar.status === "ready" && <Days calendar={calendar.data} onOpen={setSelectedId} />}
+      {calendar.status === "ready" && (
+        <>
+          <Days calendar={calendar.data} onOpen={setSelectedId} />
+          <BookingDetailSheet
+            booking={selected}
+            timeZone={calendar.data.timezone}
+            onClose={() => setSelectedId(null)}
+            onChanged={changed}
+          />
+        </>
+      )}
     </div>
   );
 }

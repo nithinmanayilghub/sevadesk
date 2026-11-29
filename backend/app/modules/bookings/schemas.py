@@ -65,7 +65,7 @@ class BookingOut(BaseModel):
     """One Booking, as routes and other modules see it."""
 
     booking_id: uuid.UUID
-    state: str
+    state: BookingState
     starts_at: datetime  # UTC
     ends_at: datetime  # UTC
     service_id: uuid.UUID

@@ -186,6 +186,60 @@ test("a failed load shows Try again, which loads again", async () => {
   expect(await screen.findByText("Fan repair")).toBeInTheDocument();
 });
 
+// ---------------------------------------------------------------- the detail sheet (task 5)
+
+const TEAM: Permission[] = ["use_inbox_and_bookings", "see_own_bookings"];
+const POST = vi.mocked(api.POST);
+const STALE = "This Booking is cancelled now, so it can't be changed. Refresh to see the latest.";
+
+test("tapping a block opens its detail sheet", async () => {
+  renderView();
+  fireEvent.click(await screen.findByRole("button", { name: /Fan repair/ }));
+  expect(await screen.findByRole("dialog")).toHaveTextContent("ravi@example.com");
+});
+
+test("after a complete, the block shows the new state without a reload", async () => {
+  POST.mockImplementation((() =>
+    Promise.resolve({ data: { ...JOB, state: "completed" }, response: new Response() })) as never);
+  renderView(TEAM);
+  fireEvent.click(await screen.findByRole("button", { name: /Fan repair/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Mark completed" }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("button", { name: /Fan repair/ })).toHaveTextContent("Completed");
+  expect(GET).toHaveBeenCalledTimes(1);
+});
+
+test("after a 409 the sheet shows the fresh state, no actions, and the message", async () => {
+  POST.mockImplementation((() =>
+    Promise.resolve({
+      data: undefined,
+      error: { error: { code: "booking_state_changed", message: STALE } },
+      response: new Response(null, { status: 409 }),
+    })) as never);
+  renderView(TEAM);
+  fireEvent.click(await screen.findByRole("button", { name: /Fan repair/ }));
+  serve(calendar({ bookings: [{ ...JOB, state: "cancelled" }] })); // someone cancelled it first
+  fireEvent.click(await screen.findByRole("button", { name: "Mark completed" }));
+  const sheet = await screen.findByRole("dialog");
+  await vi.waitFor(() => expect(sheet).toHaveTextContent("Cancelled"));
+  expect(within(sheet).getByRole("alert")).toHaveTextContent(STALE);
+  expect(within(sheet).queryByRole("button", { name: "Mark completed" })).not.toBeInTheDocument();
+});
+
+test("the sheet closes when its job is gone after a reload", async () => {
+  POST.mockImplementation((() =>
+    Promise.resolve({
+      data: undefined,
+      error: { error: { code: "booking_state_changed", message: STALE } },
+      response: new Response(null, { status: 409 }),
+    })) as never);
+  renderView(TEAM);
+  fireEvent.click(await screen.findByRole("button", { name: /Fan repair/ }));
+  serve(calendar({ bookings: [] })); // e.g. the Customer was deleted meanwhile
+  fireEvent.click(await screen.findByRole("button", { name: "Mark completed" }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});
+
 test("Owner and Staff get New booking", async () => {
   renderView(["use_inbox_and_bookings", "see_own_bookings"]);
   expect(await screen.findByRole("button", { name: "New booking" })).toBeInTheDocument();

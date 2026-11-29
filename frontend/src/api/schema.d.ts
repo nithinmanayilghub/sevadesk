@@ -635,8 +635,11 @@ export interface components {
              * Format: uuid
              */
             booking_id: string;
-            /** State */
-            state: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "requested" | "confirmed" | "declined" | "expired" | "completed" | "cancelled";
             /**
              * Starts At
              * Format: date-time
