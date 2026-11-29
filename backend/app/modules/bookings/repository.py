@@ -7,7 +7,7 @@ from sqlalchemy import ColumnElement, and_, func, or_, select
 
 from app.core.repository import TenantRepository
 from app.core.tenancy import current_business_id
-from app.modules.bookings.models import Booking
+from app.modules.bookings.models import Booking, BookingState
 
 
 def is_live(now: datetime) -> ColumnElement[bool]:
@@ -46,7 +46,7 @@ class BookingRepository(TenantRepository[Booking]):
         key = func.hashtext(str(current_business_id()))
         self.session.execute(select(func.pg_advisory_xact_lock(BOOKINGS_LOCK_NAMESPACE, key)))
 
-    def move_state(self, booking_id: uuid.UUID, from_state: str, to_state: str) -> bool:
+    def move_state(self, booking_id: uuid.UUID, from_state: BookingState, to_state: BookingState) -> bool:
         """Move ONE Booking from `from_state` to `to_state`. True if it moved (AR-14, AR-15).
 
         UPDATE bookings SET state = :to WHERE id = :id AND state = :from. If two requests run

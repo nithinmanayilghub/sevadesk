@@ -12,6 +12,7 @@
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, time, timedelta
+from typing import Literal, get_args
 from zoneinfo import ZoneInfo
 
 from opentelemetry import trace
@@ -222,7 +223,11 @@ def complete_booking(session: Session, actor: Actor, booking_id: uuid.UUID) -> B
     return _move_state(session, actor, booking_id, "completed")
 
 
-def _move_state(session: Session, actor: Actor, booking_id: uuid.UUID, to_state: str) -> BookingOut:
+# The only states the team moves a confirmed Booking to by hand (AR-15).
+ManualMove = Literal["cancelled", "completed"]
+
+
+def _move_state(session: Session, actor: Actor, booking_id: uuid.UUID, to_state: ManualMove) -> BookingOut:
     """confirmed -> to_state, the only moves the team makes by hand (AR-15).
 
     1. Role check first (FR-10): a Technician-only User learns nothing, not even "it exists".
@@ -231,6 +236,10 @@ def _move_state(session: Session, actor: Actor, booking_id: uuid.UUID, to_state:
        missing (or another Business's) -> 404; any other state -> 409.
     No commit here: the request owns the transaction (AD-15).
     """
+    # No type checker runs in this project, so check the type's rule here too. A wrong target
+    # is a programmer mistake (not a User mistake), so it is a plain ValueError, not an AppError.
+    if to_state not in get_args(ManualMove):
+        raise ValueError(f"{to_state!r} is not a manual move; use one of {get_args(ManualMove)}")
     accounts_service.require_roles(actor, Permission.USE_INBOX_AND_BOOKINGS)
     bookings = BookingRepository(session)
     bookings.take_capacity_lock()

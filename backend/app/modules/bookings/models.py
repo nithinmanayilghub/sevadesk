@@ -10,13 +10,17 @@
 # Only bookings functions change the state (AD-9). Story 5.2 adds the first write (book_for_customer).
 import uuid
 from datetime import datetime
+from typing import Literal, get_args
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKeyConstraint, Index, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.repository import TenantModel
 
-BOOKING_STATES = ("requested", "confirmed", "declined", "expired", "completed", "cancelled")
+# Every state a Booking can be in. The type is for readers and editors; the tuple feeds the
+# database check below. get_args keeps them one list, so they can never drift apart.
+BookingState = Literal["requested", "confirmed", "declined", "expired", "completed", "cancelled"]
+BOOKING_STATES: tuple[str, ...] = get_args(BookingState)
 # These states always have a Technician. A request (Epic 6) gets one only when Staff confirm it.
 STATES_WITH_TECHNICIAN = ("confirmed", "completed", "cancelled")
 

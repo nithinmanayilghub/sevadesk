@@ -147,6 +147,18 @@ def test_cancel_and_complete_at_once_one_wins(sign_up_owner):
     assert _state(business_id, booking_id) == "cancelled"
 
 
+def test_move_state_refuses_a_target_that_is_not_a_manual_move(sign_up_owner):
+    # Behaviour: _move_state only moves to cancelled or completed (AR-15). Any other target is a
+    # programmer mistake: it raises at once and changes nothing. No type checker runs here, so
+    # this check is what really enforces the ManualMove type.
+    _, business_id, service_id = make_shop(sign_up_owner)
+    booking_id = book(business_id, service_id, MON_10, "confirmed")
+
+    with pytest.raises(ValueError):
+        _run(business_id, lambda s, a, b: bookings_service._move_state(s, a, b, "requested"), booking_id)
+    assert _state(business_id, booking_id) == "confirmed"
+
+
 def test_unknown_booking_is_404(sign_up_owner):
     # Behaviour: an id we do not have gives 404, not 409.
     _, business_id, _ = make_shop(sign_up_owner)
