@@ -1,19 +1,16 @@
-// The Calendar (/app/calendar): Technician-only Users land here (UX-DR18). The day and week
-// views come in story 5.4. Story 5.2 adds "New booking" for a Customer who phoned (FR-27);
-// it shows only for Owner and Staff (BookingSheet checks the permission).
+// The Calendar (/app/calendar): Technician-only Users land here (UX-DR18).
+// Story 5.4: the day and week views (CalendarView). It also holds "New booking" for a Customer
+// who phoned (story 5.2, FR-27), so a new job can reload the view.
+// This file stays a server component (it sets the page title); CalendarView runs in the browser.
 import type { Metadata } from "next";
-import { BookingSheet } from "@/components/BookingSheet";
+import { CalendarView } from "@/components/CalendarView";
 
 export const metadata: Metadata = { title: "Calendar · SevaDesk" };
 
 export default function Page() {
   return (
-    <main className="flex flex-col gap-2 px-page-x py-6">
-      <div className="flex items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Calendar</h1>
-        <BookingSheet />
-      </div>
-      <p className="text-muted-foreground">The day and week views are coming soon.</p>
+    <main className="px-page-x py-6">
+      <CalendarView />
     </main>
   );
 }

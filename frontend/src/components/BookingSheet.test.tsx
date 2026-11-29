@@ -159,3 +159,17 @@ test("a second tap while saving sends one request", async () => {
   book();
   expect(POST).toHaveBeenCalledTimes(1);
 });
+
+test("calls onBooked after a booking, so the Calendar can load again (story 5.4)", async () => {
+  const onBooked = vi.fn();
+  render(
+    <PermissionsProvider permissions={["use_inbox_and_bookings"]}>
+      <BookingSheet onBooked={onBooked} />
+    </PermissionsProvider>,
+  );
+  await openAndPick();
+  fillCustomer();
+  book();
+  await screen.findByRole("status");
+  expect(onBooked).toHaveBeenCalledTimes(1);
+});
