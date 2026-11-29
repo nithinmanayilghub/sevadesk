@@ -1,5 +1,5 @@
 // A Booking's status badge (story 5.4, UX-DR6): a pill with a label AND an icon, so the meaning
-// never depends on color alone. Emerald = confirmed or done, amber = requested (waiting for the
+// never depends on color alone. Emerald = confirmed (filled) or done (outline), amber = requested (waiting for the
 // team), zinc = no longer happening. One row per Booking state: the type comes from the API, so
 // a new backend state that is missing here is a type error.
 // The Calendar blocks use the same colors (BOOKING_BADGES), so a block and its badge match.
@@ -10,12 +10,14 @@ import { cn } from "@/lib/utils";
 export type BookingState = components["schemas"]["CalendarBooking"]["state"];
 
 const EMERALD = "bg-brand-soft text-brand";
+// Done: still green, but an outline on a plain background, so it does not look like a coming job.
+const EMERALD_OUTLINE = "border border-brand bg-transparent text-brand";
 const AMBER = "bg-status-requested/10 text-status-requested";
 const ZINC = "bg-muted text-muted-foreground";
 
 export const BOOKING_BADGES: Record<BookingState, { label: string; icon: LucideIcon; className: string }> = {
   confirmed: { label: "Confirmed", icon: CircleCheck, className: EMERALD },
-  completed: { label: "Completed", icon: CheckCheck, className: EMERALD },
+  completed: { label: "Completed", icon: CheckCheck, className: EMERALD_OUTLINE },
   requested: { label: "Requested", icon: Clock, className: AMBER },
   cancelled: { label: "Cancelled", icon: CircleX, className: ZINC },
   declined: { label: "Declined", icon: Ban, className: ZINC },

@@ -33,3 +33,16 @@ test("confirmed is emerald and cancelled is zinc (UX-DR6)", () => {
   expect(screen.getByText("Confirmed")).toHaveClass("text-brand");
   expect(screen.getByText("Cancelled")).toHaveClass("text-muted-foreground");
 });
+
+test("completed is a green outline, so a done job does not look like a coming one", () => {
+  render(
+    <>
+      <BookingStatus state="confirmed" />
+      <BookingStatus state="completed" />
+    </>,
+  );
+  expect(screen.getByText("Confirmed")).toHaveClass("bg-brand-soft"); // filled green
+  const completed = screen.getByText("Completed");
+  expect(completed).toHaveClass("text-brand", "border", "border-brand", "bg-transparent"); // outline
+  expect(completed).not.toHaveClass("bg-brand-soft");
+});
