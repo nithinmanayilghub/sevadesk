@@ -141,10 +141,16 @@ def test_list_query_uses_the_inbox_index(sign_up_owner):
     [(statement, parameters)] = seen
     assert "'handoff'" in statement
     assert "handoff" not in str(parameters)
+    # Ask "CAN the index give the Inbox order?", not "which index is cheapest now?". The cheapest
+    # pick depends on how many rows earlier tests left (flaky in CI). enable_sort = off makes a
+    # Sort look very costly, so Postgres reads the index in order whenever the index matches.
+    # With a $1 in place of 'handoff', or with no index, the plan still sorts, so this fails.
     with engine.begin() as connection:
         connection.exec_driver_sql("SET LOCAL enable_seqscan = off")
+        connection.exec_driver_sql("SET LOCAL enable_sort = off")
         plan = "\n".join(row[0] for row in connection.exec_driver_sql(f"EXPLAIN {statement}", parameters))
-    assert "ix_conversations_inbox_order" in plan
+    assert "Index Scan using ix_conversations_inbox_order" in plan
+    assert "Sort" not in plan
 
 
 def test_bad_cursor_is_422(sign_up_owner):
