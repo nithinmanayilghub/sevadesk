@@ -100,6 +100,15 @@ def test_late_sunday_job_stays_in_its_week(sign_up_owner):
     assert _ids(_calendar(business_id, "day", date(2026, 12, 7))) == []
 
 
+def test_midnight_job_is_on_the_next_day_only(sign_up_owner):
+    # Behaviour: the window end is OUTSIDE (starts_at < end), so a job at 00:00 sits on one day.
+    _, business_id, service_id = make_shop(sign_up_owner)
+    midnight = book(business_id, service_id, datetime(2026, 12, 1, 0, 0, tzinfo=TZ), "confirmed")  # Tue 00:00
+
+    assert _ids(_calendar(business_id, "day", MON)) == []  # Monday's window ends at Tue 00:00 (outside)
+    assert _ids(_calendar(business_id, "day", date(2026, 12, 1))) == [midnight]  # Tuesday
+
+
 def test_names_are_filled_in(sign_up_owner):
     # Behaviour: each job carries its Service name, Technician email, and Customer facts.
     _, business_id, service_id = make_shop(sign_up_owner)
