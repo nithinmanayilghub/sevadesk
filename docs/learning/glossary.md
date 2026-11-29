@@ -229,3 +229,7 @@ Plain-word meanings. Newest terms at the bottom.
 - **Guarded UPDATE** - An UPDATE that names the old value in its WHERE: `UPDATE bookings SET state = 'cancelled' WHERE id = :id AND state = 'confirmed'`. The check and the write are one step, so no other request can change the row in between. If the row already changed, 0 rows match and nothing is written.
 - **`rowcount`** - How many rows one UPDATE or DELETE changed. `move_state` uses it: 1 = the Booking moved, 0 = it was missing or no longer `confirmed`.
 - **`update_where`** - The tenant-safe UPDATE in `core/repository.py`. Like `delete_where`, it always adds "this Business only" to the WHERE, so an UPDATE can never reach another Business's rows.
+- **Calendar window** - The time range one Calendar view shows, on the Business clock. Day view: 00:00 of that day to 00:00 of the next day. Week view: Monday 00:00 to the next Monday 00:00. A job shows on the day it STARTS.
+- **Own-jobs filter (`assigned_bookings_filter`)** - For a Technician-only User, it gives their membership id, so `starting_between` keeps only their jobs. For Owner and Staff it gives `None`, so they see all jobs. It runs before any name lookup, so a Technician never gets another job's Customer phone.
+- **Data leak** - Data reaches a person who must not see it. Example: a Technician sees the phone number of another Technician's Customer.
+- **Boundary test** - A test that puts a value exactly on the edge of a range (here, a job at 00:00). It catches a `<` that someone changes to `<=`.
