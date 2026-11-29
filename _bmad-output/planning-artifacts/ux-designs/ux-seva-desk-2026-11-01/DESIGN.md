@@ -180,7 +180,7 @@ Visual references: [Chat Page](mockups/key-chat-page.html), [Dashboard](mockups/
 
 - **Button primary:** a pill, `{colors.primary}`, 44px high. Hover changes the background color in 150ms. The app has no scale effect on hover.
 - **Button action** (the user's pill with a nested icon circle): for landing CTAs and the **Confirm** button on a Booking Request. Hover on the landing page scales it to 105%. In the app it only changes color.
-- **Status badge:** a pill with a label and an icon. Confirmed = emerald, requested = amber, Needs Human = red, expired/declined/cancelled = zinc. Each badge also has an icon and text, so meaning never depends on color alone.
+- **Status badge:** a pill with a label and an icon. Confirmed = emerald (filled), completed = emerald outline (green border and text on a plain background, so a done job does not look like a coming one), requested = amber, Needs Human = red, expired/declined/cancelled = zinc. Each badge also has an icon and text, so meaning never depends on color alone.
 - **Chat bubbles:** Customer messages are on the right in `{colors.primary}`. Agent and User messages are on the left on `{colors.card}`. A User (human) reply shows the User's name above the bubble, so the Customer knows that a person is answering.
 - **Service price row (Chat Page):** the Service name, "from ₹X" in `{typography.title}`, and the duration in `{typography.body-sm}` muted.
 - **Glass panel / glass stat card:** landing page only. 1px white/10% border, as the user's spec requires.
