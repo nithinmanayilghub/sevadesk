@@ -7,6 +7,7 @@
 # - Chat Page (story 3.3, FR-14): the Owner's setup status, and the public Chat Page.
 #   find_chat_business turns a slug into a Business for every public chat route (story 4.1).
 # - Slot math (story 5.1): get_active_service and business_timezone, for bookings.
+# - Calendar (story 5.4): service_names, for bookings.
 import re
 import uuid
 from datetime import date, datetime
@@ -297,3 +298,11 @@ def inbox_facts(session: Session) -> InboxFacts:
 def business_timezone(session: Session) -> str:
     """The current Business's timezone, e.g. "Asia/Kolkata" (AR-5). For slot math (story 5.1)."""
     return BusinessRepository(session).get_current().timezone
+
+
+def service_names(session: Session, ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
+    """{service id: name} for these Services, deactivated ones too (story 5.4, the Calendar).
+
+    No Role check here: bookings calls it only after its own check. Unknown ids are left out.
+    """
+    return ServiceRepository(session).names_of(ids)

@@ -1,4 +1,5 @@
 # Database access for the business module. Only business's own files use it (AD-2).
+import uuid
 from datetime import date
 
 from sqlalchemy import delete, select
@@ -46,6 +47,11 @@ class ServiceRepository(TenantRepository[Service]):
         # Oldest first. id breaks ties: two rows saved in the same instant keep one fixed order.
         query = self._select().order_by(Service.created_at, Service.id)
         return list(self.session.scalars(query))
+
+    def names_of(self, ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
+        # Active AND deactivated: an old Booking still shows the name of its Service.
+        query = self._select().where(Service.id.in_(ids))
+        return {row.id: row.name for row in self.session.scalars(query)}
 
     def list_active(self) -> list[Service]:
         # Only what the Business really sells now: deactivated Services are not offered (FR-12).

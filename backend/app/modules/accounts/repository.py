@@ -87,6 +87,16 @@ class MembershipRepository(TenantRepository[Membership]):
         )
         return [(membership, email) for membership, email in self.session.execute(query)]
 
+    def emails_of(self, ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
+        # Any member of the current Business, active or not: an old job keeps its Technician.
+        query = (
+            self._select()
+            .add_columns(User.email)
+            .join(User, User.id == Membership.user_id)
+            .where(Membership.id.in_(ids))
+        )
+        return {membership.id: email for membership, email in self.session.execute(query)}
+
     def _active_technicians(self):
         # THE rule (AR-7): active members of the current Business that hold the Technician Role,
         # oldest first. Both methods below start here, so the rule is written once.

@@ -68,6 +68,17 @@ class BookingRepository(TenantRepository[Booking]):
         )
         return self.session.scalars(query.limit(1)).first() is not None
 
+    def starting_between(self, start: datetime, end: datetime, technician_id: uuid.UUID | None) -> list[Booking]:
+        """Every Booking (any state) that STARTS in [start, end), earliest first (story 5.4).
+
+        "Starts in", not "overlaps": each job then sits on exactly one Calendar day, and both
+        bounds use the (business_id, starts_at) index. technician_id given -> only their jobs.
+        """
+        query = self._select().where(Booking.starts_at >= start, Booking.starts_at < end)
+        if technician_id is not None:
+            query = query.where(Booking.technician_membership_id == technician_id)
+        return list(self.session.scalars(query.order_by(Booking.starts_at, Booking.id)))
+
     def live_between(self, start: datetime, end: datetime, now: datetime) -> list[tuple[datetime, datetime]]:
         """(starts_at, ends_at) of every live Booking that overlaps [start, end)."""
         query = self._select().where(is_live(now), Booking.starts_at < end, Booking.ends_at > start)
