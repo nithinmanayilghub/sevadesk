@@ -711,6 +711,11 @@ export interface components {
             /** Timezone */
             timezone: string;
             /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
              * Start
              * Format: date
              */

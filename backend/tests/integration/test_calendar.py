@@ -79,13 +79,15 @@ def test_week_view_runs_monday_to_sunday(sign_up_owner):
     calendar = _calendar(business_id, "week", date(2026, 12, 2))  # a Wednesday
 
     assert (calendar.start, calendar.days) == (MON, 7)
+    assert calendar.day == date(2026, 12, 2)  # the asked-for day, so the page can move from it
     assert _ids(calendar) == [monday, tuesday]  # earliest first
 
 
 def test_missing_day_means_business_today(sign_up_owner):
     # Behaviour: no day = the Business's today (bookings' own clock), not the server's date.
     _, business_id, _ = make_shop(sign_up_owner)
-    assert _calendar(business_id, "day", None).start == MON
+    calendar = _calendar(business_id, "day", None)
+    assert (calendar.start, calendar.day) == (MON, MON)
 
 
 def test_late_sunday_job_stays_in_its_week(sign_up_owner):

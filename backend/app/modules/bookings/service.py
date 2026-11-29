@@ -321,7 +321,8 @@ def list_calendar(
     timezone = business_service.business_timezone(session)
     tz = ZoneInfo(timezone)
     # bookings' own clock (_now), so "today" is the Business's date and tests can fix it.
-    first_day, days = _calendar_window(view, day or _now().astimezone(tz).date())
+    day = day or _now().astimezone(tz).date()
+    first_day, days = _calendar_window(view, day)
     window_start = datetime.combine(first_day, time.min, tzinfo=tz)
     window_end = datetime.combine(first_day + timedelta(days=days), time.min, tzinfo=tz)
     rows = BookingRepository(session).starting_between(window_start, window_end, only_technician)
@@ -334,6 +335,7 @@ def list_calendar(
     no_facts = CustomerFacts(name=None, phone=None)
     return CalendarOut(
         timezone=timezone,
+        day=day,
         start=first_day,
         days=days,
         bookings=[

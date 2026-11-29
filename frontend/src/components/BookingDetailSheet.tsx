@@ -165,8 +165,8 @@ function Details({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Keep booking</AlertDialogCancel>
-            <Button variant="destructive" onClick={() => void change("cancel")}>
+            <AlertDialogCancel className="min-h-11">Keep booking</AlertDialogCancel>
+            <Button variant="destructive" className="min-h-11" onClick={() => void change("cancel")}>
               Yes, cancel it
             </Button>
           </AlertDialogFooter>

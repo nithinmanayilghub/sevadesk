@@ -107,7 +107,9 @@ function CalendarBody({
   }
 
   // Where Previous / Next start from: the chosen day, or the first day the server showed.
-  const base = anchor ?? (calendar.status === "ready" ? calendar.data.start : null);
+  // The asked-for day (from the server when none is chosen), NOT the week's Monday: so a
+  // week jump keeps the weekday, and Day view then shows that same weekday.
+  const base = anchor ?? (calendar.status === "ready" ? calendar.data.day : null);
   const step = view === "day" ? 1 : 7;
   const unit = view === "day" ? "day" : "week";
   function move(days: number) {

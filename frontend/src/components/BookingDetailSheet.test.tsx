@@ -98,6 +98,14 @@ test("cancel asks to confirm, then posts and reports the new state", async () =>
   });
 });
 
+test("the confirm buttons are big enough to tap (44px, final review)", async () => {
+  renderSheet();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel booking" }));
+  await screen.findByRole("alertdialog");
+  expect(screen.getByRole("button", { name: "Keep booking" })).toHaveClass("min-h-11");
+  expect(screen.getByRole("button", { name: "Yes, cancel it" })).toHaveClass("min-h-11");
+});
+
 test("complete posts at once and reports the new state", async () => {
   POST.mockImplementation((() => answer(200, { ...JOB, state: "completed" })) as never);
   renderSheet();

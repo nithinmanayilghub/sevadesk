@@ -27,7 +27,7 @@ const JOB: Row = {
 };
 
 function calendar(changes: Partial<Calendar> = {}): Calendar {
-  return { timezone: "Asia/Kolkata", start: "2026-11-30", days: 1, bookings: [JOB], ...changes };
+  return { timezone: "Asia/Kolkata", start: "2026-11-30", day: "2026-11-30", days: 1, bookings: [JOB], ...changes };
 }
 
 function serve(answer: Calendar = calendar()) {
@@ -121,6 +121,20 @@ test("a view switch keeps the chosen day (Wed, then Week, then Day is Wed again)
   await screen.findByText("Fan repair");
   fireEvent.click(screen.getByRole("button", { name: "Day" }));
   expect(lastQuery()).toEqual({ view: "day", day: "2026-12-02" });
+});
+
+test("a week jump from today keeps the weekday (final review)", async () => {
+  // Regression: with no day chosen yet, Previous week moved from the week's Monday, so the
+  // Day view then showed last Monday instead of last Wednesday.
+  desktop(true);
+  serve(calendar({ days: 7, day: "2026-12-02" })); // today is Wed 2 Dec
+  renderView();
+  await screen.findByText("Fan repair");
+  fireEvent.click(screen.getByRole("button", { name: "Previous week" }));
+  expect(lastQuery()).toEqual({ view: "week", day: "2026-11-25" });
+  await screen.findByText("Fan repair");
+  fireEvent.click(screen.getByRole("button", { name: "Day" }));
+  expect(lastQuery()).toEqual({ view: "day", day: "2026-11-25" });
 });
 
 test("the pressed view button says which view is on", async () => {

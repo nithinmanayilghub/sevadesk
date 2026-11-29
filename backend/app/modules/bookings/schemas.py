@@ -105,6 +105,7 @@ class CalendarOut(BaseModel):
     """The days one Calendar view shows, and the jobs that START on them, earliest first."""
 
     timezone: str  # the Business timezone: draw every time in it (UX-DR4)
+    day: date  # the asked-for day (or the Business today): Previous / Next move from it
     start: date  # the first day shown (a Monday in the week view)
     days: int  # 1 (day view) or 7 (week view)
     bookings: list[CalendarBooking]

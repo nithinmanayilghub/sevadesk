@@ -3251,6 +3251,11 @@
             "type": "string",
             "title": "Timezone"
           },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
           "start": {
             "type": "string",
             "format": "date",
@@ -3271,6 +3276,7 @@
         "type": "object",
         "required": [
           "timezone",
+          "day",
           "start",
           "days",
           "bookings"
