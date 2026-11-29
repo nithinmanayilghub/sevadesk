@@ -1,7 +1,8 @@
 # The lock-order tests for the inbox -> bookings flows (AR-23, AD-15): one test per flow.
 #
-# The rule: when inbox calls bookings, inbox calls bookings FIRST, before it reads or writes
-# its own rows. Here that means: the capacity lock comes before any SQL on inbox's tables.
+# The rule lives in bookings.book_for_customer: Role check, capacity lock, THEN the caller's
+# callback. These tests guard that each inbox flow really goes through that door, so inbox
+# never reads or writes its own rows before the lock.
 #
 # The bug it prevents (phone-in): two phone-ins with the same new phone. If the lookup ran
 # before the lock, both would find nobody; the second INSERT would then break the unique phone

@@ -678,6 +678,8 @@ export interface components {
         /**
          * ConversationBookingIn
          * @description A Booking made by hand from a Conversation in any state (UJ-2). The Customer is the chat's.
+         *
+         *     The fields and their rules (Service, time, Technician) come from bookings' BookingChoice.
          */
         ConversationBookingIn: {
             /**

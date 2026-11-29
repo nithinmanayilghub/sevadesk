@@ -10,6 +10,7 @@
 # 4. Session 1 commits; the thread goes on and finishes.
 import threading
 import uuid
+from collections.abc import Callable
 
 import pytest
 from sqlalchemy import select
@@ -21,32 +22,30 @@ from app.core.tenancy import tenant_scope
 from app.modules.accounts.schemas import Actor
 from app.modules.bookings import service as bookings_service
 from app.modules.bookings.models import Booking
-from app.modules.bookings.schemas import NewBooking
+from app.modules.bookings.schemas import BookingChoice, BookingFor
 from app.modules.bookings.service import SlotUnavailable
 
 pytestmark = pytest.mark.usefixtures("fixed_clock")
 __all__ = ["fixed_clock"]  # imported so pytest can find the fixture by name
 
 
-def _new_booking(business_id: uuid.UUID, service_id: uuid.UUID) -> NewBooking:
+Order = tuple[BookingChoice, Callable[[], BookingFor]]  # what book_for_customer takes after the actor
+
+
+def _new_booking(business_id: uuid.UUID, service_id: uuid.UUID) -> Order:
     # The Customer is made and COMMITTED first, so the race is only about the Booking.
-    return NewBooking(
-        customer_id=new_customer(business_id),
-        conversation_id=None,
-        service_id=service_id,
-        starts_at=MON_10,
-        technician_membership_id=None,
-    )
+    who = BookingFor(customer_id=new_customer(business_id))
+    return BookingChoice(service_id=service_id, starts_at=MON_10), lambda: who
 
 
-def _book_in_thread(business_id: uuid.UUID, actor: Actor, data: NewBooking, result: dict) -> threading.Thread:
+def _book_in_thread(business_id: uuid.UUID, actor: Actor, data: Order, result: dict) -> threading.Thread:
     """Start session 2 in its own thread. Leaving the `with` commits a success."""
 
     def run() -> None:
         try:
             # tenant_scope inside the thread: context variables do not cross threads.
             with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
-                result["booking"] = bookings_service.create_confirmed(session, actor, data)
+                result["booking"] = bookings_service.book_for_customer(session, actor, *data)
         except BaseException as error:  # noqa: BLE001 - checked by the asserts
             result["error"] = error
 
@@ -72,7 +71,7 @@ def test_two_users_book_the_last_slot_one_wins(sign_up_owner, invite_member):
 
     with Session(get_engine()) as first, tenant_scope(business_id):
         first.begin()
-        bookings_service.create_confirmed(first, owner_actor(business_id), first_data)  # not committed yet
+        bookings_service.book_for_customer(first, owner_actor(business_id), *first_data)  # not committed yet
         thread = _book_in_thread(business_id, staff, second_data, result)
         thread.join(timeout=1)
         waited = thread.is_alive()  # still running = waiting for session 1's lock
@@ -94,7 +93,7 @@ def test_lock_is_per_business(sign_up_owner):
 
     with Session(get_engine()) as first, tenant_scope(a_id):
         first.begin()
-        bookings_service.create_confirmed(first, owner_actor(a_id), a_data)  # A holds A's lock
+        bookings_service.book_for_customer(first, owner_actor(a_id), *a_data)  # A holds A's lock
         thread = _book_in_thread(b_id, owner_actor(b_id), b_data, result)
         thread.join(timeout=2)
         finished_while_a_was_open = not thread.is_alive()
