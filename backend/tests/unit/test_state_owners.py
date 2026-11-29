@@ -1,6 +1,7 @@
-# Code guard (story 4.4, AD-10, AR-15): only inbox's named functions change a Conversation's
-# state. This test reads the source code (it does not run it) and lists every place that
-# writes something called "state". The list must be exactly the named setters.
+# Code guard (story 4.4, extended in 5.3; AD-10, AR-15): only named functions change a state field.
+# Conversation state belongs to inbox, Booking state to bookings. This test reads the source
+# code (it does not run it) and lists every place that writes something called "state".
+# The list must be exactly the named setters.
 #
 # Forms it catches: x.state = …, x.state += …, x.state: str = …, (a, x.state) = …,
 # setattr(x, "state", …), Conversation(state=…), .values(state=…), update_where({"state": …}),
@@ -76,7 +77,7 @@ def _state_writers(path: Path) -> set[tuple[str, str]]:
     return found
 
 
-def test_only_named_functions_change_conversation_state():
+def test_only_named_functions_change_state():
     files = sorted(APP.rglob("*.py"))
     assert len(files) > 10  # the scan cannot pass by reading nothing
     writers = set().union(*(_state_writers(path) for path in files))
