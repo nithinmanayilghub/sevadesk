@@ -226,3 +226,6 @@ Plain-word meanings. Newest terms at the bottom.
 - **`AwareDatetime`** - A Pydantic type for a moment that carries a timezone. A time without one is refused with a 422, so the server never guesses the zone.
 - **Booking door (`book_for_customer`)** - The one bookings function that makes a confirmed Booking. The caller passes a callback that finds its Customer; bookings runs it only AFTER the Role check and the capacity lock. So the lock order (AD-15) lives in one place, and no caller can get it wrong.
 - **Callback** - A function you hand to another function, so that one can call it at the right moment. inbox hands `find_or_make_customer` to bookings; bookings calls it under the lock.
+- **Guarded UPDATE** - An UPDATE that names the old value in its WHERE: `UPDATE bookings SET state = 'cancelled' WHERE id = :id AND state = 'confirmed'`. The check and the write are one step, so no other request can change the row in between. If the row already changed, 0 rows match and nothing is written.
+- **`rowcount`** - How many rows one UPDATE or DELETE changed. `move_state` uses it: 1 = the Booking moved, 0 = it was missing or no longer `confirmed`.
+- **`update_where`** - The tenant-safe UPDATE in `core/repository.py`. Like `delete_where`, it always adds "this Business only" to the WHERE, so an UPDATE can never reach another Business's rows.
