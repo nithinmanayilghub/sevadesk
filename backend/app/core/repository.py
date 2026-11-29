@@ -10,7 +10,7 @@
 #   Then the database itself refuses a row that points into another Business.
 import uuid
 
-from sqlalchemy import ColumnElement, ForeignKey, Select, delete, select
+from sqlalchemy import ColumnElement, ForeignKey, Select, delete, select, update
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.core.db import Base
@@ -54,6 +54,18 @@ class TenantRepository[ModelT: TenantModel]:
         Business's rows. Returns how many rows were deleted.
         """
         statement = delete(self.model).where(self.model.business_id == current_business_id(), *conditions)
+        return self.session.execute(statement).rowcount
+
+    def update_where(self, values: dict[str, object], *conditions: ColumnElement[bool]) -> int:
+        """Set `values` on this Business's rows that match ALL conditions, in one UPDATE statement.
+
+        The tenant filter is added here, like in delete_where. Returns how many rows changed.
+        A condition on the old value (e.g. state == 'confirmed') makes it a guarded update:
+        the check and the write are one step, so nobody can change the row in between.
+        """
+        statement = (
+            update(self.model).where(self.model.business_id == current_business_id(), *conditions).values(**values)
+        )
         return self.session.execute(statement).rowcount
 
     def add(self, row: ModelT) -> ModelT:

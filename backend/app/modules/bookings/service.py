@@ -3,6 +3,8 @@
 # - book_for_customer (story 5.2, FR-27): THE door for a confirmed Booking (AD-9). It owns the
 #   lock order (AD-15): Role check, capacity lock, THEN the caller finds its Customer.
 # - booking_options (story 5.2): what the booking form needs (Services, Technicians).
+# - cancel_booking, complete_booking (story 5.3, FR-27): move a confirmed Booking to cancelled
+#   or completed. Both use _move_state: one guarded UPDATE, so a second change is refused (AR-14).
 #
 # How it gets its facts: the Service and the Working Hours from business, the active
 # Technicians from accounts (AR-7), and the live Bookings from its own repository. Then the
@@ -15,7 +17,7 @@ from zoneinfo import ZoneInfo
 from opentelemetry import trace
 from sqlalchemy.orm import Session
 
-from app.core.errors import AppError, FieldError
+from app.core.errors import AppError, FieldError, NotFound
 
 # Import the modules, not the functions, so every call goes through <module>_service.<name>.
 from app.modules.accounts import service as accounts_service
@@ -51,6 +53,17 @@ class TechnicianBusy(AppError):
         super().__init__(
             code="technician_busy",
             message="This Technician already has a job at this time. Pick another Technician or time.",
+            status_code=409,
+        )
+
+
+class BookingStateChanged(AppError):
+    """409: this Booking is no longer confirmed (someone changed it first), so it cannot move."""
+
+    def __init__(self, current_state: str):
+        super().__init__(
+            code="booking_state_changed",
+            message=f"This Booking is {current_state} now, so it can't be changed. Refresh to see the latest.",
             status_code=409,
         )
 
@@ -181,6 +194,11 @@ def _create_confirmed(session: Session, choice: BookingChoice, who: BookingFor) 
     trace.get_current_span().add_event(
         "booking.created", {"state": row.state, "from_conversation": who.conversation_id is not None}
     )
+    return _to_out(row)
+
+
+def _to_out(row: Booking) -> BookingOut:
+    """The one place a Booking row becomes the shape other modules see."""
     return BookingOut(
         booking_id=row.id,
         state=row.state,
@@ -192,6 +210,38 @@ def _create_confirmed(session: Session, choice: BookingChoice, who: BookingFor) 
         technician_membership_id=row.technician_membership_id,
         price_paise=row.price_paise,
     )
+
+
+def cancel_booking(session: Session, actor: Actor, booking_id: uuid.UUID) -> BookingOut:
+    """Cancel a confirmed Booking (FR-27). Its Slot is free again: is_live counts only live states."""
+    return _move_state(session, actor, booking_id, "cancelled")
+
+
+def complete_booking(session: Session, actor: Actor, booking_id: uuid.UUID) -> BookingOut:
+    """Mark a confirmed Booking as done (FR-27)."""
+    return _move_state(session, actor, booking_id, "completed")
+
+
+def _move_state(session: Session, actor: Actor, booking_id: uuid.UUID, to_state: str) -> BookingOut:
+    """confirmed -> to_state, the only moves the team makes by hand (AR-15).
+
+    1. Role check first (FR-10): a Technician-only User learns nothing, not even "it exists".
+    2. The capacity lock (AD-9): a cancel frees capacity, so it waits in line with bookings.
+    3. ONE guarded UPDATE. If it changed 0 rows, we look at the row only to say why:
+       missing (or another Business's) -> 404; any other state -> 409.
+    No commit here: the request owns the transaction (AD-15).
+    """
+    accounts_service.require_roles(actor, Permission.USE_INBOX_AND_BOOKINGS)
+    bookings = BookingRepository(session)
+    bookings.take_capacity_lock()
+    if not bookings.move_state(booking_id, "confirmed", to_state):
+        row = bookings.get(booking_id)
+        if row is None:
+            raise NotFound()
+        raise BookingStateChanged(row.state)
+    # A note in this request's trace: no ids, no personal data (AD-13).
+    trace.get_current_span().add_event("booking.state_changed", {"from": "confirmed", "to": to_state})
+    return _to_out(bookings.get_or_raise(booking_id))
 
 
 def booking_options(session: Session, actor: Actor) -> BookingOptionsOut:

@@ -448,6 +448,25 @@ def check_create_conversation_booking(owners: TwoOwners) -> None:
     assert _booking_count(owners.a_business_id) == 0
 
 
+def _b_booking_is_still_confirmed_after(owners: TwoOwners, action: str) -> None:
+    # B books a real job; A posts the action on B's Booking id: a 404, and B's job is untouched.
+    b_service, b_start = _ready_shop(owners.b)
+    booking = _phone_in(owners.b, b_service, b_start)
+    assert booking.status_code == 201, booking.text
+    booking_id = booking.json()["booking_id"]
+    assert_not_found(owners.a.post(f"/api/v1/bookings/{booking_id}/{action}"))
+    with Session(get_engine()) as session:
+        assert session.get(Booking, uuid.UUID(booking_id)).state == "confirmed"
+
+
+def check_cancel_booking(owners: TwoOwners) -> None:
+    _b_booking_is_still_confirmed_after(owners, "cancel")
+
+
+def check_complete_booking(owners: TwoOwners) -> None:
+    _b_booking_is_still_confirmed_after(owners, "complete")
+
+
 NO_TENANT_DATA: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/hello"): "a fixed greeting; reads no Business data",
     ("GET", "/api/health"): "is the server up; reads no Business data",
@@ -489,6 +508,8 @@ ISOLATION_CHECKS: dict[tuple[str, str], Callable[[TwoOwners], None]] = {
     ("GET", "/api/v1/bookings/options"): check_get_booking_options,
     ("POST", "/api/v1/inbox/phone-bookings"): check_create_phone_booking,
     ("POST", "/api/v1/inbox/conversations/{conversation_id}/bookings"): check_create_conversation_booking,
+    ("POST", "/api/v1/bookings/{booking_id}/cancel"): check_cancel_booking,
+    ("POST", "/api/v1/bookings/{booking_id}/complete"): check_complete_booking,
 }
 
 
