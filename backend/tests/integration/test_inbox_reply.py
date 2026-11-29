@@ -21,6 +21,7 @@ from app.core.tenancy import tenant_scope
 from app.core.tokens import new_token
 from app.core.versions import read_version
 from app.modules.accounts.schemas import Actor
+from app.modules.inbox import poll as poll_module
 from app.modules.inbox import service
 from app.modules.inbox.models import Conversation, Message
 from app.modules.inbox.repository import ConversationRepository
@@ -171,16 +172,16 @@ def test_poll_reads_state_after_version(sign_up_owner, monkeypatch):
     # between the poll loading the row and reading the version; the answer must say handoff.
     _, business_id = sign_up_owner()
     conversation_id = new_chat(business_id)
-    real = service.read_or_seed_version
+    real = poll_module.read_or_seed_version
 
     def take_over_first(bid, cid):
         set_state(cid, "handoff")  # another request commits right now
         return real(bid, cid)
 
-    monkeypatch.setattr(service, "read_or_seed_version", take_over_first)
+    monkeypatch.setattr(poll_module, "read_or_seed_version", take_over_first)
     with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
         conversation = ConversationRepository(session).get(conversation_id)  # loaded: state agent
-        answer = service.poll_conversation(session, conversation, 0)
+        answer = poll_module.poll_conversation(session, conversation, 0)
     assert answer.snapshot.conversation_state == "handoff"
 
 
@@ -356,9 +357,9 @@ def test_poll_for_member_redis_down_is_503(sign_up_owner, monkeypatch):
     def redis_down(*_):
         raise redis.RedisError("down")
 
-    monkeypatch.setattr(service, "read_version", redis_down)
+    monkeypatch.setattr(poll_module, "read_version", redis_down)
     cursor = ChatCursor(business_id=business_id, after_seq=1, version=1).format()
     with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
         with pytest.raises(AppError) as raised:
-            service.poll_for_member(session, owner_actor(business_id), conversation_id, cursor)
+            poll_module.poll_for_member(session, owner_actor(business_id), conversation_id, cursor)
     assert raised.value.status_code == 503
