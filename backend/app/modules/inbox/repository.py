@@ -38,6 +38,10 @@ class CustomerRepository(TenantRepository[Customer]):
         """
         return self.session.scalars(_locked(self._select().where(Customer.id == customer_id))).one_or_none()
 
+    def by_ids(self, ids: set[uuid.UUID]) -> list[Customer]:
+        """This Business's Customers with these ids (the Calendar, story 5.4). Others are left out."""
+        return list(self.session.scalars(self._select().where(Customer.id.in_(ids))))
+
     def find_by_phone(self, phone: str) -> Customer | None:
         """This Business's Customer with this phone (already normalized: "+91" + 10 digits)."""
         return self.session.scalars(self._select().where(Customer.phone == phone)).one_or_none()

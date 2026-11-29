@@ -1,5 +1,7 @@
 # The accounts front door (AD-2): other modules call only these functions.
 # accounts owns users, sessions, and memberships, so all password logic lives here.
+# For bookings: active_technician_ids / active_technicians (stories 5.1, 5.2) and
+# member_emails (story 5.4, the Calendar names each job's Technician).
 import hashlib
 import unicodedata
 import uuid
@@ -297,6 +299,15 @@ def active_technicians(session: Session) -> list[TechnicianOut]:
         TechnicianOut(membership_id=membership_id, email=email)
         for membership_id, email in MembershipRepository(session).active_technicians_with_emails()
     ]
+
+
+def member_emails(session: Session, membership_ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
+    """{membership id: email} for these members, deactivated ones too (story 5.4, the Calendar).
+
+    Users have no names, so the email names a Technician. No Role check here: bookings calls
+    it only after its own check. Unknown ids are left out.
+    """
+    return MembershipRepository(session).emails_of(membership_ids)
 
 
 def get_theme(session: Session, user_id: uuid.UUID) -> Theme:

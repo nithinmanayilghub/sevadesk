@@ -80,3 +80,26 @@ export function formatSlot(iso: string, timeZone: string): string {
   const weekday = WEEKDAYS[new Date(Date.UTC(at.year, at.month - 1, at.day)).getUTCDay()];
   return `${weekday}, ${at.day} ${MONTHS[at.month - 1]}, ${formatTime(`${at.hour}:${at.minute}`)}`;
 }
+
+// ---------------------------------------------------------------- the Calendar (story 5.4)
+
+// "2026-11-30" plus 7 days -> "2026-12-07" (negative goes back). Plain dates, so the math is
+// in UTC: no timezone can ever shift the day.
+export function addDays(isoDate: string, days: number): string {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
+// The Business-local date of a moment: "2026-11-29T18:30:00Z" in Asia/Kolkata -> "2026-11-30".
+// The Calendar puts each job under this day.
+export function localDate(iso: string, timeZone: string): string {
+  const at = partsIn(new Date(iso), timeZone);
+  return `${at.year}-${String(at.month).padStart(2, "0")}-${String(at.day).padStart(2, "0")}`;
+}
+
+// A job's start and end on the Business clock: "10:00 am – 11:00 am".
+export function formatClockRange(startIso: string, endIso: string, timeZone: string): string {
+  const start = partsIn(new Date(startIso), timeZone);
+  const end = partsIn(new Date(endIso), timeZone);
+  return formatTimeRange(`${start.hour}:${start.minute}`, `${end.hour}:${end.minute}`);
+}

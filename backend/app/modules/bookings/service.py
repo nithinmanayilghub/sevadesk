@@ -7,13 +7,15 @@
 #   or completed. Both use _move_state: one guarded UPDATE, so a second change is refused (AR-14).
 # - delete_for_customer (Story 5.5, NFR-8): THE door for deleting a Customer's data. Like
 #   book_for_customer: Role check, capacity lock, its own rows, THEN the caller's callback.
+# - list_calendar (story 5.4, FR-26): the jobs of a day or a week. A Technician-only User gets
+#   only their own (AR-7). The Customer facts come through the caller's callback, like above.
 #
 # How it gets its facts: the Service and the Working Hours from business, the active
 # Technicians from accounts (AR-7), and the live Bookings from its own repository. Then the
 # pure function in slots.py does the math.
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from opentelemetry import trace
@@ -32,6 +34,10 @@ from app.modules.bookings.schemas import (
     BookingFor,
     BookingOptionsOut,
     BookingOut,
+    CalendarBooking,
+    CalendarOut,
+    CalendarView,
+    CustomerFacts,
     FreeSlotsOut,
     SlotOut,
 )
@@ -280,6 +286,73 @@ def delete_for_customer(
     deleted = bookings.delete_where(Booking.customer_id == customer_id)
     delete_own_rows()
     return deleted
+
+
+def _calendar_window(view: CalendarView, day: date) -> tuple[date, int]:
+    """(first day, number of days) of a view. The week view runs Monday to Sunday."""
+    if view == "day":
+        return day, 1
+    return day - timedelta(days=day.weekday()), 7  # weekday(): Monday = 0
+
+
+def list_calendar(
+    session: Session,
+    actor: Actor,
+    view: CalendarView,
+    day: date | None,
+    describe_customers: Callable[[set[uuid.UUID]], dict[uuid.UUID, CustomerFacts]],
+) -> CalendarOut:
+    """The jobs of one Calendar view (story 5.4, FR-26). `day` None = the Business's today.
+
+    `describe_customers` is the caller's step: inbox owns Customers, and bookings never imports
+    inbox. bookings decides WHEN it runs, so the order is always safe:
+    1. Role check first (FR-10).
+    2. The filter (AR-7): a Technician-only Actor gets only the jobs assigned to them.
+    3. The window on the Business clock (AR-5): 00:00 local of the first day to 00:00 local
+       of the day after the last. A job shows on the day it starts.
+    4. The names: ONE query each for Services, Technicians, and (through the callback)
+       Customers, with only the ids of the rows from step 2. So a Technician never gets the
+       name or phone of a job that is not theirs.
+    Read only: no lock, no commit, no trace event (and never a name or phone in a trace).
+    """
+    accounts_service.require_roles(actor, Permission.SEE_OWN_BOOKINGS)
+    only_technician = accounts_service.assigned_bookings_filter(actor)
+
+    timezone = business_service.business_timezone(session)
+    tz = ZoneInfo(timezone)
+    # bookings' own clock (_now), so "today" is the Business's date and tests can fix it.
+    day = day or _now().astimezone(tz).date()
+    first_day, days = _calendar_window(view, day)
+    window_start = datetime.combine(first_day, time.min, tzinfo=tz)
+    window_end = datetime.combine(first_day + timedelta(days=days), time.min, tzinfo=tz)
+    rows = BookingRepository(session).starting_between(window_start, window_end, only_technician)
+
+    services = business_service.service_names(session, {row.service_id for row in rows})
+    technician_ids = {row.technician_membership_id for row in rows if row.technician_membership_id is not None}
+    emails = accounts_service.member_emails(session, technician_ids)
+    customers = describe_customers({row.customer_id for row in rows}) if rows else {}
+
+    no_facts = CustomerFacts(name=None, phone=None)
+    return CalendarOut(
+        timezone=timezone,
+        day=day,
+        start=first_day,
+        days=days,
+        bookings=[
+            CalendarBooking(
+                booking_id=row.id,
+                state=row.state,
+                starts_at=row.starts_at,
+                ends_at=row.ends_at,
+                price_paise=row.price_paise,
+                service_name=services[row.service_id],  # the foreign key says it exists
+                technician_email=emails.get(row.technician_membership_id),
+                customer_name=customers.get(row.customer_id, no_facts).name,
+                customer_phone=customers.get(row.customer_id, no_facts).phone,
+            )
+            for row in rows
+        ],
+    )
 
 
 def booking_options(session: Session, actor: Actor) -> BookingOptionsOut:

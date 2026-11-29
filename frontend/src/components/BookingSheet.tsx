@@ -2,6 +2,7 @@
 // BookingSheet (story 5.2, FR-27, UX-DR29): a team member books a job.
 // - Without conversationId (the Calendar): for a Customer who phoned. Name and phone are asked.
 // - With conversationId (the chat on screen, any state, UJ-2): for its Customer. No name or phone.
+// - onBooked (optional, story 5.4): called after a save, so the Calendar can load again.
 // Owner and Staff only: the button shows only with "use_inbox_and_bookings". The backend checks
 // the Role again on every request (AD-5); hiding the button is only for show.
 //
@@ -34,7 +35,7 @@ type Field = (typeof FIELDS)[number];
 // The same look as <Input>, for the native <select>s (there is no shadcn Select in this app).
 const SELECT = "h-11 w-full rounded-md border border-input bg-background px-3 text-base";
 
-export function BookingSheet({ conversationId }: { conversationId?: string }) {
+export function BookingSheet({ conversationId, onBooked }: { conversationId?: string; onBooked?: () => void }) {
   const mayBook = usePermissions().includes("use_inbox_and_bookings");
   if (!mayBook) return null;
   return (
@@ -52,22 +53,30 @@ export function BookingSheet({ conversationId }: { conversationId?: string }) {
           </SheetDescription>
         </SheetHeader>
         {/* Only rendered while the sheet is open, so the data loads when it opens. */}
-        <BookingForm conversationId={conversationId} />
+        <BookingForm conversationId={conversationId} onBooked={onBooked} />
       </SheetContent>
     </Sheet>
   );
 }
 
-function BookingForm({ conversationId }: { conversationId?: string }) {
+function BookingForm({ conversationId, onBooked }: { conversationId?: string; onBooked?: () => void }) {
   const options = useLoad(() => api.GET("/api/v1/bookings/options"), []);
   if (options.status === "loading") {
     return <div aria-busy="true" aria-label="Loading booking form" className="mx-4 h-40 animate-pulse rounded-xl bg-muted" />;
   }
   if (options.status !== "ready") return <LoadFailed onRetry={options.reload} />;
-  return <FormFields conversationId={conversationId} options={options.data} />;
+  return <FormFields conversationId={conversationId} options={options.data} onBooked={onBooked} />;
 }
 
-function FormFields({ conversationId, options }: { conversationId?: string; options: Options }) {
+function FormFields({
+  conversationId,
+  options,
+  onBooked,
+}: {
+  conversationId?: string;
+  options: Options;
+  onBooked?: () => void;
+}) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [serviceId, setServiceId] = useState("");
@@ -120,6 +129,7 @@ function FormFields({ conversationId, options }: { conversationId?: string; opti
         // (AR-5): without it, the message leaves the time out.
         const when = slots.status === "ready" && slots.data.timezone ? formatSlot(start, slots.data.timezone) : "";
         setBooked(`Booked: ${service?.name ?? "job"}${when ? `, ${when}` : ""}.`);
+        onBooked?.(); // e.g. the Calendar loads again, so the new job shows (story 5.4)
         return;
       }
       const envelope = error as ErrorEnvelope | undefined;

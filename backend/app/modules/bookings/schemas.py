@@ -1,12 +1,14 @@
 # The shapes (DTOs) that the bookings front door gives to routes and other modules (AD-2).
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
+from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, field_validator
 from pydantic_core import PydanticCustomError
 
 from app.modules.accounts.schemas import TechnicianOut
+from app.modules.bookings.models import BookingState
 from app.modules.business.schemas import ServiceOut
 
 
@@ -63,7 +65,7 @@ class BookingOut(BaseModel):
     """One Booking, as routes and other modules see it."""
 
     booking_id: uuid.UUID
-    state: str
+    state: BookingState
     starts_at: datetime  # UTC
     ends_at: datetime  # UTC
     service_id: uuid.UUID
@@ -71,6 +73,42 @@ class BookingOut(BaseModel):
     conversation_id: uuid.UUID | None
     technician_membership_id: uuid.UUID | None
     price_paise: int
+
+
+@dataclass(frozen=True)
+class CustomerFacts:
+    """What the Calendar shows about a Customer. The caller (inbox) owns Customers, so it gives these."""
+
+    name: str | None
+    phone: str | None
+
+
+# The two Calendar views (story 5.4): one day, or Monday to Sunday.
+CalendarView = Literal["day", "week"]
+
+
+class CalendarBooking(BaseModel):
+    """One job on the Calendar (story 5.4): the Booking plus the names a person needs to read it."""
+
+    booking_id: uuid.UUID
+    state: BookingState
+    starts_at: datetime  # UTC; show it in CalendarOut.timezone
+    ends_at: datetime  # UTC
+    price_paise: int
+    service_name: str
+    technician_email: str | None  # None only for a request (Epic 6) that has no Technician yet
+    customer_name: str | None  # a chat Customer may have no name or phone yet
+    customer_phone: str | None
+
+
+class CalendarOut(BaseModel):
+    """The days one Calendar view shows, and the jobs that START on them, earliest first."""
+
+    timezone: str  # the Business timezone: draw every time in it (UX-DR4)
+    day: date  # the asked-for day (or the Business today): Previous / Next move from it
+    start: date  # the first day shown (a Monday in the week view)
+    days: int  # 1 (day view) or 7 (week view)
+    bookings: list[CalendarBooking]
 
 
 class BookingOptionsOut(BaseModel):

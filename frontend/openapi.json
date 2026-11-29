@@ -2589,6 +2589,102 @@
         }
       }
     },
+    "/api/v1/calendar": {
+      "get": {
+        "summary": "Get Calendar",
+        "operationId": "get_calendar",
+        "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "day",
+                "week"
+              ],
+              "type": "string",
+              "title": "View"
+            }
+          },
+          {
+            "name": "day",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Day"
+            }
+          },
+          {
+            "name": "__Host-sevadesk_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sevadesk Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        }
+      }
+    },
     "/api/v1/bookings/slots": {
       "get": {
         "summary": "List Free Slots",
@@ -2989,6 +3085,14 @@
           },
           "state": {
             "type": "string",
+            "enum": [
+              "requested",
+              "confirmed",
+              "declined",
+              "expired",
+              "completed",
+              "cancelled"
+            ],
             "title": "State"
           },
           "starts_at": {
@@ -3054,6 +3158,131 @@
         ],
         "title": "BookingOut",
         "description": "One Booking, as routes and other modules see it."
+      },
+      "CalendarBooking": {
+        "properties": {
+          "booking_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Booking Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "confirmed",
+              "declined",
+              "expired",
+              "completed",
+              "cancelled"
+            ],
+            "title": "State"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
+          "price_paise": {
+            "type": "integer",
+            "title": "Price Paise"
+          },
+          "service_name": {
+            "type": "string",
+            "title": "Service Name"
+          },
+          "technician_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Technician Email"
+          },
+          "customer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Name"
+          },
+          "customer_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Phone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "booking_id",
+          "state",
+          "starts_at",
+          "ends_at",
+          "price_paise",
+          "service_name",
+          "technician_email",
+          "customer_name",
+          "customer_phone"
+        ],
+        "title": "CalendarBooking",
+        "description": "One job on the Calendar (story 5.4): the Booking plus the names a person needs to read it."
+      },
+      "CalendarOut": {
+        "properties": {
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "bookings": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarBooking"
+            },
+            "type": "array",
+            "title": "Bookings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timezone",
+          "day",
+          "start",
+          "days",
+          "bookings"
+        ],
+        "title": "CalendarOut",
+        "description": "The days one Calendar view shows, and the jobs that START on them, earliest first."
       },
       "ChatPageOut": {
         "properties": {
