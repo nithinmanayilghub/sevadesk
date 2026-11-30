@@ -1,0 +1,79 @@
+# The AI port (story 6.1, AD-11, NFR-9): the ONE shape every AI provider plugs into.
+#
+# A "port" is a fixed interface the rest of the code talks to. An "adapter" is one file per
+# provider that fits that provider's SDK to the port: adapters/claude.py, groq.py, fake.py.
+# Only adapter files import a provider SDK (a unit test checks this), so changing the provider
+# is an env var change, never a change to the booking logic.
+#
+# Which adapter runs: AI_PROVIDER (claude | groq | fake) and AI_MODEL (the exact model id).
+from dataclasses import dataclass
+from functools import lru_cache
+from typing import Literal, Protocol
+
+from app.core.settings import get_settings
+
+# One limit for the whole AI call. Below the 30 s Conversation lock (agent/reply.py), so a
+# reply never outlives its lock. Story 6.2 replaces this with the 9 s turn deadline.
+AI_TIMEOUT_SECONDS = 15
+# A chat reply is 1-3 sentences; this only stops a runaway answer.
+AI_MAX_TOKENS = 1024
+
+
+@dataclass(frozen=True)
+class Turn:
+    """One Message as the AI sees it: from the Customer, or from the Business side
+    (the Agent, a team member, or the system)."""
+
+    role: Literal["customer", "business"]
+    text: str
+
+
+class AIModel(Protocol):
+    model_id: str
+
+    def reply(self, system: str, turns: list[Turn]) -> str:
+        """The AI's answer text. Raises AIFailed on any provider error, refusal, or blank text."""
+        ...
+
+
+class AIFailed(RuntimeError):
+    """The AI gave no usable answer: an error, a timeout, a refusal, or blank text."""
+
+
+class AIConfigError(RuntimeError):
+    """The AI env vars are missing or not allowed here (e.g. Groq outside local/dev)."""
+
+
+def as_chat(turns: list[Turn]) -> list[Turn]:
+    """The turns in the shape chat APIs accept: the first turn is the Customer's, and the
+    roles take turns. Leading Business turns are dropped; neighbours with the same role are
+    joined into one turn (two Customer Messages in a row become one, one per line)."""
+    chat: list[Turn] = []
+    for turn in turns:
+        if not chat and turn.role == "business":
+            continue
+        if chat and chat[-1].role == turn.role:
+            chat[-1] = Turn(turn.role, f"{chat[-1].text}\n{turn.text}")
+        else:
+            chat.append(turn)
+    return chat
+
+
+@lru_cache
+def get_ai() -> AIModel:
+    """The one AI adapter for this process, chosen by env vars. Cached; tests call
+    get_ai.cache_clear(). Imports are inside, so a process only loads the SDK it uses."""
+    settings = get_settings()
+    if settings.ai_provider is None or settings.ai_model is None:
+        raise AIConfigError("Set AI_PROVIDER (claude | groq | fake) and AI_MODEL.")
+    if settings.ai_provider == "claude":
+        from app.modules.agent.adapters.claude import ClaudeAI
+
+        return ClaudeAI(settings.ai_model)
+    if settings.ai_provider == "groq":
+        from app.modules.agent.adapters.groq import GroqAI
+
+        return GroqAI(settings.ai_model)
+    from app.modules.agent.adapters.fake import FakeAI
+
+    return FakeAI()

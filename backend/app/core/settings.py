@@ -1,6 +1,8 @@
 # Settings: reads the app's configuration from environment variables.
 from functools import lru_cache
+from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,6 +14,15 @@ class Settings(BaseSettings):
     database_url: str  # required: app will not start without it
     redis_url: str  # required: Valkey/Redis address, e.g. redis://host:6379/0
     app_version: str = "dev"
+    # Where this runs: local | dev | staging | demo. Unset counts as "not local/dev" (fail closed).
+    app_env: str | None = None
+    # The AI (story 6.1, AD-11): which adapter and the exact model id (AR-24). Only the worker
+    # needs them; it checks them at start (agent.ai.get_ai), so the API runs without them.
+    ai_provider: Literal["claude", "groq", "fake"] | None = None
+    ai_model: str | None = None
+    # Groq key, local/dev only. SecretStr: never shown in a log or an error text.
+    # (Claude's key, ANTHROPIC_API_KEY, is read by the anthropic SDK itself.)
+    groq_api_key: SecretStr | None = None
 
 
 @lru_cache

@@ -5,7 +5,9 @@ description = "SevaDesk backend: FastAPI API and SAQ worker"
 requires-python = ">=3.14"
 dependencies = [
     "alembic==1.20.1",
+    "anthropic==2.3.0",
     "fastapi==0.162.0",
+    "openai==3.42.0",
     "opentelemetry-exporter-otlp-proto-http==1.45.2",
     "opentelemetry-instrumentation-fastapi==0.66b2",
     "opentelemetry-instrumentation-psycopg==0.66b2",
@@ -51,10 +53,11 @@ forbidden_modules = ["app.main", "app.worker", "app.export_openapi"]
 
 # AD-2: each module may call the ones below it, never the other way.
 [[tool.importlinter.contracts]]
-name = "module layers: inbox -> bookings -> business -> accounts -> core"
+name = "module layers: agent -> inbox -> bookings -> business -> accounts -> core"
 type = "layers"
 # bookings never imports inbox: it keeps customer_id and conversation_id as plain ids.
-layers = ["app.modules.inbox", "app.modules.bookings", "app.modules.business", "app.modules.accounts", "app.core"]
+# agent sits on top (story 6.1): it calls the other modules; none of them calls agent.
+layers = ["app.modules.agent", "app.modules.inbox", "app.modules.bookings", "app.modules.business", "app.modules.accounts", "app.core"]
 
 # AD-2: inbox uses business only through its front doors (service.py, dependencies.py).
 [[tool.importlinter.contracts]]
@@ -93,6 +96,30 @@ forbidden_modules = [
     "app.modules.bookings.repository",
     "app.modules.bookings.router",
     "app.modules.bookings.slots",
+]
+allow_indirect_imports = true
+
+# AD-2: agent uses the other modules only through their front doors (story 6.1).
+[[tool.importlinter.contracts]]
+name = "agent uses other modules only through their front doors"
+type = "forbidden"
+source_modules = ["app.modules.agent"]
+forbidden_modules = [
+    "app.modules.inbox.models",
+    "app.modules.inbox.repository",
+    "app.modules.inbox.router",
+    "app.modules.inbox.poll",
+    "app.modules.inbox.webchat",
+    "app.modules.business.models",
+    "app.modules.business.repository",
+    "app.modules.business.router",
+    "app.modules.business.chat_slug",
+    "app.modules.bookings.models",
+    "app.modules.bookings.repository",
+    "app.modules.bookings.router",
+    "app.modules.accounts.models",
+    "app.modules.accounts.repository",
+    "app.modules.accounts.router",
 ]
 allow_indirect_imports = true
 

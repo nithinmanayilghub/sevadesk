@@ -1,0 +1,38 @@
+# The Groq adapter (story 6.1, AD-11): free-tier AI for local development only.
+# Groq speaks the OpenAI API, so this file uses the openai SDK with Groq's address.
+# It refuses to start outside local/dev (NFR-7): Groq's free tier must never see real data.
+import openai
+
+from app.core.settings import get_settings
+from app.modules.agent.ai import AI_MAX_TOKENS, AI_TIMEOUT_SECONDS, AIConfigError, AIFailed, Turn, as_chat
+
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+ALLOWED_ENVS = frozenset({"local", "dev"})
+_ROLES = {"customer": "user", "business": "assistant"}
+
+
+class GroqAI:
+    def __init__(self, model_id: str, client: openai.OpenAI | None = None):
+        settings = get_settings()
+        # First, before anything else: a missing APP_ENV is "not allowed" too (fail closed).
+        if settings.app_env not in ALLOWED_ENVS:
+            raise AIConfigError("The Groq adapter runs only when APP_ENV is local or dev.")
+        self.model_id = model_id
+        api_key = settings.groq_api_key.get_secret_value() if settings.groq_api_key else None
+        self.client = client or openai.OpenAI(
+            api_key=api_key, base_url=GROQ_BASE_URL, max_retries=0, timeout=AI_TIMEOUT_SECONDS
+        )
+
+    def reply(self, system: str, turns: list[Turn]) -> str:
+        messages = [{"role": "system", "content": system}]
+        messages += [{"role": _ROLES[turn.role], "content": turn.text} for turn in as_chat(turns)]
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model_id, max_tokens=AI_MAX_TOKENS, messages=messages
+            )
+        except openai.OpenAIError as error:
+            raise AIFailed(type(error).__name__) from error  # class name only (AD-13)
+        text = (response.choices[0].message.content or "").strip() if response.choices else ""
+        if not text:
+            raise AIFailed("blank reply")
+        return text
