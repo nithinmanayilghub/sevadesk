@@ -140,3 +140,11 @@ def test_technician_only_cannot_delete_and_bookings_stay(sign_up_owner):
 
     assert owner.delete(_delete_url(customer_id)).status_code == 403
     assert _count(Booking, Booking.customer_id == customer_id) == 1
+
+
+def test_details_count_zero_when_no_bookings(sign_up_owner):
+    # Behaviour: a Customer with no Booking shows booking_count 0, never None (story 5.5).
+    _, business_id, _ = make_shop(sign_up_owner)
+    conversation_id = new_chat(business_id)  # a chat Customer, no Booking
+
+    assert details(business_id, conversation_id).booking_count == 0
