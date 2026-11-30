@@ -18,6 +18,10 @@ ALLOWED = {
     "saq",
     "starlette",
     "opentelemetry",
+    # AI provider SDKs (story 6.1): allowed ONLY in agent/adapters/. That narrower rule is
+    # test_agent_ai.py::test_only_adapters_import_provider_sdks.
+    "anthropic",
+    "openai",
 }
 
 
