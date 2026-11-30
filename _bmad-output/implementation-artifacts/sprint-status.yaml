@@ -68,12 +68,12 @@ development_status:
   4-5-delete-a-customer-and-all-their-data: done
   epic-4-retrospective: optional
 
-  epic-5: in-progress
+  epic-5: done
   5-1-calculate-free-slots: done
   5-2-create-a-booking-for-a-phone-in-customer: done
   5-3-cancel-and-complete-bookings: done
   5-4-calendar-day-and-week-views: done
-  5-5-deleting-a-customer-also-deletes-their-bookings: backlog
+  5-5-deleting-a-customer-also-deletes-their-bookings: done
   epic-5-retrospective: optional
 
   epic-6: backlog
