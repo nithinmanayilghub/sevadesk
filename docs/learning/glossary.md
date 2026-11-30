@@ -233,3 +233,7 @@ Plain-word meanings. Newest terms at the bottom.
 - **Own-jobs filter (`assigned_bookings_filter`)** - For a Technician-only User, it gives their membership id, so `starting_between` keeps only their jobs. For Owner and Staff it gives `None`, so they see all jobs. It runs before any name lookup, so a Technician never gets another job's Customer phone.
 - **Data leak** - Data reaches a person who must not see it. Example: a Technician sees the phone number of another Technician's Customer.
 - **Boundary test** - A test that puts a value exactly on the edge of a range (here, a job at 00:00). It catches a `<` that someone changes to `<=`.
+- **Foreign key** - A column that must point at a row that exists in another table. A Booking's `customer_id` points at a Customer row, so Postgres refuses to delete that Customer while the Booking is still there.
+- **Child first, parent last** - The delete order that foreign keys force: delete the rows that point at a row before you delete that row (Bookings, Messages, Conversations, visitor tokens, then the Customer).
+- **`count(*)`** - SQL that counts rows. It always returns exactly one row, so "no rows" gives 0, never NULL (`None` in Python).
+- **Regression test** - A test that guards behaviour that works today, so a later change cannot break it without a red test.
