@@ -282,6 +282,15 @@ def _move_state(session: Session, actor: Actor, booking_id: uuid.UUID, to_state:
     return _to_out(row)
 
 
+def count_for_customer(session: Session, customer_id: uuid.UUID) -> int:
+    """How many Bookings a Customer delete would remove, for the Customer sheet (story 5.5).
+
+    No actor and no Role check here: the caller (inbox.customer_details) has already checked
+    MANAGE_CUSTOMER_DATA. No capacity lock: this only reads, it writes nothing.
+    """
+    return BookingRepository(session).count_for_customer(customer_id)
+
+
 def delete_for_customer(
     session: Session, actor: Actor, customer_id: uuid.UUID, delete_own_rows: Callable[[], None]
 ) -> int:

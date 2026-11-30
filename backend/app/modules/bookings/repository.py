@@ -57,6 +57,15 @@ class BookingRepository(TenantRepository[Booking]):
         """
         return self.update_where({"state": to_state}, Booking.id == booking_id, Booking.state == from_state) == 1
 
+    def count_for_customer(self, customer_id: uuid.UUID) -> int:
+        """How many Bookings this Customer has, in ANY state (story 5.5).
+
+        Every state counts: a Customer delete removes cancelled and completed Bookings too.
+        Starts from _select(), so only this Business's rows count (the tenant filter, AD-3).
+        """
+        query = self._select().where(Booking.customer_id == customer_id)
+        return self.session.scalar(query.with_only_columns(func.count(), maintain_column_froms=True))
+
     def technician_busy(self, technician_id: uuid.UUID, start: datetime, end: datetime) -> bool:
         """True when this Technician already has a CONFIRMED job that overlaps [start, end) (AD-9).
 

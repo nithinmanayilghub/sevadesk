@@ -206,6 +206,7 @@ class CustomerOut(BaseModel):
     created_at: datetime  # "Customer since"
     conversation_count: int
     message_count: int
+    booking_count: int  # every state: the delete removes them all (story 5.5)
 
 
 class NeedsHumanCount(BaseModel):

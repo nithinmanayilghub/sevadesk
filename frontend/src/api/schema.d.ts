@@ -837,6 +837,8 @@ export interface components {
             conversation_count: number;
             /** Message Count */
             message_count: number;
+            /** Booking Count */
+            booking_count: number;
         };
         /**
          * DayIn

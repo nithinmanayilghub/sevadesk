@@ -2,10 +2,10 @@
 // CustomerSheet (story 4.5, NFR-8, UX-DR28): the Customer detail sheet, opened from the
 // Conversation header. Owner only: the button shows only with "manage_customer_data". The
 // backend checks the Role again on every request (AD-5); hiding the button is only for show.
-// - the sheet: when this Customer first wrote, and how many chats and Messages they have
+// - the sheet: when this Customer first wrote, and how many chats, Messages and Bookings they have
 // - "Delete customer": a confirm dialog that names what goes and says it cannot be undone.
 //   After the delete, back to the Inbox: this chat no longer exists.
-// No Bookings yet: Epic 5 adds them to the dialog text.
+// Bookings (story 5.5): the count includes every state, because the delete removes them all.
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/api/client";
@@ -106,6 +106,8 @@ function CustomerDetails({ conversationId }: { conversationId: string }) {
         <dd>{customer.conversation_count}</dd>
         <dt className="text-muted-foreground">Messages</dt>
         <dd>{customer.message_count}</dd>
+        <dt className="text-muted-foreground">Bookings</dt>
+        <dd>{customer.booking_count}</dd>
       </dl>
 
       <AlertDialog>
@@ -118,8 +120,9 @@ function CustomerDetails({ conversationId }: { conversationId: string }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this customer?</AlertDialogTitle>
             <AlertDialogDescription>
-              This deletes their {count(customer.conversation_count, "conversation")} and{" "}
-              {count(customer.message_count, "message")}. This cannot be undone.
+              This deletes their {count(customer.conversation_count, "conversation")},{" "}
+              {count(customer.message_count, "message")} and {count(customer.booking_count, "booking")}. This
+              cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {failed && <p role="alert">Could not delete the customer. Try again.</p>}

@@ -323,6 +323,7 @@ def customer_details(session: Session, actor: Actor, conversation_id: uuid.UUID)
         created_at=customer.created_at,
         conversation_count=counts.conversations,
         message_count=counts.messages,
+        booking_count=bookings_service.count_for_customer(session, customer.id),  # bookings owns that table
     )
 
 

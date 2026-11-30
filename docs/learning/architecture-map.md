@@ -260,3 +260,49 @@ flowchart LR
 Epic 4 in one line: a Customer chats without an account, the team sees and answers every chat
 live within 5 s, a person can take over from the Agent, and the Owner can erase a Customer.
 Since the refactor of 29 Nov 2026, `bookings.delete_for_customer` owns the lock order, like `book_for_customer`: Role check, capacity lock, delete the Bookings, then inbox's callback deletes its own rows. A Booking change on a chat also bumps that chat's version (AD-7).
+
+## 11. Epic 5 complete: Slots, Bookings, Calendar, and delete (Stories 5.1–5.5)
+
+```mermaid
+flowchart LR
+    subgraph Team["Owner / Staff (logged in)"]
+        SL[Free Slots list] -->|GET /bookings/slots| FS
+        PH[Phone-in form] -->|POST /inbox/phone-bookings| BK
+        CB[Book from a chat] -->|POST /inbox/conversations/id/bookings| BK
+        CAL[Calendar day / week] -->|GET /calendar| LC
+        BS[Booking sheet] -->|POST /bookings/id/cancel or complete| MS
+        CS["Customer sheet<br/>(Owner only)"] -->|GET .../customer| CD
+        CS -->|DELETE /inbox/customers/id| DEL
+    end
+    subgraph Bookings["bookings module (owns the bookings table)"]
+        FS["_free_slots<br/>Working Hours − closed days − live Bookings (is_live)"]
+        BK["book_for_customer<br/>Role check → capacity lock → find/make Customer (callback) → recount → save"]
+        MS["move_state (guarded UPDATE)<br/>confirmed → cancelled / completed"]
+        LC["list_calendar<br/>Role → own-jobs filter → window → rows → names (callback)"]
+        CNT["count_for_customer<br/>every state"]
+        DFC["delete_for_customer<br/>Role check → capacity lock → delete Bookings → inbox callback"]
+    end
+    CD["inbox.customer_details<br/>Role check first"] --> CNT
+    DEL["inbox.delete_customer"] --> DFC
+    FS --> PG[(Postgres)]
+    BK --> PG
+    MS --> PG
+    LC --> PG
+    CNT --> PG
+    DFC --> PG
+```
+
+| Part | Lives in | What it guarantees |
+|---|---|---|
+| `is_live` | `bookings/repository.py` | ONE rule for "this Booking holds its Slot": confirmed, or a request not yet expired |
+| `_free_slots` | `bookings/service.py`, `slots.py` | the Slot list and the recount under the lock use the same math |
+| Capacity lock (`pg_advisory_xact_lock`) | `bookings/repository.py` | two bookings for the same Business queue; the second recounts and sees the first |
+| `_capacity_writer` | `bookings/service.py` | every write does Role check → lock in that order (AD-15); a guard test refuses any other caller of the lock |
+| Callbacks (`find_or_make_customer`, `describe_customers`, `delete_own_rows`) | inbox → bookings | bookings never imports inbox, yet runs inbox's step at the right moment (after the lock, after the filter) |
+| `move_state` | `bookings/repository.py` | check and write in one UPDATE; two clicks at once → one wins, the other gets 409 |
+| Own-jobs filter | `accounts` → `list_calendar` | a Technician sees only their jobs, and never another job's Customer phone |
+| `count_for_customer` + `delete_for_customer` | `bookings/service.py` | the confirm names every Booking the delete removes; Bookings go before the Customer row (child first) |
+
+Epic 5 in one line: the team sees real free Slots, books a job from a chat or a phone call
+without double-booking, cancels or completes it, sees the day or week on a Calendar, and a
+Customer delete now erases their Bookings too.

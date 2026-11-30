@@ -18,6 +18,7 @@ const CUSTOMER = {
   created_at: "2026-11-20T10:00:00Z",
   conversation_count: 1,
   message_count: 3,
+  booking_count: 2,
 };
 
 beforeEach(() => {
@@ -59,6 +60,7 @@ test("the sheet shows the Customer's counts", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Customer" }));
   expect(await screen.findByText("3")).toBeInTheDocument(); // messages
   expect(screen.getByText("20 Nov 2026")).toBeInTheDocument(); // Customer since
+  expect(screen.getByText("Bookings").nextElementSibling).toHaveTextContent("2"); // story 5.5
   expect(GET).toHaveBeenCalledWith("/api/v1/inbox/conversations/{conversation_id}/customer", {
     params: { path: { conversation_id: "conv-1" } },
   });
@@ -67,7 +69,28 @@ test("the sheet shows the Customer's counts", async () => {
 test("the confirm names what is deleted and says it cannot be undone", async () => {
   renderAs(OWNER);
   const dialog = await openConfirm();
-  expect(dialog).toHaveTextContent("This deletes their 1 conversation and 3 messages. This cannot be undone.");
+  expect(dialog).toHaveTextContent(
+    "This deletes their 1 conversation, 3 messages and 2 bookings. This cannot be undone.",
+  );
+});
+
+// Story 5.5: the Booking count reads well for 1 and for 0 too.
+function withBookings(booking_count: number) {
+  GET.mockResolvedValue({ data: { ...CUSTOMER, booking_count }, response: new Response() } as never);
+}
+
+test("one booking reads singular", async () => {
+  withBookings(1);
+  renderAs(OWNER);
+  const dialog = await openConfirm();
+  expect(dialog).toHaveTextContent("3 messages and 1 booking. This cannot be undone.");
+});
+
+test("no bookings still reads well", async () => {
+  withBookings(0);
+  renderAs(OWNER);
+  const dialog = await openConfirm();
+  expect(dialog).toHaveTextContent("3 messages and 0 bookings. This cannot be undone.");
 });
 
 test("confirm deletes and goes back to the Inbox", async () => {
