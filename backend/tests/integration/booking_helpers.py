@@ -19,7 +19,6 @@ from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
 from app.modules.accounts.models import Membership
 from app.modules.accounts.schemas import Actor
-from app.modules.bookings import service as bookings_service
 from app.modules.bookings.models import Booking
 from app.modules.business import service as business_service
 from app.modules.inbox.models import Customer
@@ -35,9 +34,8 @@ _NO_TECHNICIAN = ("requested", "declined", "expired")
 
 @pytest.fixture
 def fixed_clock(monkeypatch):
-    # The one clock of bookings, and "today" of business (closed days refuse past dates).
-    monkeypatch.setattr(bookings_service, "_now", lambda: NOW)
-    monkeypatch.setattr(business_service, "_today", lambda business: NOW.astimezone(TZ).date())
+    # The ONE clock of Business time: bookings and business both read it (BusinessClock).
+    monkeypatch.setattr(business_service, "_now", lambda: NOW)
 
 
 def make_shop(sign_up_owner):

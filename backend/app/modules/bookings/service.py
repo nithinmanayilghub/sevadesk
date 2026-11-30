@@ -14,13 +14,13 @@
 # step, _capacity_writer: Role check, THEN the capacity lock. So the lock order is written
 # once; a code guard test makes sure no write takes the lock any other way.
 #
-# How it gets its facts: the Service and the Working Hours from business, the active
+# How it gets its facts: the Service, the Working Hours and the Business clock (now + timezone)
+# from business, the active
 # Technicians from accounts (AR-7), and the live Bookings from its own repository. Then the
 # pure function in slots.py does the math.
 import uuid
 from collections.abc import Callable
-from datetime import UTC, date, datetime, time, timedelta
-from zoneinfo import ZoneInfo
+from datetime import UTC, date, timedelta
 
 from opentelemetry import trace
 from sqlalchemy.orm import Session
@@ -47,7 +47,7 @@ from app.modules.bookings.schemas import (
 )
 from app.modules.bookings.slots import free_slots, window_days
 from app.modules.business import service as business_service
-from app.modules.business.schemas import ServiceOut
+from app.modules.business.schemas import BusinessClock, ServiceOut
 
 
 class SlotUnavailable(AppError):
@@ -91,33 +91,27 @@ def _technician_error(message: str) -> AppError:
     )
 
 
-def _now() -> datetime:
-    """The current moment in UTC. The one clock of bookings, so tests can replace it."""
-    return datetime.now(UTC)
-
-
-def _free_slots(session: Session, service: ServiceOut, tz: ZoneInfo, now: datetime) -> list[SlotOut]:
+def _free_slots(session: Session, service: ServiceOut, clock: BusinessClock) -> list[SlotOut]:
     """The free Slots of one Service, today and the next 6 days, on the Business clock.
 
     ONE code path for the Slot list AND the recount before a write (AD-9): a time is bookable
     exactly when the list would show it.
     """
     # "Today" is the Business's date: at 00:30 in India it is still yesterday in UTC (AR-5).
-    days = window_days(now.astimezone(tz).date())
-    hours_by_day = {day: business_service.hours_on(session, day) for day in days}
+    days = window_days(clock.today)
+    hours_by_day = business_service.open_hours(session, days)  # 2 queries for the whole window
 
     # One query for the whole window, from the first day's midnight to the day after the last.
-    window_start = datetime.combine(days[0], time.min, tzinfo=tz)
-    window_end = datetime.combine(days[-1] + timedelta(days=1), time.min, tzinfo=tz)
-    busy = BookingRepository(session).live_between(window_start, window_end, now)
+    window_end = clock.midnight(days[-1] + timedelta(days=1))
+    busy = BookingRepository(session).live_between(clock.midnight(days[0]), window_end, clock.now)
 
     return free_slots(
         hours_by_day=hours_by_day,
         duration=timedelta(minutes=service.duration_minutes),
         busy=busy,
         technician_count=len(accounts_service.active_technician_ids(session)),
-        tz=tz,
-        now=now,
+        tz=clock.tz,
+        now=clock.now,
     )
 
 
@@ -129,9 +123,8 @@ def list_free_slots(session: Session, actor: Actor, service_id: uuid.UUID) -> Fr
     """
     accounts_service.require_roles(actor, Permission.USE_INBOX_AND_BOOKINGS)
     service = business_service.get_active_service(session, service_id)
-    timezone = business_service.business_timezone(session)
-    slots = _free_slots(session, service, ZoneInfo(timezone), _now())
-    return FreeSlotsOut(timezone=timezone, slots=slots)
+    clock = business_service.business_clock(session)
+    return FreeSlotsOut(timezone=clock.timezone, slots=_free_slots(session, service, clock))
 
 
 def _choose_technician(session: Session, picked: uuid.UUID | None) -> uuid.UUID:
@@ -204,10 +197,10 @@ def _create_confirmed(
 ) -> BookingOut:
     """Steps 4-6 and the insert. `bookings` comes from _capacity_writer, so the lock is held."""
     service = business_service.get_active_service(session, choice.service_id)
-    tz = ZoneInfo(business_service.business_timezone(session))
+    clock = business_service.business_clock(session)
 
     # Aware datetimes compare by the real moment: 10:00+05:30 equals 04:30Z.
-    free_starts = {slot.start for slot in _free_slots(session, service, tz, _now())}
+    free_starts = {slot.start for slot in _free_slots(session, service, clock)}
     if choice.starts_at not in free_starts:
         raise SlotUnavailable()
 
@@ -343,14 +336,11 @@ def list_calendar(
     accounts_service.require_roles(actor, Permission.SEE_OWN_BOOKINGS)
     only_technician = accounts_service.assigned_bookings_filter(actor)
 
-    timezone = business_service.business_timezone(session)
-    tz = ZoneInfo(timezone)
-    # bookings' own clock (_now), so "today" is the Business's date and tests can fix it.
-    day = day or _now().astimezone(tz).date()
+    clock = business_service.business_clock(session)
+    day = day or clock.today  # the Business's date, not the server's
     first_day, days = _calendar_window(view, day)
-    window_start = datetime.combine(first_day, time.min, tzinfo=tz)
-    window_end = datetime.combine(first_day + timedelta(days=days), time.min, tzinfo=tz)
-    rows = BookingRepository(session).starting_between(window_start, window_end, only_technician)
+    window_end = clock.midnight(first_day + timedelta(days=days))
+    rows = BookingRepository(session).starting_between(clock.midnight(first_day), window_end, only_technician)
 
     services = business_service.service_names(session, {row.service_id for row in rows})
     technician_ids = {row.technician_membership_id for row in rows if row.technician_membership_id is not None}
@@ -359,7 +349,7 @@ def list_calendar(
 
     no_facts = CustomerFacts(name=None, phone=None)
     return CalendarOut(
-        timezone=timezone,
+        timezone=clock.timezone,
         day=day,
         start=first_day,
         days=days,
