@@ -3517,6 +3517,10 @@
           "message_count": {
             "type": "integer",
             "title": "Message Count"
+          },
+          "booking_count": {
+            "type": "integer",
+            "title": "Booking Count"
           }
         },
         "type": "object",
@@ -3524,7 +3528,8 @@
           "customer_id",
           "created_at",
           "conversation_count",
-          "message_count"
+          "message_count",
+          "booking_count"
         ],
         "title": "CustomerOut",
         "description": "The Customer detail sheet (story 4.5). No name or phone yet: those come in a later story."
