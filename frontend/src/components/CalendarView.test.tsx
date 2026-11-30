@@ -17,6 +17,7 @@ type Row = components["schemas"]["CalendarBooking"];
 const JOB: Row = {
   booking_id: "b-1",
   state: "confirmed",
+  actions: ["cancel", "complete"],
   starts_at: "2026-11-30T04:30:00Z", // Mon 10:00 in India
   ends_at: "2026-11-30T05:30:00Z",
   price_paise: 49900,
@@ -170,7 +171,7 @@ test("a block without a customer name shows the phone", async () => {
 });
 
 test("a requested block has a dashed border; a confirmed one does not", async () => {
-  serve(calendar({ bookings: [JOB, { ...JOB, booking_id: "b-2", state: "requested", service_name: "AC service" }] }));
+  serve(calendar({ bookings: [JOB, { ...JOB, booking_id: "b-2", state: "requested", actions: [], service_name: "AC service" }] }));
   renderView();
   expect(await screen.findByRole("button", { name: /AC service/ })).toHaveClass("border-dashed");
   expect(screen.getByRole("button", { name: /Fan repair/ })).not.toHaveClass("border-dashed");
@@ -214,13 +215,17 @@ test("tapping a block opens its detail sheet", async () => {
 
 test("after a complete, the block shows the new state without a reload", async () => {
   POST.mockImplementation((() =>
-    Promise.resolve({ data: { ...JOB, state: "completed" }, response: new Response() })) as never);
+    Promise.resolve({ data: { ...JOB, state: "completed", actions: [] }, response: new Response() })) as never);
   renderView(TEAM);
   fireEvent.click(await screen.findByRole("button", { name: /Fan repair/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Mark completed" }));
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(screen.getByRole("button", { name: /Fan repair/ })).toHaveTextContent("Completed");
   expect(GET).toHaveBeenCalledTimes(1);
+  // The new actions came with the answer too: reopened, the job has no buttons.
+  fireEvent.click(screen.getByRole("button", { name: /Fan repair/ }));
+  await screen.findByRole("dialog");
+  expect(screen.queryByRole("button", { name: "Mark completed" })).not.toBeInTheDocument();
 });
 
 test("after a 409 the sheet shows the fresh state, no actions, and the message", async () => {
@@ -232,7 +237,7 @@ test("after a 409 the sheet shows the fresh state, no actions, and the message",
     })) as never);
   renderView(TEAM);
   fireEvent.click(await screen.findByRole("button", { name: /Fan repair/ }));
-  serve(calendar({ bookings: [{ ...JOB, state: "cancelled" }] })); // someone cancelled it first
+  serve(calendar({ bookings: [{ ...JOB, state: "cancelled", actions: [] }] })); // someone cancelled it first
   fireEvent.click(await screen.findByRole("button", { name: "Mark completed" }));
   const sheet = await screen.findByRole("dialog");
   await vi.waitFor(() => expect(sheet).toHaveTextContent("Cancelled"));

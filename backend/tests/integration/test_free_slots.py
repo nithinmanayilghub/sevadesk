@@ -14,6 +14,7 @@ from app.core.errors import NotFound
 from app.core.tenancy import tenant_scope
 from app.modules.accounts.schemas import Actor, Role
 from app.modules.bookings import service as bookings_service
+from app.modules.business import service as business_service
 
 pytestmark = pytest.mark.usefixtures("fixed_clock")
 __all__ = ["fixed_clock"]  # imported so pytest can find the fixture by name
@@ -87,7 +88,7 @@ def test_window_is_seven_business_days(sign_up_owner):
 def test_window_starts_on_the_business_date_after_midnight(sign_up_owner, monkeypatch):
     # 19:00 UTC on Fri 4 Dec is already 00:30 on Sat 5 Dec in India. The window must be
     # Sat 5 - Fri 11 Dec. With the UTC date it would be Fri 4 - Thu 10, and lose Fri 11.
-    monkeypatch.setattr(bookings_service, "_now", lambda: datetime(2026, 12, 4, 19, 0, tzinfo=UTC))
+    monkeypatch.setattr(business_service, "_now", lambda: datetime(2026, 12, 4, 19, 0, tzinfo=UTC))
     _, business_id, service_id = make_shop(sign_up_owner)
     days = {start.date() for start in _starts(business_id, service_id)}
     assert min(days) == date(2026, 12, 5)

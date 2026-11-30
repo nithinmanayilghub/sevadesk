@@ -2,7 +2,9 @@
 # rules; each message here is shown next to its field on the form.
 import re
 import uuid
-from datetime import date, time
+from dataclasses import dataclass
+from datetime import date, datetime, time
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, StrictInt, ValidationInfo, field_validator
 from pydantic_core import PydanticCustomError
@@ -178,6 +180,32 @@ class OpenHours(BaseModel):
 
     start_time: time
     end_time: time
+
+
+@dataclass(frozen=True)
+class BusinessClock:
+    """One reading of the Business clock (AR-5): the moment now, and the Business's timezone.
+
+    Get it once per request from business_service.business_clock. Then ask IT for "today" and
+    for local midnights, so no other module does timezone math. The moment comes from ONE
+    function (business_service._now), so a test fixes time in one place.
+    """
+
+    timezone: str  # e.g. "Asia/Kolkata"
+    now: datetime  # UTC
+
+    @property
+    def tz(self) -> ZoneInfo:
+        return ZoneInfo(self.timezone)
+
+    @property
+    def today(self) -> date:
+        """The Business's date. At 00:30 in India it is still yesterday in UTC."""
+        return self.now.astimezone(self.tz).date()
+
+    def midnight(self, day: date) -> datetime:
+        """00:00 of this date on the Business clock: where a local day (and a window) starts."""
+        return datetime.combine(day, time.min, tzinfo=self.tz)
 
 
 class WorkingHoursOut(BaseModel):

@@ -5,6 +5,10 @@
 # - booking_options (story 5.2): what the booking form needs (Services, Technicians).
 # - cancel_booking, complete_booking (story 5.3, FR-27): move a confirmed Booking to cancelled
 #   or completed. Both use _move_state: one guarded UPDATE, so a second change is refused (AR-14).
+#   Which state an action moves from and to, and who may do it, is in status.MOVES.
+#
+# Every Booking it returns carries its effective state and the actions the asker may take
+# (status.status_of), so screens never work out the rules again.
 # - delete_for_customer (Story 5.5, NFR-8): THE door for deleting a Customer's data. Like
 #   book_for_customer: Role check, capacity lock, its own rows, THEN the caller's callback.
 # - list_calendar (story 5.4, FR-26): the jobs of a day or a week. A Technician-only User gets
@@ -14,13 +18,13 @@
 # step, _capacity_writer: Role check, THEN the capacity lock. So the lock order is written
 # once; a code guard test makes sure no write takes the lock any other way.
 #
-# How it gets its facts: the Service and the Working Hours from business, the active
+# How it gets its facts: the Service, the Working Hours and the Business clock (now + timezone)
+# from business, the active
 # Technicians from accounts (AR-7), and the live Bookings from its own repository. Then the
 # pure function in slots.py does the math.
 import uuid
 from collections.abc import Callable
-from datetime import UTC, date, datetime, time, timedelta
-from zoneinfo import ZoneInfo
+from datetime import UTC, date, datetime, timedelta
 
 from opentelemetry import trace
 from sqlalchemy.orm import Session
@@ -46,8 +50,9 @@ from app.modules.bookings.schemas import (
     SlotOut,
 )
 from app.modules.bookings.slots import free_slots, window_days
+from app.modules.bookings.status import MOVES, BookingAction, status_of
 from app.modules.business import service as business_service
-from app.modules.business.schemas import ServiceOut
+from app.modules.business.schemas import BusinessClock, ServiceOut
 
 
 class SlotUnavailable(AppError):
@@ -91,33 +96,27 @@ def _technician_error(message: str) -> AppError:
     )
 
 
-def _now() -> datetime:
-    """The current moment in UTC. The one clock of bookings, so tests can replace it."""
-    return datetime.now(UTC)
-
-
-def _free_slots(session: Session, service: ServiceOut, tz: ZoneInfo, now: datetime) -> list[SlotOut]:
+def _free_slots(session: Session, service: ServiceOut, clock: BusinessClock) -> list[SlotOut]:
     """The free Slots of one Service, today and the next 6 days, on the Business clock.
 
     ONE code path for the Slot list AND the recount before a write (AD-9): a time is bookable
     exactly when the list would show it.
     """
     # "Today" is the Business's date: at 00:30 in India it is still yesterday in UTC (AR-5).
-    days = window_days(now.astimezone(tz).date())
-    hours_by_day = {day: business_service.hours_on(session, day) for day in days}
+    days = window_days(clock.today)
+    hours_by_day = business_service.open_hours(session, days)  # 2 queries for the whole window
 
     # One query for the whole window, from the first day's midnight to the day after the last.
-    window_start = datetime.combine(days[0], time.min, tzinfo=tz)
-    window_end = datetime.combine(days[-1] + timedelta(days=1), time.min, tzinfo=tz)
-    busy = BookingRepository(session).live_between(window_start, window_end, now)
+    window_end = clock.midnight(days[-1] + timedelta(days=1))
+    busy = BookingRepository(session).live_between(clock.midnight(days[0]), window_end, clock.now)
 
     return free_slots(
         hours_by_day=hours_by_day,
         duration=timedelta(minutes=service.duration_minutes),
         busy=busy,
         technician_count=len(accounts_service.active_technician_ids(session)),
-        tz=tz,
-        now=now,
+        tz=clock.tz,
+        now=clock.now,
     )
 
 
@@ -129,9 +128,8 @@ def list_free_slots(session: Session, actor: Actor, service_id: uuid.UUID) -> Fr
     """
     accounts_service.require_roles(actor, Permission.USE_INBOX_AND_BOOKINGS)
     service = business_service.get_active_service(session, service_id)
-    timezone = business_service.business_timezone(session)
-    slots = _free_slots(session, service, ZoneInfo(timezone), _now())
-    return FreeSlotsOut(timezone=timezone, slots=slots)
+    clock = business_service.business_clock(session)
+    return FreeSlotsOut(timezone=clock.timezone, slots=_free_slots(session, service, clock))
 
 
 def _choose_technician(session: Session, picked: uuid.UUID | None) -> uuid.UUID:
@@ -168,7 +166,7 @@ def book_for_customer(
     """
     bookings = _capacity_writer(session, actor, Permission.USE_INBOX_AND_BOOKINGS)  # steps 1 and 2
     who = find_customer()
-    return _create_confirmed(session, bookings, choice, who)
+    return _create_confirmed(session, actor, bookings, choice, who)
 
 
 def _capacity_writer(session: Session, actor: Actor, permission: Permission) -> BookingRepository:
@@ -200,14 +198,14 @@ def _record_write(session: Session, row: Booking, event: str, attributes: dict[s
 
 
 def _create_confirmed(
-    session: Session, bookings: BookingRepository, choice: BookingChoice, who: BookingFor
+    session: Session, actor: Actor, bookings: BookingRepository, choice: BookingChoice, who: BookingFor
 ) -> BookingOut:
     """Steps 4-6 and the insert. `bookings` comes from _capacity_writer, so the lock is held."""
     service = business_service.get_active_service(session, choice.service_id)
-    tz = ZoneInfo(business_service.business_timezone(session))
+    clock = business_service.business_clock(session)
 
     # Aware datetimes compare by the real moment: 10:00+05:30 equals 04:30Z.
-    free_starts = {slot.start for slot in _free_slots(session, service, tz, _now())}
+    free_starts = {slot.start for slot in _free_slots(session, service, clock)}
     if choice.starts_at not in free_starts:
         raise SlotUnavailable()
 
@@ -234,14 +232,16 @@ def _create_confirmed(
     _record_write(
         session, row, "booking.created", {"state": row.state, "from_conversation": who.conversation_id is not None}
     )
-    return _to_out(row)
+    return _to_out(row, clock.now, actor)
 
 
-def _to_out(row: Booking) -> BookingOut:
-    """The one place a Booking row becomes the shape other modules see."""
+def _to_out(row: Booking, now: datetime, actor: Actor) -> BookingOut:
+    """The one place a Booking row becomes the shape other modules see, with its status."""
+    status = status_of(row, now, accounts_service.permissions_for(actor.roles))
     return BookingOut(
         booking_id=row.id,
-        state=row.state,
+        state=status.state,
+        actions=list(status.actions),
         starts_at=row.starts_at,
         ends_at=row.ends_at,
         service_id=row.service_id,
@@ -254,32 +254,34 @@ def _to_out(row: Booking) -> BookingOut:
 
 def cancel_booking(session: Session, actor: Actor, booking_id: uuid.UUID) -> BookingOut:
     """Cancel a confirmed Booking (FR-27). Its Slot is free again: is_live counts only live states."""
-    return _move_state(session, actor, booking_id, "cancelled")
+    return _move_state(session, actor, booking_id, "cancel")
 
 
 def complete_booking(session: Session, actor: Actor, booking_id: uuid.UUID) -> BookingOut:
     """Mark a confirmed Booking as done (FR-27)."""
-    return _move_state(session, actor, booking_id, "completed")
+    return _move_state(session, actor, booking_id, "complete")
 
 
-def _move_state(session: Session, actor: Actor, booking_id: uuid.UUID, to_state: str) -> BookingOut:
-    """confirmed -> to_state, the only moves the team makes by hand (AR-15).
+def _move_state(session: Session, actor: Actor, booking_id: uuid.UUID, action: BookingAction) -> BookingOut:
+    """One action from status.MOVES: its from-state -> its to-state (AR-15).
 
-    1. Role check first (FR-10): a Technician-only User learns nothing, not even "it exists".
+    1. Role check first (FR-10), with the action's own Permission: a refused User learns
+       nothing, not even "it exists".
     2. The capacity lock (AD-9): a cancel frees capacity, so it waits in line with bookings.
     3. ONE guarded UPDATE. If it changed 0 rows, we look at the row only to say why:
        missing (or another Business's) -> 404; any other state -> 409.
     No commit here: the request owns the transaction (AD-15).
     """
-    bookings = _capacity_writer(session, actor, Permission.USE_INBOX_AND_BOOKINGS)  # steps 1 and 2
-    if not bookings.move_state(booking_id, "confirmed", to_state):
+    move = MOVES[action]
+    bookings = _capacity_writer(session, actor, move.permission)  # steps 1 and 2
+    if not bookings.move_state(booking_id, move.from_state, move.to_state):
         row = bookings.get(booking_id)
         if row is None:
             raise NotFound()
         raise BookingStateChanged(row.state)
     row = bookings.get_or_raise(booking_id)
-    _record_write(session, row, "booking.state_changed", {"from": "confirmed", "to": to_state})
-    return _to_out(row)
+    _record_write(session, row, "booking.state_changed", {"from": move.from_state, "to": move.to_state})
+    return _to_out(row, business_service.business_clock(session).now, actor)
 
 
 def count_for_customer(session: Session, customer_id: uuid.UUID) -> int:
@@ -343,30 +345,30 @@ def list_calendar(
     accounts_service.require_roles(actor, Permission.SEE_OWN_BOOKINGS)
     only_technician = accounts_service.assigned_bookings_filter(actor)
 
-    timezone = business_service.business_timezone(session)
-    tz = ZoneInfo(timezone)
-    # bookings' own clock (_now), so "today" is the Business's date and tests can fix it.
-    day = day or _now().astimezone(tz).date()
+    clock = business_service.business_clock(session)
+    day = day or clock.today  # the Business's date, not the server's
     first_day, days = _calendar_window(view, day)
-    window_start = datetime.combine(first_day, time.min, tzinfo=tz)
-    window_end = datetime.combine(first_day + timedelta(days=days), time.min, tzinfo=tz)
-    rows = BookingRepository(session).starting_between(window_start, window_end, only_technician)
+    window_end = clock.midnight(first_day + timedelta(days=days))
+    rows = BookingRepository(session).starting_between(clock.midnight(first_day), window_end, only_technician)
 
     services = business_service.service_names(session, {row.service_id for row in rows})
     technician_ids = {row.technician_membership_id for row in rows if row.technician_membership_id is not None}
     emails = accounts_service.member_emails(session, technician_ids)
     customers = describe_customers({row.customer_id for row in rows}) if rows else {}
+    permissions = accounts_service.permissions_for(actor.roles)
+    statuses = {row.id: status_of(row, clock.now, permissions) for row in rows}
 
     no_facts = CustomerFacts(name=None, phone=None)
     return CalendarOut(
-        timezone=timezone,
+        timezone=clock.timezone,
         day=day,
         start=first_day,
         days=days,
         bookings=[
             CalendarBooking(
                 booking_id=row.id,
-                state=row.state,
+                state=statuses[row.id].state,
+                actions=list(statuses[row.id].actions),
                 starts_at=row.starts_at,
                 ends_at=row.ends_at,
                 price_paise=row.price_paise,

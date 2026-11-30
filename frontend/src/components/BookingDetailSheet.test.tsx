@@ -1,5 +1,6 @@
-// Tests for BookingDetailSheet (story 5.4, FR-27, UX-DR27): one job's details, with Cancel and
-// Complete for Owner and Staff. A Technician-only User reads it only.
+// Tests for BookingDetailSheet (story 5.4, FR-27, UX-DR27): one job's details, with the Cancel and
+// Complete buttons the SERVER allows (`actions`, bookings/status.py). The sheet never works out
+// the rules itself: a Technician-only User simply gets no actions, so reads it only.
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { api } from "@/api/client";
@@ -16,6 +17,7 @@ type Row = components["schemas"]["CalendarBooking"];
 const JOB: Row = {
   booking_id: "b-1",
   state: "confirmed",
+  actions: ["cancel", "complete"],
   starts_at: "2026-11-30T04:30:00Z", // Mon 10:00 in India
   ends_at: "2026-11-30T05:30:00Z",
   price_paise: 49900,
@@ -72,27 +74,34 @@ test("owner and staff see Cancel and Complete on a confirmed job", () => {
 });
 
 test("a technician-only user sees the details read-only", () => {
-  renderSheet(JOB, ["see_own_bookings"]);
+  renderSheet({ ...JOB, actions: [] }, ["see_own_bookings"]); // the server sends them no actions
   expect(screen.getByRole("dialog")).toHaveTextContent("Fan repair");
   expect(screen.queryByRole("button", { name: "Cancel booking" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Mark completed" })).not.toBeInTheDocument();
 });
 
 test("no actions on a job that is not confirmed", () => {
-  renderSheet({ ...JOB, state: "cancelled" });
+  renderSheet({ ...JOB, state: "cancelled", actions: [] });
   expect(screen.queryByRole("button", { name: "Cancel booking" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Mark completed" })).not.toBeInTheDocument();
 });
 
+test("the buttons follow the server's actions, not the local permissions", () => {
+  // Owner permissions, but the server allows only Complete: only Complete shows.
+  renderSheet({ ...JOB, actions: ["complete"] });
+  expect(screen.getByRole("button", { name: "Mark completed" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Cancel booking" })).not.toBeInTheDocument();
+});
+
 test("cancel asks to confirm, then posts and reports the new state", async () => {
-  POST.mockImplementation((() => answer(200, { ...JOB, state: "cancelled" })) as never);
+  POST.mockImplementation((() => answer(200, { ...JOB, state: "cancelled", actions: [] })) as never);
   renderSheet();
   fireEvent.click(screen.getByRole("button", { name: "Cancel booking" }));
   const confirm = await screen.findByRole("alertdialog");
   expect(confirm).toHaveTextContent("Cancel this booking?");
   expect(POST).not.toHaveBeenCalled(); // nothing happens before the confirm
   fireEvent.click(screen.getByRole("button", { name: "Yes, cancel it" }));
-  await vi.waitFor(() => expect(onChanged).toHaveBeenCalledWith({ booking_id: "b-1", state: "cancelled" }));
+  await vi.waitFor(() => expect(onChanged).toHaveBeenCalledWith({ booking_id: "b-1", state: "cancelled", actions: [] }));
   expect(POST).toHaveBeenCalledWith("/api/v1/bookings/{booking_id}/cancel", {
     params: { path: { booking_id: "b-1" } },
   });
@@ -107,10 +116,10 @@ test("the confirm buttons are big enough to tap (44px, final review)", async () 
 });
 
 test("complete posts at once and reports the new state", async () => {
-  POST.mockImplementation((() => answer(200, { ...JOB, state: "completed" })) as never);
+  POST.mockImplementation((() => answer(200, { ...JOB, state: "completed", actions: [] })) as never);
   renderSheet();
   fireEvent.click(screen.getByRole("button", { name: "Mark completed" }));
-  await vi.waitFor(() => expect(onChanged).toHaveBeenCalledWith({ booking_id: "b-1", state: "completed" }));
+  await vi.waitFor(() => expect(onChanged).toHaveBeenCalledWith({ booking_id: "b-1", state: "completed", actions: [] }));
   expect(POST).toHaveBeenCalledWith("/api/v1/bookings/{booking_id}/complete", {
     params: { path: { booking_id: "b-1" } },
   });

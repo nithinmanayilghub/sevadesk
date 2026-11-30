@@ -100,11 +100,11 @@ function CalendarBody({
       calendar.reload(); // the old data stays on screen until the new data comes
       return;
     }
-    // The POST answered with the new state: show it at once, no reload needed.
+    // The POST answered with the new state and actions: show them at once, no reload needed.
     calendar.replace((current) => ({
       ...current,
       bookings: current.bookings.map((row) =>
-        row.booking_id === change.booking_id ? { ...row, state: change.state } : row,
+        row.booking_id === change.booking_id ? { ...row, state: change.state, actions: change.actions } : row,
       ),
     }));
     setSelectedId(null);

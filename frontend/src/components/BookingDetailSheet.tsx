@@ -1,9 +1,9 @@
 "use client";
 // BookingDetailSheet (story 5.4, FR-27, UX-DR27): one job's details, opened from a Calendar block.
 // - Everyone who can see the job sees its details (the API sent only jobs they may see).
-// - Cancel and Complete show only for Owner and Staff ("use_inbox_and_bookings"), and only on a
-//   confirmed job (the only state that may move, AR-15). Hiding them is only for show: the
-//   backend checks the Role again on every request (AD-5), so a direct POST still gets 403.
+// - Cancel and Complete show only when the job's `actions` list them. The SERVER works those out
+//   (bookings/status.py: the state, and the Role of who asked), so this sheet holds no rules.
+//   Hiding them is only for show: the backend checks the Role again on every request (AD-5).
 // - Cancel asks first (it frees the Slot and cannot be undone). Complete does not.
 // - A 409 (someone changed the job first, story 5.3) shows the server's message and asks the
 //   Calendar to load again. The page passes the FRESH job back in, so the sheet then shows the
@@ -25,13 +25,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatRupees } from "@/lib/money";
-import { usePermissions } from "@/lib/permissions";
 import { formatClockRange, formatDate, localDate } from "@/lib/time";
 import { BookingStatus, type BookingState } from "./BookingStatus";
 
 type Row = components["schemas"]["CalendarBooking"];
 type ErrorEnvelope = components["schemas"]["ErrorEnvelope"];
-export type BookingChange = { booking_id: string; state: BookingState } | "reload";
+type BookingAction = Row["actions"][number];
+// A change carries the new state AND the new actions, so the page can show both at once.
+export type BookingChange = { booking_id: string; state: BookingState; actions: BookingAction[] } | "reload";
 
 const FAILED = "Could not change the booking. Try again.";
 
@@ -70,7 +71,7 @@ function Details({
   timeZone: string;
   onChanged: (change: BookingChange) => void;
 }) {
-  const mayChange = usePermissions().includes("use_inbox_and_bookings") && booking.state === "confirmed";
+  const may = (action: BookingAction) => booking.actions.includes(action);
   const [message, setMessage] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -88,7 +89,7 @@ function Details({
         action === "cancel" ? "/api/v1/bookings/{booking_id}/cancel" : "/api/v1/bookings/{booking_id}/complete";
       const { data, error, response } = await api.POST(path, { params: { path: { booking_id: booking.booking_id } } });
       if (data) {
-        onChanged({ booking_id: data.booking_id, state: data.state });
+        onChanged({ booking_id: data.booking_id, state: data.state, actions: data.actions });
         return;
       }
       if (response.status === 409) {
@@ -139,20 +140,24 @@ function Details({
         </p>
       )}
 
-      {mayChange && (
+      {booking.actions.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {/* aria-disabled, not disabled: a disabled button loses keyboard focus. change() ignores taps. */}
-          <Button className="min-h-11" aria-disabled={busy || undefined} onClick={() => void change("complete")}>
-            Mark completed
-          </Button>
-          <Button
-            variant="destructive"
-            className="min-h-11"
-            aria-disabled={busy || undefined}
-            onClick={() => setConfirming(true)}
-          >
-            Cancel booking
-          </Button>
+          {may("complete") && (
+            <Button className="min-h-11" aria-disabled={busy || undefined} onClick={() => void change("complete")}>
+              Mark completed
+            </Button>
+          )}
+          {may("cancel") && (
+            <Button
+              variant="destructive"
+              className="min-h-11"
+              aria-disabled={busy || undefined}
+              onClick={() => setConfirming(true)}
+            >
+              Cancel booking
+            </Button>
+          )}
         </div>
       )}
 

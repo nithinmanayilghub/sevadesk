@@ -3,18 +3,17 @@
 # answers 422 with the message next to its field (UX-DR33), e.g. "tuesday.end_time".
 # Staff and Technicians get 403 on every route.
 import uuid
-from datetime import date, datetime, time
-from zoneinfo import ZoneInfo
+from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 from tests.integration.conftest import assert_not_found
 
 from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
 from app.modules.business import service as business_service
-from app.modules.business.models import Business, ClosedDay, WorkingHours
+from app.modules.business.models import ClosedDay, WorkingHours
 from app.modules.business.schemas import OpenHours
 
 FORBIDDEN_BODY = {"error": {"code": "forbidden", "message": "You don't have access to this."}}
@@ -118,7 +117,8 @@ TODAY = date(2026, 12, 1)  # a Tuesday. Tests fix "today", so none can flip at m
 
 @pytest.fixture
 def fixed_today(monkeypatch):
-    monkeypatch.setattr(business_service, "_today", lambda business: TODAY)
+    # 06:00 UTC = 11:30 in India: TODAY on the Business clock. The one clock tests replace.
+    monkeypatch.setattr(business_service, "_now", lambda: datetime(2026, 12, 1, 6, 0, tzinfo=UTC))
 
 
 def closed_days(client) -> list[dict]:
@@ -183,12 +183,6 @@ def test_closed_days_listed_soonest_first(sign_up_owner, fixed_today):
     assert [row["day"] for row in closed_days(owner)] == ["2026-12-02", "2026-12-25", "2026-12-31"]
 
 
-def test_today_uses_business_timezone():
-    # A unit check of the one "today" helper (no monkeypatch here).
-    business = Business(name="Test Shop", timezone="Asia/Kolkata")
-    assert business_service._today(business) == datetime.now(ZoneInfo("Asia/Kolkata")).date()
-
-
 def test_removing_a_closed_day_opens_the_date_again(sign_up_owner, fixed_today):
     owner, business_id = sign_up_owner()
     save_week(owner)  # Mon–Sat 10–6
@@ -196,7 +190,7 @@ def test_removing_a_closed_day_opens_the_date_again(sign_up_owner, fixed_today):
 
     def hours_on(day: date) -> OpenHours | None:
         with Session(get_engine()) as session, tenant_scope(business_id):
-            return business_service.hours_on(session, day)
+            return business_service.open_hours(session, [day])[day]
 
     created = close(owner, "2026-12-07")
     assert hours_on(monday) is None
@@ -214,12 +208,44 @@ def test_hours_on_uses_weekly_hours_and_closed_days(sign_up_owner, fixed_today):
 
     def hours_on(day: date) -> OpenHours | None:
         with Session(get_engine()) as session, tenant_scope(business_id):
-            return business_service.hours_on(session, day)
+            return business_service.open_hours(session, [day])[day]
 
     assert hours_on(monday) == OpenHours(start_time=time(10), end_time=time(18))
     assert hours_on(sunday) is None  # a closed weekday
     close(owner, "2026-12-07")
     assert hours_on(monday) is None  # a closed date wins over the weekly hours
+
+
+def test_open_hours_reads_a_week_in_two_queries(sign_up_owner, fixed_today):
+    # Behaviour: a week of hours costs 2 SELECTs (weekly hours, closed dates), not 2 per day.
+    # The Slot list runs this inside the capacity lock, so fewer queries = a shorter wait.
+    owner, business_id = sign_up_owner()
+    save_week(owner)  # Mon–Sat 10–6, Sunday closed
+    close(owner, "2026-12-08")  # a Tuesday
+    week = [date(2026, 12, 7) + timedelta(days=offset) for offset in range(7)]  # Mon 7 – Sun 13 Dec
+    statements: list[str] = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    with Session(get_engine()) as session, tenant_scope(business_id):
+        event.listen(get_engine(), "before_cursor_execute", record)
+        try:
+            hours = business_service.open_hours(session, week)
+        finally:
+            event.remove(get_engine(), "before_cursor_execute", record)
+
+    assert len(statements) == 2, statements
+    ten_to_six = OpenHours(start_time=time(10), end_time=time(18))
+    assert hours == {
+        week[0]: ten_to_six,
+        week[1]: None,  # the closed date
+        week[2]: ten_to_six,
+        week[3]: ten_to_six,
+        week[4]: ten_to_six,
+        week[5]: ten_to_six,
+        week[6]: None,  # Sunday: a closed weekday
+    }
 
 
 # ---------------------------------------------------------------- roles

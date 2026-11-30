@@ -3095,6 +3095,17 @@
             ],
             "title": "State"
           },
+          "actions": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "cancel",
+                "complete"
+              ]
+            },
+            "type": "array",
+            "title": "Actions"
+          },
           "starts_at": {
             "type": "string",
             "format": "date-time",
@@ -3148,6 +3159,7 @@
         "required": [
           "booking_id",
           "state",
+          "actions",
           "starts_at",
           "ends_at",
           "service_id",
@@ -3177,6 +3189,17 @@
               "cancelled"
             ],
             "title": "State"
+          },
+          "actions": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "cancel",
+                "complete"
+              ]
+            },
+            "type": "array",
+            "title": "Actions"
           },
           "starts_at": {
             "type": "string",
@@ -3234,6 +3257,7 @@
         "required": [
           "booking_id",
           "state",
+          "actions",
           "starts_at",
           "ends_at",
           "price_paise",

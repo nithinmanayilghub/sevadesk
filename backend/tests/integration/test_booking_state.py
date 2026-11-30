@@ -168,6 +168,7 @@ def test_owner_cancels_over_http(sign_up_owner):
     response = owner.post(_url(booking_id, "cancel"))
     assert response.status_code == 200, response.text
     assert response.json()["state"] == "cancelled"
+    assert response.json()["actions"] == []  # a cancelled job cannot move again
 
 
 def test_staff_completes_over_http(sign_up_owner, invite_member):

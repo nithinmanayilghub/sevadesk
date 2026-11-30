@@ -3,15 +3,16 @@
 # - Services (story 3.1, FR-12): the Owner's list / add / replace, and list_active_services
 #   for the Chat Page and the Agent (later stories).
 # - Working Hours (story 3.2, FR-13): the Owner's weekly hours and closed dates, and
-#   hours_on for slot math (Epic 5) and the Agent.
+#   open_hours (a whole window in 2 queries) for slot math (Epic 5) and the Agent.
 # - Chat Page (story 3.3, FR-14): the Owner's setup status, and the public Chat Page.
 #   find_chat_business turns a slug into a Business for every public chat route (story 4.1).
-# - Slot math (story 5.1): get_active_service and business_timezone, for bookings.
+# - Slot math (story 5.1): get_active_service, for bookings.
+# - The Business clock (refactor after Epic 5, AR-5): business_clock = now + the timezone. The
+#   ONE clock of Business time; tests replace _now and nothing else.
 # - Calendar (story 5.4): service_names, for bookings.
 import re
 import uuid
-from datetime import date, datetime
-from zoneinfo import ZoneInfo
+from datetime import UTC, date, datetime
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -31,6 +32,7 @@ from app.modules.business.repository import (
 )
 from app.modules.business.schemas import (
     WEEKDAYS,
+    BusinessClock,
     ChatBusiness,
     ChatPageOut,
     ChatServiceOut,
@@ -162,13 +164,21 @@ def replace_working_hours(session: Session, actor: Actor, week: WeekIn) -> Worki
 DAY_TAKEN = "This date is already closed."
 
 
-def _today(business: Business) -> date:
-    """Today's date on the Business's own clock (AR-5), not the server's (UTC).
+def _now() -> datetime:
+    """The current moment in UTC. THE one clock of Business time: tests replace this, only this."""
+    return datetime.now(UTC)
 
-    At 1:00 am in India it is still "yesterday" in UTC. The one place "today" is worked out,
-    so tests can replace it with a fixed date.
+
+def business_clock(session: Session) -> BusinessClock:
+    """The current Business's clock: the moment now, and its timezone (AR-5).
+
+    No Role check: every caller is already past its own check, inside a tenant scope.
     """
-    return datetime.now(ZoneInfo(business.timezone)).date()
+    return _clock_of(BusinessRepository(session).get_current())
+
+
+def _clock_of(business: Business) -> BusinessClock:
+    return BusinessClock(timezone=business.timezone, now=_now())
 
 
 def _day_error(message: str) -> AppError:
@@ -187,7 +197,7 @@ def _closed_out(row: ClosedDay) -> ClosedDayOut:
 def list_closed_days(session: Session, actor: Actor) -> ClosedDayList:
     """Closed dates from today on (Business timezone), soonest first."""
     accounts_service.require_roles(actor, Permission.MANAGE_SETUP)
-    today = _today(BusinessRepository(session).get_current())
+    today = business_clock(session).today
     return ClosedDayList(closed_days=[_closed_out(row) for row in ClosedDayRepository(session).list_from(today)])
 
 
@@ -196,7 +206,7 @@ def add_closed_day(session: Session, actor: Actor, data: ClosedDayIn) -> ClosedD
     accounts_service.require_roles(actor, Permission.MANAGE_SETUP)
     # Lock the Business row: two adds of the same date at once run one after the other.
     business = BusinessRepository(session).get_current(for_update=True)
-    if data.day < _today(business):
+    if data.day < _clock_of(business).today:
         raise _day_error("Pick today or a later date.")
     repository = ClosedDayRepository(session)
     if repository.exists(data.day):
@@ -219,16 +229,22 @@ def remove_closed_day(session: Session, actor: Actor, closed_day_id: uuid.UUID) 
     repository.remove(repository.get_or_raise(closed_day_id))  # another Business's id -> 404
 
 
-def hours_on(session: Session, day: date) -> OpenHours | None:
-    """The open hours on one date, or None when closed. For slot math (Epic 4) and the Agent.
+def open_hours(session: Session, days: list[date]) -> dict[date, OpenHours | None]:
+    """{date: its open hours, or None when closed} for these dates. For slot math and the Agent.
 
-    A closed date wins over the weekly hours, so it is checked first. No Role check:
-    Customers' bookings depend on it too. The caller must already be in a tenant scope.
+    Two queries, however many dates: the weekly hours, and the closed dates in the range. (The
+    Slot list runs this inside the capacity lock, so few queries = a short wait for others.)
+    A closed date wins over the weekly hours. No Role check: Customers' bookings depend on it
+    too. The caller must already be in a tenant scope.
     """
-    if ClosedDayRepository(session).exists(day):
-        return None
-    row = WorkingHoursRepository(session).for_weekday(day.weekday())
-    return None if row is None else OpenHours(start_time=row.start_time, end_time=row.end_time)
+    if not days:
+        return {}
+    closed = ClosedDayRepository(session).days_between(min(days), max(days))
+    week = {
+        row.weekday: OpenHours(start_time=row.start_time, end_time=row.end_time)
+        for row in WorkingHoursRepository(session).list_week()
+    }
+    return {day: None if day in closed else week.get(day.weekday()) for day in days}
 
 
 # ---------------------------------------------------------------- chat page (story 3.3, FR-14)
@@ -293,11 +309,6 @@ def inbox_facts(session: Session) -> InboxFacts:
     """
     business = BusinessRepository(session).get_current()
     return InboxFacts(chat_slug=business.chat_slug, timezone=business.timezone)
-
-
-def business_timezone(session: Session) -> str:
-    """The current Business's timezone, e.g. "Asia/Kolkata" (AR-5). For slot math (story 5.1)."""
-    return BusinessRepository(session).get_current().timezone
 
 
 def service_names(session: Session, ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:

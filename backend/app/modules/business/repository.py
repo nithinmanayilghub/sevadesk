@@ -70,9 +70,6 @@ class WorkingHoursRepository(TenantRepository[WorkingHours]):
         # At least one open weekday (a closed weekday has no row).
         return self.session.scalars(self._select().limit(1)).first() is not None
 
-    def for_weekday(self, weekday: int) -> WorkingHours | None:
-        return self.session.scalars(self._select().where(WorkingHours.weekday == weekday)).one_or_none()
-
     def replace_week(self, rows: list[WorkingHours]) -> None:
         """Delete this Business's week, then insert the new open days.
 
@@ -97,6 +94,11 @@ class ClosedDayRepository(TenantRepository[ClosedDay]):
         # From this date on, soonest first: past holidays do not pile up on the page.
         query = self._select().where(ClosedDay.day >= day).order_by(ClosedDay.day)
         return list(self.session.scalars(query))
+
+    def days_between(self, first: date, last: date) -> set[date]:
+        """The closed dates from `first` to `last`, both included. One query for a whole window."""
+        query = self._select().where(ClosedDay.day >= first, ClosedDay.day <= last).with_only_columns(ClosedDay.day)
+        return set(self.session.scalars(query))
 
     def exists(self, day: date) -> bool:
         return self.session.scalars(self._select().where(ClosedDay.day == day)).first() is not None

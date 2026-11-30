@@ -640,6 +640,8 @@ export interface components {
              * @enum {string}
              */
             state: "requested" | "confirmed" | "declined" | "expired" | "completed" | "cancelled";
+            /** Actions */
+            actions: ("cancel" | "complete")[];
             /**
              * Starts At
              * Format: date-time
@@ -682,6 +684,8 @@ export interface components {
              * @enum {string}
              */
             state: "requested" | "confirmed" | "declined" | "expired" | "completed" | "cancelled";
+            /** Actions */
+            actions: ("cancel" | "complete")[];
             /**
              * Starts At
              * Format: date-time
