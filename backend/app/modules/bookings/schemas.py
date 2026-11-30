@@ -9,6 +9,7 @@ from pydantic_core import PydanticCustomError
 
 from app.modules.accounts.schemas import TechnicianOut
 from app.modules.bookings.models import BookingState
+from app.modules.bookings.status import BookingAction
 from app.modules.business.schemas import ServiceOut
 
 
@@ -65,7 +66,8 @@ class BookingOut(BaseModel):
     """One Booking, as routes and other modules see it."""
 
     booking_id: uuid.UUID
-    state: BookingState
+    state: BookingState  # the effective state (status.py): an unswept old request is "expired"
+    actions: list[BookingAction]  # what the person who asked may do to it now
     starts_at: datetime  # UTC
     ends_at: datetime  # UTC
     service_id: uuid.UUID
@@ -91,7 +93,8 @@ class CalendarBooking(BaseModel):
     """One job on the Calendar (story 5.4): the Booking plus the names a person needs to read it."""
 
     booking_id: uuid.UUID
-    state: BookingState
+    state: BookingState  # the effective state (status.py): an unswept old request is "expired"
+    actions: list[BookingAction]  # what the person who asked may do to it now; the UI shows these
     starts_at: datetime  # UTC; show it in CalendarOut.timezone
     ends_at: datetime  # UTC
     price_paise: int

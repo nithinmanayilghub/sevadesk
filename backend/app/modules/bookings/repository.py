@@ -3,26 +3,12 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy import func, select
 
 from app.core.repository import TenantRepository
 from app.core.tenancy import current_business_id
 from app.modules.bookings.models import Booking
-
-
-def is_live(now: datetime) -> ColumnElement[bool]:
-    """THE rule for "this Booking holds its Slot" (AD-9, AR-14). Every count must use it.
-
-    Live = confirmed, or a request that has not expired yet. "Expired" is worked out here, on
-    read, from expires_at: a request past its expires_at stops counting at once, even before
-    the hourly sweep (a later story) writes state = 'expired'. Declined, expired, completed and
-    cancelled Bookings never count.
-    """
-    return or_(
-        Booking.state == "confirmed",
-        and_(Booking.state == "requested", Booking.expires_at > now),
-    )
-
+from app.modules.bookings.status import is_live  # THE live rule lives in status.py
 
 # The first number of the capacity lock's two-number key. Any fixed number works: it keeps our
 # lock apart from any other advisory lock the app may take later (story 5.2, AD-9).

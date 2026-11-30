@@ -12,7 +12,17 @@ from datetime import date, datetime
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from tests.integration.booking_helpers import HOUR, MON_10, TZ, book, fixed_clock, make_shop, member_actor, owner_actor
+from tests.integration.booking_helpers import (
+    HOUR,
+    MON_10,
+    NOW,
+    TZ,
+    book,
+    fixed_clock,
+    make_shop,
+    member_actor,
+    owner_actor,
+)
 
 from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
@@ -149,6 +159,29 @@ def test_cancelled_jobs_still_show(sign_up_owner):
 
     [row] = _calendar(business_id, "day", MON).bookings
     assert (row.booking_id, row.state) == (booking_id, "cancelled")
+
+
+def test_each_job_carries_its_status_and_actions(sign_up_owner):
+    # Behaviour: a job comes with its state RIGHT NOW and the moves this person may make.
+    # A request past its expiry shows as expired, even before the sweep writes it.
+    _, business_id, service_id = make_shop(sign_up_owner)
+    confirmed = book(business_id, service_id, MON_10, "confirmed")
+    old_request = book(business_id, service_id, MON_10 + 2 * HOUR, "requested", expires_at=NOW - HOUR)
+
+    rows = {row.booking_id: row for row in _calendar(business_id, "day", MON).bookings}
+
+    assert (rows[confirmed].state, rows[confirmed].actions) == ("confirmed", ["cancel", "complete"])
+    assert (rows[old_request].state, rows[old_request].actions) == ("expired", [])
+
+
+def test_technician_gets_no_actions(sign_up_owner, invite_member):
+    # Behaviour: a Technician-only User sees their job, but may not cancel or complete it.
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    tech = invite_member(owner, ["technician"])
+    book(business_id, service_id, MON_10, "confirmed", technician_id=tech.membership_id)
+
+    [row] = _calendar(business_id, "day", MON, member_actor(tech.membership_id)).bookings
+    assert row.actions == []
 
 
 def test_technician_only_sees_own_jobs(sign_up_owner, invite_member):

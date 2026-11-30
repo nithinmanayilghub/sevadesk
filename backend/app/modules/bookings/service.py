@@ -5,6 +5,10 @@
 # - booking_options (story 5.2): what the booking form needs (Services, Technicians).
 # - cancel_booking, complete_booking (story 5.3, FR-27): move a confirmed Booking to cancelled
 #   or completed. Both use _move_state: one guarded UPDATE, so a second change is refused (AR-14).
+#   Which state an action moves from and to, and who may do it, is in status.MOVES.
+#
+# Every Booking it returns carries its effective state and the actions the asker may take
+# (status.status_of), so screens never work out the rules again.
 # - delete_for_customer (Story 5.5, NFR-8): THE door for deleting a Customer's data. Like
 #   book_for_customer: Role check, capacity lock, its own rows, THEN the caller's callback.
 # - list_calendar (story 5.4, FR-26): the jobs of a day or a week. A Technician-only User gets
@@ -20,7 +24,7 @@
 # pure function in slots.py does the math.
 import uuid
 from collections.abc import Callable
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from opentelemetry import trace
 from sqlalchemy.orm import Session
@@ -46,6 +50,7 @@ from app.modules.bookings.schemas import (
     SlotOut,
 )
 from app.modules.bookings.slots import free_slots, window_days
+from app.modules.bookings.status import MOVES, BookingAction, status_of
 from app.modules.business import service as business_service
 from app.modules.business.schemas import BusinessClock, ServiceOut
 
@@ -161,7 +166,7 @@ def book_for_customer(
     """
     bookings = _capacity_writer(session, actor, Permission.USE_INBOX_AND_BOOKINGS)  # steps 1 and 2
     who = find_customer()
-    return _create_confirmed(session, bookings, choice, who)
+    return _create_confirmed(session, actor, bookings, choice, who)
 
 
 def _capacity_writer(session: Session, actor: Actor, permission: Permission) -> BookingRepository:
@@ -193,7 +198,7 @@ def _record_write(session: Session, row: Booking, event: str, attributes: dict[s
 
 
 def _create_confirmed(
-    session: Session, bookings: BookingRepository, choice: BookingChoice, who: BookingFor
+    session: Session, actor: Actor, bookings: BookingRepository, choice: BookingChoice, who: BookingFor
 ) -> BookingOut:
     """Steps 4-6 and the insert. `bookings` comes from _capacity_writer, so the lock is held."""
     service = business_service.get_active_service(session, choice.service_id)
@@ -227,14 +232,16 @@ def _create_confirmed(
     _record_write(
         session, row, "booking.created", {"state": row.state, "from_conversation": who.conversation_id is not None}
     )
-    return _to_out(row)
+    return _to_out(row, clock.now, actor)
 
 
-def _to_out(row: Booking) -> BookingOut:
-    """The one place a Booking row becomes the shape other modules see."""
+def _to_out(row: Booking, now: datetime, actor: Actor) -> BookingOut:
+    """The one place a Booking row becomes the shape other modules see, with its status."""
+    status = status_of(row, now, accounts_service.permissions_for(actor.roles))
     return BookingOut(
         booking_id=row.id,
-        state=row.state,
+        state=status.state,
+        actions=list(status.actions),
         starts_at=row.starts_at,
         ends_at=row.ends_at,
         service_id=row.service_id,
@@ -247,32 +254,34 @@ def _to_out(row: Booking) -> BookingOut:
 
 def cancel_booking(session: Session, actor: Actor, booking_id: uuid.UUID) -> BookingOut:
     """Cancel a confirmed Booking (FR-27). Its Slot is free again: is_live counts only live states."""
-    return _move_state(session, actor, booking_id, "cancelled")
+    return _move_state(session, actor, booking_id, "cancel")
 
 
 def complete_booking(session: Session, actor: Actor, booking_id: uuid.UUID) -> BookingOut:
     """Mark a confirmed Booking as done (FR-27)."""
-    return _move_state(session, actor, booking_id, "completed")
+    return _move_state(session, actor, booking_id, "complete")
 
 
-def _move_state(session: Session, actor: Actor, booking_id: uuid.UUID, to_state: str) -> BookingOut:
-    """confirmed -> to_state, the only moves the team makes by hand (AR-15).
+def _move_state(session: Session, actor: Actor, booking_id: uuid.UUID, action: BookingAction) -> BookingOut:
+    """One action from status.MOVES: its from-state -> its to-state (AR-15).
 
-    1. Role check first (FR-10): a Technician-only User learns nothing, not even "it exists".
+    1. Role check first (FR-10), with the action's own Permission: a refused User learns
+       nothing, not even "it exists".
     2. The capacity lock (AD-9): a cancel frees capacity, so it waits in line with bookings.
     3. ONE guarded UPDATE. If it changed 0 rows, we look at the row only to say why:
        missing (or another Business's) -> 404; any other state -> 409.
     No commit here: the request owns the transaction (AD-15).
     """
-    bookings = _capacity_writer(session, actor, Permission.USE_INBOX_AND_BOOKINGS)  # steps 1 and 2
-    if not bookings.move_state(booking_id, "confirmed", to_state):
+    move = MOVES[action]
+    bookings = _capacity_writer(session, actor, move.permission)  # steps 1 and 2
+    if not bookings.move_state(booking_id, move.from_state, move.to_state):
         row = bookings.get(booking_id)
         if row is None:
             raise NotFound()
         raise BookingStateChanged(row.state)
     row = bookings.get_or_raise(booking_id)
-    _record_write(session, row, "booking.state_changed", {"from": "confirmed", "to": to_state})
-    return _to_out(row)
+    _record_write(session, row, "booking.state_changed", {"from": move.from_state, "to": move.to_state})
+    return _to_out(row, business_service.business_clock(session).now, actor)
 
 
 def count_for_customer(session: Session, customer_id: uuid.UUID) -> int:
@@ -346,6 +355,8 @@ def list_calendar(
     technician_ids = {row.technician_membership_id for row in rows if row.technician_membership_id is not None}
     emails = accounts_service.member_emails(session, technician_ids)
     customers = describe_customers({row.customer_id for row in rows}) if rows else {}
+    permissions = accounts_service.permissions_for(actor.roles)
+    statuses = {row.id: status_of(row, clock.now, permissions) for row in rows}
 
     no_facts = CustomerFacts(name=None, phone=None)
     return CalendarOut(
@@ -356,7 +367,8 @@ def list_calendar(
         bookings=[
             CalendarBooking(
                 booking_id=row.id,
-                state=row.state,
+                state=statuses[row.id].state,
+                actions=list(statuses[row.id].actions),
                 starts_at=row.starts_at,
                 ends_at=row.ends_at,
                 price_paise=row.price_paise,
