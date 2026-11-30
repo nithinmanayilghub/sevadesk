@@ -294,7 +294,8 @@ flowchart LR
 
 | Part | Lives in | What it guarantees |
 |---|---|---|
-| `is_live` | `bookings/repository.py` | ONE rule for "this Booking holds its Slot": confirmed, or a request not yet expired |
+| `is_live`, `status_of`, `MOVES` | `bookings/status.py` | ONE file for the Booking rules: what holds a Slot (SQL form, for counts), the effective state and allowed actions (Python form, for screens; a test proves both forms agree), and which action moves which state with which Permission. Screens show the `actions` the server sends. |
+| `BusinessClock`, `open_hours` | `business/schemas.py`, `business/service.py` | ONE clock (`business_service._now`) for Business time: today, local midnight, the timezone. A week of hours costs 2 queries. |
 | `_free_slots` | `bookings/service.py`, `slots.py` | the Slot list and the recount under the lock use the same math |
 | Capacity lock (`pg_advisory_xact_lock`) | `bookings/repository.py` | two bookings for the same Business queue; the second recounts and sees the first |
 | `_capacity_writer` | `bookings/service.py` | every write does Role check → lock in that order (AD-15); a guard test refuses any other caller of the lock |
