@@ -2,9 +2,7 @@
 # The API key comes from the ANTHROPIC_API_KEY env var; the SDK reads it itself.
 import anthropic
 
-from app.modules.agent.ai import AI_MAX_TOKENS, AI_TIMEOUT_SECONDS, AIFailed, Turn, as_chat
-
-_ROLES = {"customer": "user", "business": "assistant"}
+from app.modules.agent.ai import AI_MAX_TOKENS, AI_TIMEOUT_SECONDS, AIFailed, Turn, as_chat_messages
 
 
 class ClaudeAI:
@@ -21,7 +19,7 @@ class ClaudeAI:
                 model=self.model_id,
                 max_tokens=AI_MAX_TOKENS,
                 system=system,
-                messages=[{"role": _ROLES[turn.role], "content": turn.text} for turn in as_chat(turns)],
+                messages=as_chat_messages(turns),
             )
         except anthropic.AnthropicError as error:
             # Only the class name: the provider's text could quote the Customer (AD-13).
