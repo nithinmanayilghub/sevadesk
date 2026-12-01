@@ -1,5 +1,8 @@
-# The SAQ background worker: a heartbeat every 10 s, plus the trace_ping job. Run: saq app.worker.settings
+# The SAQ background worker: a heartbeat every 10 s, the trace_ping job, and the Agent's
+# agent_reply job (story 6.1). Run: saq app.worker.settings
+import asyncio
 import logging
+import uuid
 from datetime import UTC, datetime
 
 import redis.asyncio
@@ -8,6 +11,8 @@ from saq import CronJob, Queue
 from app.core.health import HEARTBEAT_KEY, HEARTBEAT_TTL_SECONDS
 from app.core.settings import get_settings
 from app.core.telemetry import flush_telemetry, job_span, setup_telemetry
+from app.modules.agent import reply
+from app.modules.agent.ai import get_ai
 
 logger = logging.getLogger(__name__)
 
@@ -24,9 +29,29 @@ async def trace_ping(ctx: dict, *, traceparent: str | None = None, request_id: s
         logger.info("trace ping received")
 
 
+async def agent_reply(
+    ctx: dict,
+    *,
+    business_id: str,
+    conversation_id: str,
+    seq: int,
+    traceparent: str | None = None,
+    request_id: str | None = None,
+) -> None:
+    # The name must match core.jobs.AGENT_REPLY_JOB. The span joins the send request's trace.
+    with job_span("agent_reply", traceparent, request_id):
+        # reply.answer blocks (database, Redis lock, AI call), so it runs in a thread: the
+        # worker's event loop stays free for the heartbeat and other jobs. to_thread copies
+        # the context, so the database and AI spans join this job's span.
+        await asyncio.to_thread(reply.answer, uuid.UUID(business_id), uuid.UUID(conversation_id), seq, get_ai())
+
+
 async def startup(ctx: dict) -> None:
     setup_telemetry("sevadesk-worker")  # first, so every log line after this is JSON
     ctx["redis"] = redis.asyncio.Redis.from_url(get_settings().redis_url)
+    # Fail at start, not on the first Customer Message: a missing AI_PROVIDER / AI_MODEL, or
+    # Groq outside local/dev, stops the worker here with a clear error (AD-11).
+    get_ai()
 
 
 async def shutdown(ctx: dict) -> None:
@@ -37,7 +62,7 @@ async def shutdown(ctx: dict) -> None:
 # SAQ reads this dict. The cron's 6th field is seconds: "*/10" = every 10 s.
 settings = {
     "queue": Queue.from_url(get_settings().redis_url),
-    "functions": [trace_ping],
+    "functions": [trace_ping, agent_reply],
     "cron_jobs": [CronJob(write_heartbeat, cron="* * * * * */10")],
     "startup": startup,
     "shutdown": shutdown,
