@@ -237,3 +237,12 @@ Plain-word meanings. Newest terms at the bottom.
 - **Child first, parent last** - The delete order that foreign keys force: delete the rows that point at a row before you delete that row (Bookings, Messages, Conversations, visitor tokens, then the Customer).
 - **`count(*)`** - SQL that counts rows. It always returns exactly one row, so "no rows" gives 0, never NULL (`None` in Python).
 - **Regression test** - A test that guards behaviour that works today, so a later change cannot break it without a red test.
+- **AI port (`AIModel`)** - One fixed shape for every AI provider: `reply(system, turns) -> str`. The reply job calls only this, so it never knows which provider answers.
+- **AI adapter** - The code that makes one real AI provider fit the AI port: `FakeAI`, `ClaudeAI`, `GroqAI`. Only files in `agent/adapters/` may import a provider's SDK.
+- **System prompt** - The fixed instructions the AI reads before the chat: who it is, which Business, what it may say. Ours lives in a versioned file, `reply.v1.md`.
+- **Redis lock** - A key in Redis that only one job can hold at a time. Other jobs wait for it. It has a time to live (TTL), so a job that dies cannot hold it forever.
+- **TTL (time to live)** - How long a Redis key lives before Redis deletes it by itself. Our reply lock lives 30 s.
+- **Background task (FastAPI)** - A small function FastAPI runs after it sends the response. We use it to enqueue the reply job after the commit.
+- **Superseded job** - A reply job whose Message is no longer the newest Customer Message. It stops, and the newer job answers all the Messages.
+- **`stop_reason`** - A fixed word Claude sends back to say why it stopped: `end_turn` (finished), `max_tokens` (hit the length limit, so the reply is cut off), `refusal`, and others.
+- **Typing indicator** - The three dots that show the Agent is writing. They appear only after 1 s, so a fast reply never flashes them.

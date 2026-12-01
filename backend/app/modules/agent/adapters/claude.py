@@ -28,6 +28,8 @@ class ClaudeAI:
             raise AIFailed(type(error).__name__) from error
         if response.stop_reason == "refusal":
             raise AIFailed("refusal")
+        if response.stop_reason == "max_tokens":
+            raise AIFailed("max_tokens")
         text = "".join(block.text for block in response.content if block.type == "text").strip()
         if not text:
             raise AIFailed("blank reply")

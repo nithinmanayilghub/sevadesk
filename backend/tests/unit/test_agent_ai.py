@@ -121,8 +121,9 @@ def test_claude_sends_system_and_chat_turns():
         StubMessages(_response("No.", stop_reason="refusal")),
         StubMessages(_response("   ")),
         StubMessages(error=anthropic.APIConnectionError(request=None)),
+        StubMessages(_response("Your AC repair will", stop_reason="max_tokens")),
     ],
-    ids=["refusal", "blank", "api_error"],
+    ids=["refusal", "blank", "api_error", "max_tokens"],
 )
 def test_claude_refusal_blank_or_api_error_fails(messages):
     ai = ClaudeAI("claude-test", client=SimpleNamespace(messages=messages))
