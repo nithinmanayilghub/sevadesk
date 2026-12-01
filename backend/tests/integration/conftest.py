@@ -63,6 +63,32 @@ class SpanRecorder:
         return list(self.memory.get_finished_spans())
 
 
+class FakeQueue:
+    """Records enqueue calls instead of talking to Valkey."""
+
+    def __init__(self):
+        self.calls: list[tuple[str, dict]] = []
+
+    async def enqueue(self, job_name, **kwargs):
+        self.calls.append((job_name, kwargs))
+
+    def jobs(self, name: str) -> list[dict]:
+        """The kwargs of every enqueued job with this name, oldest first."""
+        return [kwargs for job_name, kwargs in self.calls if job_name == name]
+
+
+@pytest.fixture(autouse=True)
+def job_queue(monkeypatch) -> FakeQueue:
+    """Every test gets a fake job queue (story 6.1): a send enqueues agent_reply, and a real
+    queue would leave jobs in the shared Valkey. A test that needs the real queue puts the
+    original get_queue back with monkeypatch."""
+    from app.core import jobs
+
+    queue = FakeQueue()
+    monkeypatch.setattr(jobs, "get_queue", lambda: queue)
+    return queue
+
+
 @pytest.fixture(scope="session")
 def spans() -> SpanRecorder:
     return SpanRecorder()

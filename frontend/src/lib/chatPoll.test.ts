@@ -22,7 +22,7 @@ function message(seq: number, extra: Partial<MessageOut> = {}): MessageOut {
 const current: ChatPollOut = {
   changed: true,
   messages: [message(1), message(2)],
-  snapshot: { conversation_state: "agent" },
+  snapshot: { conversation_state: "agent", reply_pending: false },
   cursor: "c2",
 };
 
@@ -44,16 +44,16 @@ test("the cursor and the snapshot take the new values", () => {
   const next = mergePoll(current, {
     changed: true,
     messages: [],
-    snapshot: { conversation_state: "handoff" },
+    snapshot: { conversation_state: "handoff", reply_pending: false },
     cursor: "c9",
   });
   expect(next.cursor).toBe("c9");
-  expect(next.snapshot).toEqual({ conversation_state: "handoff" });
+  expect(next.snapshot).toEqual({ conversation_state: "handoff", reply_pending: false });
 });
 
 test("no new snapshot keeps the old one", () => {
   const next = mergePoll(current, { changed: true, messages: [], snapshot: null, cursor: "c3" });
-  expect(next.snapshot).toEqual({ conversation_state: "agent" });
+  expect(next.snapshot).toEqual({ conversation_state: "agent", reply_pending: false });
 });
 
 test("a null cursor means this browser has no chat now: show the server's answer", () => {

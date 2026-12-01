@@ -89,7 +89,12 @@ def poll_conversation(session: Session, conversation: Conversation | None, after
     # take-over that committed in between would give an OLD state with a NEW version, and
     # every later poll would then say "no change" while the screen shows the wrong state.
     session.refresh(conversation)
-    rows = MessageRepository(session).list_after(conversation.id, after_seq)
+    messages = MessageRepository(session)
+    # reply_pending BEFORE the Messages (story 6.1): an Agent reply that commits in between is
+    # then in the Messages while pending still says true, never "not pending" without the
+    # reply. The page then polls fast once more and gets both right.
+    pending = service.reply_pending(conversation.state, messages.newest_seqs(conversation.id))
+    rows = messages.list_after(conversation.id, after_seq)
     # The newest seq we really send. Not conversation.last_seq: that was read by an earlier
     # query and can be older than a row this query saw (each query sees the newest commits).
     # min(): a forged, too-high after_seq comes back down, so new Messages are never hidden.
@@ -97,7 +102,7 @@ def poll_conversation(session: Session, conversation: Conversation | None, after
     return ChatPollOut(
         changed=True,
         messages=[service.message_out(row) for row in rows],
-        snapshot=ChatSnapshot(conversation_state=conversation.state),
+        snapshot=ChatSnapshot(conversation_state=conversation.state, reply_pending=pending),
         cursor=ChatCursor(business_id=business_id, after_seq=next_seq, version=version).format(),
     )
 

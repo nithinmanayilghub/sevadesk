@@ -52,7 +52,7 @@ def take_over(business_id: uuid.UUID, conversation_id: uuid.UUID) -> str:
 
 def give_back(business_id: uuid.UUID, conversation_id: uuid.UUID) -> str:
     with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
-        return service.give_back(session, owner_actor(business_id), conversation_id).state
+        return service.give_back(session, owner_actor(business_id), conversation_id)[0].state
 
 
 def row(conversation_id: uuid.UUID) -> Conversation:
@@ -230,7 +230,7 @@ def test_open_conversation_shows_full_history(sign_up_owner):
     answer = open_thread(owner, conversation_id)
     assert answer["changed"] is True
     assert [m["body"] for m in answer["messages"]] == ["first", "second"]
-    assert answer["snapshot"] == {"conversation_state": "agent"}
+    assert answer["snapshot"] == {"conversation_state": "agent", "reply_pending": True}
     assert answer["cursor"]
 
 
@@ -254,7 +254,7 @@ def test_reply_route(sign_up_owner):
     after = open_thread(owner, conversation_id, cursor)
     assert after["changed"] is True
     assert [m["body"] for m in after["messages"]] == ["On my way"]
-    assert after["snapshot"] == {"conversation_state": "handoff"}
+    assert after["snapshot"] == {"conversation_state": "handoff", "reply_pending": False}
 
 
 def test_chat_page_poll_sees_team_reply(sign_up_owner, make_client):

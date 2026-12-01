@@ -89,7 +89,11 @@ export function useLiveThread({
 
   function setConversationState(next: string) {
     localChanges.current += 1;
-    state.replace((current) => ({ ...current, snapshot: { ...current.snapshot, conversation_state: next } }));
+    // reply_pending: only an `agent` chat can owe a reply; the next poll brings the exact value.
+    state.replace((current) => ({
+      ...current,
+      snapshot: { conversation_state: next, reply_pending: next === "agent" && (current.snapshot?.reply_pending ?? false) },
+    }));
   }
 
   return {

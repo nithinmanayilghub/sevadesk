@@ -13,23 +13,11 @@ from app.core.settings import get_settings
 TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
 
 
-class FakeQueue:
-    """Records enqueue calls instead of talking to Valkey."""
-
-    def __init__(self):
-        self.calls = []
-
-    async def enqueue(self, job_name, **kwargs):
-        self.calls.append((job_name, kwargs))
-
-
-def test_hello_enqueues_job_with_its_traceparent(client, spans, monkeypatch):
-    fake = FakeQueue()
-    monkeypatch.setattr(jobs, "get_queue", lambda: fake)
+def test_hello_enqueues_job_with_its_traceparent(client, spans, job_queue):
     spans.clear()
     response = client.get("/api/v1/hello")  # TestClient also runs the background task
     server = [s for s in spans.finished() if s.kind == SpanKind.SERVER][0]
-    name, kwargs = fake.calls[0]
+    name, kwargs = job_queue.calls[0]
     assert name == "trace_ping"
     assert kwargs["traceparent"].split("-")[1] == format(server.context.trace_id, "032x")
     assert kwargs["request_id"] == response.headers["X-Request-ID"]
@@ -38,6 +26,7 @@ def test_hello_enqueues_job_with_its_traceparent(client, spans, monkeypatch):
 def test_enqueued_job_round_trips_through_valkey(redis_url, monkeypatch):
     # Earlier /hello tests left jobs in this shared Valkey; start from an empty queue.
     redis.Redis.from_url(redis_url).flushdb()
+    monkeypatch.setattr(jobs, "get_queue", get_queue)  # the real queue, not conftest's fake
     monkeypatch.setenv("REDIS_URL", redis_url)
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://unused/unused")
     get_settings.cache_clear()
@@ -74,7 +63,8 @@ def test_worker_job_continues_the_trace(spans, client):
 
 
 def test_hello_still_ok_when_enqueue_fails(client, monkeypatch, caplog):
-    # Point the queue at a closed port: Valkey is "down".
+    # Point the real queue at a closed port: Valkey is "down".
+    monkeypatch.setattr(jobs, "get_queue", get_queue)
     monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:1/0")
     get_settings.cache_clear()
     get_queue.cache_clear()

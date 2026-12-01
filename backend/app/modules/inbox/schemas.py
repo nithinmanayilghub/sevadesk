@@ -73,9 +73,12 @@ class MessageOut(BaseModel):
 
 
 class ChatSnapshot(BaseModel):
-    """The Conversation's state now. Epic 5/6 add reply_pending and the Booking status (AD-7)."""
+    """The Conversation's state now. Story 6.1 adds reply_pending; a later story the Booking status (AD-7)."""
 
     conversation_state: str  # agent | handoff | closed
+    # True while the Agent still owes the Customer a reply (story 6.1). Derived on every poll,
+    # never stored: see inbox.service.reply_pending. The Chat Page then polls faster and shows "…".
+    reply_pending: bool
 
 
 class ChatPollOut(BaseModel):

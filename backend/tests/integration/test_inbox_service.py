@@ -23,7 +23,8 @@ def send(business_id: uuid.UUID, token: str, body: str = "Fan not working", clie
     """One send, as one request would do it: its own transaction, inside the Business."""
     data = SendMessageIn(body=body, client_message_id=client_id or uuid.uuid4())
     with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
-        return service.receive_message(session, WebchatChannel(token), data)
+        message, _ = service.receive_message(session, WebchatChannel(token), data)
+        return message
 
 
 def bodies(business_id: uuid.UUID, token: str) -> list[str]:
