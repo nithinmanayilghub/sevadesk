@@ -131,6 +131,46 @@ def test_claude_refusal_blank_or_api_error_fails(messages):
         ai.reply("system", [Turn("customer", "hi")])
 
 
+# ---------------------------------------------------------------- the Groq adapter
+
+
+class StubCompletions:
+    """Records the call and returns a fixed answer, like client.chat.completions."""
+
+    def __init__(self, text, finish_reason="stop"):
+        self.calls, self.text, self.finish_reason = [], text, finish_reason
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        choice = SimpleNamespace(finish_reason=self.finish_reason, message=SimpleNamespace(content=self.text))
+        return SimpleNamespace(choices=[choice])
+
+
+def _groq(env, completions):
+    env.setenv("APP_ENV", "local")
+    return GroqAI("groq-test", client=SimpleNamespace(chat=SimpleNamespace(completions=completions)))
+
+
+def test_groq_sends_system_then_chat_turns(env):
+    completions = StubCompletions("Namaste!")
+    turns = [Turn("customer", "hi"), Turn("business", "hello"), Turn("customer", "AC repair?")]
+    assert _groq(env, completions).reply("You are the assistant.", turns) == "Namaste!"
+    messages = completions.calls[0]["messages"]
+    assert [m["role"] for m in messages] == ["system", "user", "assistant", "user"]
+    assert messages[0]["content"] == "You are the assistant."
+
+
+@pytest.mark.parametrize(
+    "completions",
+    [StubCompletions("   "), StubCompletions("Your AC repair will", finish_reason="length")],
+    ids=["blank", "length"],
+)
+def test_groq_blank_or_cut_off_fails(env, completions):
+    # "length" is Groq's (OpenAI's) word for "hit the token limit": the reply is cut off.
+    with pytest.raises(AIFailed):
+        _groq(env, completions).reply("system", [Turn("customer", "hi")])
+
+
 # ---------------------------------------------------------------- the adapter rule (AR-16)
 
 

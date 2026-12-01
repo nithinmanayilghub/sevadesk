@@ -59,6 +59,15 @@ def as_chat(turns: list[Turn]) -> list[Turn]:
     return chat
 
 
+# Our side names -> the chat API's role names. Claude and Groq use the same two names.
+_CHAT_ROLES = {"customer": "user", "business": "assistant"}
+
+
+def as_chat_messages(turns: list[Turn]) -> list[dict[str, str]]:
+    """The turns as chat API messages: [{"role": "user" | "assistant", "content": ...}]."""
+    return [{"role": _CHAT_ROLES[turn.role], "content": turn.text} for turn in as_chat(turns)]
+
+
 @lru_cache
 def get_ai() -> AIModel:
     """The one AI adapter for this process, chosen by env vars. Cached; tests call

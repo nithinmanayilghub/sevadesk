@@ -4,11 +4,10 @@
 import openai
 
 from app.core.settings import get_settings
-from app.modules.agent.ai import AI_MAX_TOKENS, AI_TIMEOUT_SECONDS, AIConfigError, AIFailed, Turn, as_chat
+from app.modules.agent.ai import AI_MAX_TOKENS, AI_TIMEOUT_SECONDS, AIConfigError, AIFailed, Turn, as_chat_messages
 
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 ALLOWED_ENVS = frozenset({"local", "dev"})
-_ROLES = {"customer": "user", "business": "assistant"}
 
 
 class GroqAI:
@@ -25,14 +24,19 @@ class GroqAI:
 
     def reply(self, system: str, turns: list[Turn]) -> str:
         messages = [{"role": "system", "content": system}]
-        messages += [{"role": _ROLES[turn.role], "content": turn.text} for turn in as_chat(turns)]
+        messages += as_chat_messages(turns)
         try:
             response = self.client.chat.completions.create(
                 model=self.model_id, max_tokens=AI_MAX_TOKENS, messages=messages
             )
         except openai.OpenAIError as error:
             raise AIFailed(type(error).__name__) from error  # class name only (AD-13)
-        text = (response.choices[0].message.content or "").strip() if response.choices else ""
+        if not response.choices:
+            raise AIFailed("blank reply")
+        choice = response.choices[0]
+        if choice.finish_reason == "length":
+            raise AIFailed("length")  # cut off at the token limit: never save half a reply
+        text = (choice.message.content or "").strip()
         if not text:
             raise AIFailed("blank reply")
         return text
