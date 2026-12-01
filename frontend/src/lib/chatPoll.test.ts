@@ -1,7 +1,7 @@
 // Tests for chatPoll: how one poll answer joins what the Chat Page already shows (story 4.2).
 import { expect, test } from "vitest";
 import type { components } from "@/api/schema";
-import { chatItems, mergePoll, type Sent } from "./chatPoll";
+import { chatItems, mergePoll, replyPending, type Sent } from "./chatPoll";
 
 type MessageOut = components["schemas"]["MessageOut"];
 type ChatPollOut = components["schemas"]["ChatPollOut"];
@@ -94,4 +94,44 @@ test("a Message from another tab shows as saved", () => {
   );
   const names = items.map((i) => (i.kind === "saved" ? `saved ${i.message.seq}` : `sent ${i.item.clientMessageId}`));
   expect(names).toEqual(["sent a", "saved 2"]);
+});
+
+// ---------------------------------------------------------------- replyPending (story 6.1)
+
+function sentItem(seq: number): Sent {
+  return { clientMessageId: `c${seq}`, body: "hi", status: "sent", message: message(seq, { author_type: "customer" }) };
+}
+
+function answer(state: string, pending: boolean, lastSeq: number): ChatPollOut {
+  return {
+    changed: true,
+    messages: lastSeq ? [message(lastSeq)] : [],
+    snapshot: { conversation_state: state, reply_pending: pending },
+    cursor: "c",
+  };
+}
+
+test("replyPending: the snapshot says so", () => {
+  expect(replyPending(answer("agent", true, 1), [])).toBe(true);
+});
+
+test("replyPending: our own send the poll has not seen yet counts", () => {
+  expect(replyPending(answer("agent", false, 2), [sentItem(3)])).toBe(true);
+});
+
+test("replyPending: the first send of a new chat counts (no snapshot yet)", () => {
+  const empty: ChatPollOut = { changed: true, messages: [], snapshot: null, cursor: null };
+  expect(replyPending(empty, [sentItem(1)])).toBe(true);
+});
+
+test("replyPending: false once the poll has caught up and says no", () => {
+  expect(replyPending(answer("agent", false, 2), [sentItem(1)])).toBe(false);
+});
+
+test("replyPending: false while a person has the chat", () => {
+  expect(replyPending(answer("handoff", false, 2), [sentItem(3)])).toBe(false);
+});
+
+test("replyPending: false with no data", () => {
+  expect(replyPending(null, [sentItem(1)])).toBe(false);
 });

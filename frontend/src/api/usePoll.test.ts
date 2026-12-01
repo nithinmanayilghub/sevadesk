@@ -142,3 +142,22 @@ test("uses the newest poll function", async () => {
   expect(first).toHaveBeenCalledTimes(0);
   expect(second).toHaveBeenCalledTimes(1);
 });
+
+test("timeoutMs lets a poll run longer than the interval (story 6.1)", async () => {
+  // A 1.5 s interval must not abort a 3 s poll on a slow phone network.
+  let finish: (ok: boolean) => void = () => {};
+  const signals: AbortSignal[] = [];
+  const poll = vi.fn((signal: AbortSignal) => {
+    signals.push(signal);
+    return new Promise<boolean>((resolve) => {
+      finish = resolve;
+    });
+  });
+  renderHook(() => usePoll(poll, { enabled: true, intervalMs: 1500, timeoutMs: 5000 }));
+  await advance(1500); // the first poll starts
+  await advance(3000); // still running after 3 s: past the interval, within the timeout
+  expect(signals[0].aborted).toBe(false);
+  await act(async () => finish(true));
+  await advance(1500);
+  expect(poll).toHaveBeenCalledTimes(2);
+});
