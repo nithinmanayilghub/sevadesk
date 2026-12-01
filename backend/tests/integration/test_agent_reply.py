@@ -113,6 +113,17 @@ def test_waiter_gets_lock_after_dead_holder_ttl(chat):
     assert chat.answer(1) is not None
 
 
+def test_superseded_job_does_not_wait_for_the_lock(chat):
+    # Final review: a Customer sends many Messages fast. The older jobs must return at once,
+    # not sit in a worker slot for up to 35 s (that would slow replies for EVERY Business).
+    chat.send("one")
+    chat.send("two")
+    get_redis().lock(reply.lock_key(chat.business_id, chat.conversation_id), timeout=10).acquire()
+    started = time.monotonic()
+    assert chat.answer(1) is None  # seq 2 exists: the job for seq 2 answers both
+    assert time.monotonic() - started < 2
+
+
 def test_lock_busy_gives_up(chat, monkeypatch, caplog):
     chat.send("one")
     monkeypatch.setattr(reply, "LOCK_WAIT_SECONDS", 0.2)

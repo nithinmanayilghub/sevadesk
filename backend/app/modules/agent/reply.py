@@ -1,6 +1,7 @@
 # The Agent's reply job (story 6.1, AD-7, AR-12): the body of the worker's agent_reply.
 #
 # The steps, and why:
+# 0. Quick check, no lock: a job whose Message is already superseded stops at once.
 # 1. Take a Redis lock for this Conversation, so only ONE reply job runs per chat at a time.
 #    A second job (a newer Customer Message) WAITS here until the first one ends.
 # 2. Transaction 1: read the chat. inbox says None if this job must not answer (a person has
@@ -49,6 +50,11 @@ def _turns(history: list[MessageOut]) -> list[Turn]:
 def answer(business_id: uuid.UUID, conversation_id: uuid.UUID, seq: int, ai: AIModel) -> MessageOut | None:
     """Answer every Customer Message up to seq. Returns the saved reply, or None if nothing
     was saved (not owed, dropped, lock busy, or the AI failed). Logs never hold Message text."""
+    # Step 0, no lock: is a reply still owed by THIS job? If a newer Customer Message exists,
+    # stop now instead of waiting up to 35 s in a worker slot (slots are shared by every
+    # Business). Safe: the newest job always waits, so somebody still answers.
+    if not _still_owed(business_id, conversation_id, seq):
+        return None
     lock = get_redis().lock(lock_key(business_id, conversation_id), timeout=LOCK_TTL_SECONDS)
     if not lock.acquire(blocking_timeout=LOCK_WAIT_SECONDS):
         logger.warning("agent lock busy", extra={"seq": seq})
@@ -64,6 +70,11 @@ def answer(business_id: uuid.UUID, conversation_id: uuid.UUID, seq: int, ai: AIM
             # The TTL ran out first (the job took over 30 s). Nothing to undo: the saves
             # are guarded by the database checks, not by the lock.
             logger.warning("agent lock expired before release", extra={"seq": seq})
+
+
+def _still_owed(business_id: uuid.UUID, conversation_id: uuid.UUID, seq: int) -> bool:
+    with tenant_scope(business_id), Session(get_engine()) as session, session.begin():
+        return inbox_service.agent_history(session, conversation_id, seq) is not None
 
 
 def _answer_locked(conversation_id: uuid.UUID, seq: int, ai: AIModel) -> MessageOut | None:
