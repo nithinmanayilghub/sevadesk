@@ -4,7 +4,8 @@
 // The rules:
 // - One poll every intervalMs (5 s) while the tab is visible. Never two at once: the next
 //   poll starts max(0, intervalMs - elapsed) after the previous one ENDS.
-// - Each poll gets its own AbortController. A poll still running after intervalMs is aborted
+// - Each poll gets its own AbortController. A poll still running after timeoutMs (default:
+//   intervalMs; the Chat Page polls every 1.5 s but allows 5 s, story 6.1) is aborted
 //   and counts as a failure (a hung request on a bad network must not stop the loop).
 //   A plain setTimeout aborts it, not AbortSignal.timeout: tests' fake timers cannot move that one.
 // - Hidden tab: no new polls. Visible again: one poll at once.
@@ -18,7 +19,11 @@ type Poll = (signal: AbortSignal) => Promise<boolean>; // true = it worked
 
 export function usePoll(
   poll: Poll,
-  { enabled, intervalMs = 5000 }: { enabled: boolean; intervalMs?: number },
+  {
+    enabled,
+    intervalMs = 5000,
+    timeoutMs = intervalMs,
+  }: { enabled: boolean; intervalMs?: number; timeoutMs?: number },
 ): { reconnecting: boolean } {
   const [reconnecting, setReconnecting] = useState(false);
   // The newest poll function (it holds the newest cursor). A ref, so a new function does not
@@ -35,13 +40,13 @@ export function usePoll(
     let running: AbortController | null = null; // the poll in flight, if any
     let fails = 0;
 
-    // One poll, as a promise that always ends by intervalMs: true or false, never a throw.
+    // One poll, as a promise that always ends by timeoutMs: true or false, never a throw.
     function runOne(controller: AbortController): Promise<boolean> {
       return new Promise((resolve) => {
         const limit = setTimeout(() => {
           controller.abort();
           resolve(false);
-        }, intervalMs);
+        }, timeoutMs);
         const done = (ok: boolean) => {
           clearTimeout(limit);
           resolve(ok);
@@ -80,7 +85,7 @@ export function usePoll(
       running?.abort();
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [enabled, intervalMs]);
+  }, [enabled, intervalMs, timeoutMs]);
 
   return { reconnecting };
 }

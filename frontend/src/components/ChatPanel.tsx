@@ -21,6 +21,7 @@ import { useLiveThread } from "@/lib/useLiveThread";
 import { authorLabel, Bubble, SentBubble } from "./ChatBubble";
 import { Composer } from "./Composer";
 import { PILL_BUTTON } from "./pillButton";
+import { TypingIndicator } from "./TypingIndicator";
 
 export function ChatPanel({
   slug,
@@ -50,6 +51,7 @@ export function ChatPanel({
         body: { body, client_message_id: clientMessageId },
       }),
     inputs: [slug],
+    fastWhilePending: true, // poll every 1.5 s while the Agent writes (story 6.1)
   });
 
   // One list, sorted by seq: a reply polled after the Customer's send shows below it.
@@ -84,6 +86,8 @@ export function ChatPanel({
           ),
         )}
       </ol>
+      {/* The Agent is writing: dots after 1 s, "Still working…" after 10 s (story 6.1, UX-DR22). */}
+      <TypingIndicator pending={thread.replyPending} />
 
       {thread.status === "loading" && (
         <div aria-busy="true" aria-label="Loading chat" className="h-24 animate-pulse rounded-xl bg-muted" />

@@ -57,6 +57,12 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-seva}:${POSTGRES_PASSWORD:-seva}@postgres:5432/${POSTGRES_DB:-seva}
       REDIS_URL: redis://valkey:6379/0
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      # The Agent's AI (story 6.1). Default: the fake AI, no key needed. See .env.example.
+      APP_ENV: local
+      AI_PROVIDER: ${AI_PROVIDER:-fake}
+      AI_MODEL: ${AI_MODEL:-fake}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     depends_on:
       # The backend runs the migrations first, so wait until it is healthy.
       backend:

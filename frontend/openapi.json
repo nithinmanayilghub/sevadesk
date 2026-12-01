@@ -3407,14 +3407,19 @@
           "conversation_state": {
             "type": "string",
             "title": "Conversation State"
+          },
+          "reply_pending": {
+            "type": "boolean",
+            "title": "Reply Pending"
           }
         },
         "type": "object",
         "required": [
-          "conversation_state"
+          "conversation_state",
+          "reply_pending"
         ],
         "title": "ChatSnapshot",
-        "description": "The Conversation's state now. Epic 5/6 add reply_pending and the Booking status (AD-7)."
+        "description": "The Conversation's state now. Story 6.1 adds reply_pending; a later story the Booking status (AD-7)."
       },
       "ClosedDayIn": {
         "properties": {

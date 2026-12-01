@@ -184,8 +184,39 @@ class ConversationRepository(TenantRepository[Conversation]):
         return self.session.scalar(query)
 
 
+class NewestSeqs(NamedTuple):
+    """The newest seq written by each side of a chat (0 = none yet). Story 6.1."""
+
+    customer: int  # the newest Customer Message
+    reply: int  # the newest Message from the Business side: the Agent, a team member, the system
+
+
 class MessageRepository(TenantRepository[Message]):
     model = Message
+
+    def newest_seqs(self, conversation_id: uuid.UUID) -> NewestSeqs:
+        """Both newest seqs in ONE query. Starts from _select(), so the tenant filter stays (AD-3).
+
+        FILTER (WHERE ...) is Postgres for "count only these rows in this max()".
+        """
+        is_customer = Message.author_type == "customer"
+        query = (
+            self._select()
+            .where(Message.conversation_id == conversation_id)
+            .with_only_columns(
+                func.coalesce(func.max(Message.seq).filter(is_customer), 0),
+                func.coalesce(func.max(Message.seq).filter(~is_customer), 0),
+            )
+        )
+        customer, reply = self.session.execute(query).one()
+        return NewestSeqs(customer=customer, reply=reply)
+
+    def last_messages(self, conversation_id: uuid.UUID, limit: int) -> list[Message]:
+        """The newest `limit` Messages, returned oldest first (the Agent's view of a long chat)."""
+        query = (
+            self._select().where(Message.conversation_id == conversation_id).order_by(Message.seq.desc()).limit(limit)
+        )
+        return list(reversed(self.session.scalars(query).all()))
 
     def list_after(self, conversation_id: uuid.UUID, after_seq: int) -> list[Message]:
         """The Messages with seq > after_seq, oldest first (after_seq=0: all of them)."""

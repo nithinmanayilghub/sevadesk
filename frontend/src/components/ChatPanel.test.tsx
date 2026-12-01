@@ -401,8 +401,20 @@ describe("polling", () => {
     panel();
     await wait();
     await sendNow("Fan not working");
-    await wait(5000);
+    // A reply is now pending, so the first poll comes after 1.5 s, not 5 s (story 6.1).
+    await wait(1500);
     expect(GET).toHaveBeenCalledTimes(2);
+  });
+
+  test("shows the typing dots 1 s after a send (story 6.1)", async () => {
+    loads([]);
+    saves();
+    panel();
+    await wait();
+    await sendNow("Fan not working");
+    expect(screen.queryByRole("status", { name: "SevaDesk assistant is typing" })).toBeNull();
+    await wait(1000);
+    expect(screen.getByRole("status", { name: "SevaDesk assistant is typing" })).toBeInTheDocument();
   });
 
   test("shows Reconnecting… after 3 failed polls, then hides it", async () => {

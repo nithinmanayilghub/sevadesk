@@ -44,8 +44,30 @@ def test_first_poll_returns_all_and_a_cursor(client, shop):
     answer = poll(client, shop.slug)
     assert answer["changed"] is True
     assert seqs(answer) == [1, 2]
-    assert answer["snapshot"] == {"conversation_state": "agent"}
+    assert answer["snapshot"] == {"conversation_state": "agent", "reply_pending": True}
     assert answer["cursor"] is not None
+
+
+def test_snapshot_reply_pending(make_client, sign_up_owner):
+    # Behaviour: reply_pending is true exactly while the Agent still owes the Customer a reply.
+    # Imported here: test_inbox_reply imports this file (no import loop).
+    from tests.integration.test_inbox_reply import take_over
+
+    from app.core.tenancy import tenant_scope
+    from app.modules.inbox import service
+
+    owner, business_id = sign_up_owner()
+    slug = _setup(owner)["chat_slug"]
+    customer = make_client()
+    post(customer, slug, "one")
+    assert poll(customer, slug)["snapshot"]["reply_pending"] is True
+    conversation = conversation_of(business_id)
+    with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
+        assert service.save_agent_reply(session, conversation.id, 1, "Hello!") is not None
+    assert poll(customer, slug)["snapshot"]["reply_pending"] is False
+    post(customer, slug, "two")
+    take_over(business_id, conversation.id)
+    assert poll(customer, slug)["snapshot"]["reply_pending"] is False  # a person has the chat
 
 
 def test_poll_with_cursor_returns_only_new(client, shop):

@@ -762,11 +762,13 @@ export interface components {
         };
         /**
          * ChatSnapshot
-         * @description The Conversation's state now. Epic 5/6 add reply_pending and the Booking status (AD-7).
+         * @description The Conversation's state now. Story 6.1 adds reply_pending; a later story the Booking status (AD-7).
          */
         ChatSnapshot: {
             /** Conversation State */
             conversation_state: string;
+            /** Reply Pending */
+            reply_pending: boolean;
         };
         /** ClosedDayIn */
         ClosedDayIn: {

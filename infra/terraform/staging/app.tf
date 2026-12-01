@@ -11,8 +11,15 @@ locals {
 
   # Same settings for the backend and the worker (like the x-backend block in the demo compose file).
   # No OTEL_EXPORTER_OTLP_ENDPOINT: traces are off on AWS. JSON logs go to CloudWatch.
-  backend_environment = [{ name = "REDIS_URL", value = local.redis_url }]
-  backend_secrets     = [{ name = "DATABASE_URL", valueFrom = aws_secretsmanager_secret.database_url.arn }]
+  # APP_ENV and the AI (story 6.1): the worker will not start without AI_PROVIDER and AI_MODEL.
+  # Fake AI on staging: no key, no cost.
+  backend_environment = [
+    { name = "REDIS_URL", value = local.redis_url },
+    { name = "APP_ENV", value = "staging" },
+    { name = "AI_PROVIDER", value = "fake" },
+    { name = "AI_MODEL", value = "fake" },
+  ]
+  backend_secrets = [{ name = "DATABASE_URL", valueFrom = aws_secretsmanager_secret.database_url.arn }]
 }
 
 # --- Logs ---

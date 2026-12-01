@@ -325,7 +325,7 @@ def _b_chat_unchanged(owners: TwoOwners, conversation_id: str) -> None:
     # B still sees exactly its one Customer Message, and the Agent still replies.
     answer = owners.b.get(f"/api/v1/inbox/conversations/{conversation_id}/messages").json()
     assert [m["author_type"] for m in answer["messages"]] == ["customer"]
-    assert answer["snapshot"] == {"conversation_state": "agent"}
+    assert answer["snapshot"] == {"conversation_state": "agent", "reply_pending": True}
 
 
 def check_poll_inbox_conversation(owners: TwoOwners) -> None:
@@ -358,7 +358,7 @@ def check_give_back_conversation(owners: TwoOwners) -> None:
     assert owners.b.post(f"/api/v1/inbox/conversations/{conversation_id}/take-over").status_code == 200
     assert_not_found(owners.a.post(f"/api/v1/inbox/conversations/{conversation_id}/give-back"))
     answer = owners.b.get(f"/api/v1/inbox/conversations/{conversation_id}/messages").json()
-    assert answer["snapshot"] == {"conversation_state": "handoff"}  # still B's handoff
+    assert answer["snapshot"] == {"conversation_state": "handoff", "reply_pending": False}  # still B's handoff
 
 
 def check_get_conversation_customer(owners: TwoOwners) -> None:

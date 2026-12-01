@@ -1,7 +1,8 @@
 # HTTP routes of the inbox module (story 4.1, FR-15).
 # - GET  /api/v1/chat/{chat_slug}/messages?cursor=…: the poll (story 4.2, AD-7). Only the
 #   Messages after the cursor, a snapshot, and a new cursor.
-# - POST /api/v1/chat/{chat_slug}/messages: send one Message.
+# - POST /api/v1/chat/{chat_slug}/messages: send one Message. In an `agent` chat it also asks
+#   the worker for an Agent reply, after the commit (story 6.1).
 #
 # Both are public: no ActorDep. The slug picks the Business (AD-3 b) and the visitor cookie
 # picks the chat (AD-16). Neither takes a conversation_id (AR-10).
@@ -32,11 +33,12 @@ import uuid
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Query, Request, Response
 
 from app.core.client_ip import client_ip
 from app.core.db import SessionDep
 from app.core.errors import ErrorEnvelope
+from app.core.jobs import AGENT_REPLY_JOB, enqueue, job_context
 from app.core.tokens import new_token
 from app.modules.accounts.dependencies import ActorDep
 from app.modules.bookings.schemas import BookingOut, CalendarOut, CalendarView
@@ -106,6 +108,7 @@ def send_chat_message(
     body: SendMessageIn,
     request: Request,
     response: Response,
+    background_tasks: BackgroundTasks,
     session: SessionDep,
     business: ChatBusinessDep,
     cookie: VisitorTokenCookie = None,
@@ -118,7 +121,17 @@ def send_chat_message(
     # Set the cookie again on each send, so a regular Customer's 365 days start again.
     # Only a send does this: a GET still changes nothing it does not have to.
     set_visitor_cookie(response, token)
-    return service.receive_message(session, WebchatChannel(token), body)
+    message, job = service.receive_message(session, WebchatChannel(token), body)
+    _enqueue_reply(background_tasks, job)
+    return message
+
+
+def _enqueue_reply(background_tasks: BackgroundTasks, job: service.ReplyJob | None) -> None:
+    """Ask the worker for an Agent reply (story 6.1, AR-12). A background task runs after the
+    response is sent, so after the commit (AD-15): the worker never looks for a Message that
+    is not saved yet. job_context() runs NOW, inside the request, to capture its trace."""
+    if job is not None:
+        background_tasks.add_task(enqueue, AGENT_REPLY_JOB, **job.enqueue_kwargs(), **job_context())
 
 
 @router.get(
@@ -187,8 +200,12 @@ def take_over_conversation(conversation_id: uuid.UUID, session: SessionDep, acto
     operation_id="give_back_conversation",
     responses={401: _ERROR, 403: _ERROR, 404: _ERROR, 422: _ERROR},
 )
-def give_back_conversation(conversation_id: uuid.UUID, session: SessionDep, actor: ActorDep) -> ConversationStateOut:
-    return service.give_back(session, actor, conversation_id)
+def give_back_conversation(
+    conversation_id: uuid.UUID, background_tasks: BackgroundTasks, session: SessionDep, actor: ActorDep
+) -> ConversationStateOut:
+    state, job = service.give_back(session, actor, conversation_id)
+    _enqueue_reply(background_tasks, job)  # the Customer wrote during the Handoff: answer now
+    return state
 
 
 @router.get(

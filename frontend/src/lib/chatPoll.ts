@@ -35,6 +35,18 @@ export function mergePoll(current: ChatPollOut, next: ChatPollOut): ChatPollOut 
   };
 }
 
+// Is the Agent still writing a reply (story 6.1)? The server's snapshot says so (reply_pending),
+// OR this page sent a Message that no poll has answered yet: right after a send, the last
+// snapshot is from BEFORE it, so without this the dots would wait for the next poll.
+// No snapshot yet = a new chat, and a new chat starts with the Agent ("agent").
+export function replyPending(data: ChatPollOut | null, sent: Sent[]): boolean {
+  if (data === null) return false;
+  if (data.snapshot?.reply_pending) return true;
+  if ((data.snapshot?.conversation_state ?? "agent") !== "agent") return false;
+  const lastPolled = data.messages.at(-1)?.seq ?? 0;
+  return sent.some((item) => item.status === "sent" && (item.message?.seq ?? 0) > lastPolled);
+}
+
 export function chatItems(saved: MessageOut[], sent: Sent[]): ChatItem[] {
   // A Message this page sent shows as its own send (it may carry "Not sent · Retry"), never twice.
   const sentIds = new Set(sent.map((item) => item.clientMessageId));

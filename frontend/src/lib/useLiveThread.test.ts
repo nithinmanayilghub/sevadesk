@@ -19,7 +19,7 @@ function answer(seqs: number[], state = "agent", cursor: string | null = "c1") {
       actions: [],
       created_at: "2026-11-27T10:00:00Z",
     })),
-    snapshot: { conversation_state: state },
+    snapshot: { conversation_state: state, reply_pending: false },
     cursor,
   };
   return { data, response: new Response(null, { status: 200 }) };

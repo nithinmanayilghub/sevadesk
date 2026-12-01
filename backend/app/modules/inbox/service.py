@@ -6,6 +6,8 @@
 # - customer_details / delete_customer: the Customer detail sheet and the DPDP delete (story 4.5).
 # - create_phone_booking / create_conversation_booking: a team member books a job (story 5.2).
 # - calendar: the Calendar's jobs from bookings, plus each Customer's name and phone (story 5.4).
+# - reply_pending / ReplyJob / agent_history / save_agent_reply: the Agent's side (story 6.1).
+#   The agent module calls only these; the rules for "may the Agent answer now?" live HERE.
 #
 # This file is channel-neutral (NFR-9): it gets a Channel (channel.py) and never sees a
 # cookie or a phone number. No commit here: the request owns the transaction (AD-15).
@@ -13,12 +15,14 @@
 # Lock order: the Channel takes its own locks first (webchat: the visitor-token row), then
 # returns the Conversation row locked. Any new flow takes them in the same order.
 import uuid
+from dataclasses import dataclass
 from datetime import date
 
 from opentelemetry import trace
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, NotFound
+from app.core.jobs import AGENT_REPLY_TIMEOUT_SECONDS
 from app.core.rate_limit import AttemptLimiter
 from app.core.redis_client import get_redis
 from app.core.tenancy import current_business_id
@@ -34,6 +38,7 @@ from app.modules.inbox.repository import (
     ConversationRepository,
     CustomerRepository,
     MessageRepository,
+    NewestSeqs,
     VisitorTokenRepository,
 )
 from app.modules.inbox.schemas import (
@@ -98,8 +103,83 @@ def chat_unavailable() -> AppError:
     return AppError("dependency_unavailable", CHAT_UNAVAILABLE, 503)
 
 
-def receive_message(session: Session, channel: Channel, data: SendMessageIn) -> MessageOut:
-    """Save one Customer Message, or return it if this client_message_id was already saved."""
+# ---------------------------------------------------------------- the Agent's side (story 6.1, AD-7)
+
+
+def reply_pending(state: str, seqs: NewestSeqs) -> bool:
+    """THE rule for "the Agent still owes a reply": the Agent has the chat, and the newest
+    Customer Message is newer than the newest Business-side Message. Derived, never stored
+    (AR-12): the poll and the reply job both ask this one function."""
+    return state == "agent" and seqs.customer > seqs.reply
+
+
+@dataclass(frozen=True)
+class ReplyJob:
+    """An agent_reply job to enqueue AFTER the commit. Made here, enqueued by the router:
+    the service never touches the queue (no enqueue inside an open transaction, AR-4)."""
+
+    business_id: uuid.UUID
+    conversation_id: uuid.UUID
+    seq: int  # the newest Customer Message: the job answers every Customer Message up to it
+
+    def enqueue_kwargs(self) -> dict:
+        # The key makes one job per Customer Message: SAQ ignores a second enqueue of a key
+        # whose job is not finished yet. Plain strings: the job payload is JSON.
+        return {
+            "key": f"{self.conversation_id}:{self.seq}",
+            "timeout": AGENT_REPLY_TIMEOUT_SECONDS,
+            "business_id": str(self.business_id),
+            "conversation_id": str(self.conversation_id),
+            "seq": self.seq,
+        }
+
+
+def _reply_job(conversation: Conversation, seqs: NewestSeqs) -> ReplyJob | None:
+    if not reply_pending(conversation.state, seqs):
+        return None
+    return ReplyJob(business_id=current_business_id(), conversation_id=conversation.id, seq=seqs.customer)
+
+
+# How many Messages the Agent reads: enough for one booking chat, and a cap on AI cost.
+HISTORY_LIMIT = 30
+
+
+def _may_answer(conversation: Conversation | None, seqs: NewestSeqs, upto_seq: int) -> bool:
+    """Can the job for upto_seq answer now? Yes only if a reply is owed (agent state, Customer
+    waiting) AND upto_seq is still the newest Customer Message. A newer one means a newer job
+    will answer all of them (AR-12), so this job steps aside."""
+    return conversation is not None and reply_pending(conversation.state, seqs) and seqs.customer == upto_seq
+
+
+def agent_history(session: Session, conversation_id: uuid.UUID, upto_seq: int) -> list[MessageOut] | None:
+    """The chat the Agent should answer (the newest HISTORY_LIMIT Messages, oldest first), or
+    None if the job for upto_seq must not answer. No lock: this is only an early check, so a
+    dropped job skips the AI call. save_agent_reply checks again, under the lock."""
+    conversation = ConversationRepository(session).get(conversation_id)
+    messages = MessageRepository(session)
+    if not _may_answer(conversation, messages.newest_seqs(conversation_id), upto_seq):
+        return None
+    return [message_out(row) for row in messages.last_messages(conversation_id, HISTORY_LIMIT)]
+
+
+def save_agent_reply(session: Session, conversation_id: uuid.UUID, upto_seq: int, body: str) -> MessageOut | None:
+    """Save the Agent's reply, or None if it must be dropped (FR-21, AR-12).
+
+    The row lock makes check-and-save one step: a Customer send or a take-over waits for the
+    same lock, so neither can slip in between the check and the save.
+    """
+    conversation = ConversationRepository(session).lock(conversation_id)
+    if not _may_answer(conversation, MessageRepository(session).newest_seqs(conversation_id), upto_seq):
+        return None
+    return _append(session, conversation, Message(author_type="agent", body=body, lang=detect_lang(body)))
+
+
+def receive_message(session: Session, channel: Channel, data: SendMessageIn) -> tuple[MessageOut, ReplyJob | None]:
+    """Save one Customer Message, or return it if this client_message_id was already saved.
+
+    Also returns the agent_reply job to enqueue after the commit, or None when no reply is owed
+    (a person has the chat). A retry gets a job too: the job sees "already answered" and stops.
+    """
     # 1. The sender's Conversation, LOCKED: other writers to it wait until we commit.
     conversation = channel.open_conversation(session)
     messages = MessageRepository(session)
@@ -108,7 +188,7 @@ def receive_message(session: Session, channel: Channel, data: SendMessageIn) -> 
     #    Checked BEFORE the limit, so a retry is never refused as "too many".
     existing = messages.find_by_client_id(conversation.id, data.client_message_id)
     if existing is not None:
-        return message_out(existing)
+        return message_out(existing), _reply_job(conversation, messages.newest_seqs(conversation.id))
 
     # 3. Count it (count first, like log-in: many sends at once cannot all slip past 0).
     wait = chat_send_conversation_limiter().hit(f"{current_business_id()}:{conversation.id}")
@@ -116,7 +196,7 @@ def receive_message(session: Session, channel: Channel, data: SendMessageIn) -> 
         raise TooManyMessages(retry_after=wait)  # the rollback undoes anything step 1 made
 
     # 4. Save it with the next number, and tell open screens.
-    return _append(
+    saved = _append(
         session,
         conversation,
         Message(
@@ -126,6 +206,8 @@ def receive_message(session: Session, channel: Channel, data: SendMessageIn) -> 
             client_message_id=data.client_message_id,
         ),
     )
+    # 5. Ask the Agent for a reply, if the Agent has this chat (AR-12).
+    return saved, _reply_job(conversation, messages.newest_seqs(conversation.id))
 
 
 def _append(session: Session, conversation: Conversation, message: Message) -> MessageOut:
@@ -216,11 +298,18 @@ def take_over(session: Session, actor: Actor, conversation_id: uuid.UUID) -> Con
     return ConversationStateOut(state=conversation.state)
 
 
-def give_back(session: Session, actor: Actor, conversation_id: uuid.UUID) -> ConversationStateOut:
-    """The Handoff bar's "Give back to Agent" (UX-DR12)."""
+def give_back(
+    session: Session, actor: Actor, conversation_id: uuid.UUID
+) -> tuple[ConversationStateOut, ReplyJob | None]:
+    """The Handoff bar's "Give back to Agent" (UX-DR12).
+
+    Also returns an agent_reply job if the Customer wrote during the Handoff and nobody
+    answered: no job was enqueued then, so without this one the Chat Page would wait forever.
+    """
     conversation = _locked_for_member(session, actor, conversation_id)
     end_handoff(session, conversation)
-    return ConversationStateOut(state=conversation.state)
+    job = _reply_job(conversation, MessageRepository(session).newest_seqs(conversation.id))
+    return ConversationStateOut(state=conversation.state), job
 
 
 INBOX_PAGE_SIZE = 20

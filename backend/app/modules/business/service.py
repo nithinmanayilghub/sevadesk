@@ -311,6 +311,12 @@ def inbox_facts(session: Session) -> InboxFacts:
     return InboxFacts(chat_slug=business.chat_slug, timezone=business.timezone)
 
 
+def business_name(session: Session) -> str:
+    """The current Business's name: the Agent's prompt names it (story 6.1). No Role check:
+    only the worker's reply job calls it, inside that Business's tenant scope."""
+    return BusinessRepository(session).get_current().name
+
+
 def service_names(session: Session, ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
     """{service id: name} for these Services, deactivated ones too (story 5.4, the Calendar).
 
