@@ -127,3 +127,15 @@ def test_logs_cost_without_text(traced, caplog, ai, outcome):
     assert record.cost_usd == pytest.approx(3 * 0.10 / 1e6 + 2 * 0.50 / 1e6)
     assert record.latency_ms >= 0
     assert all("98765" not in str(vars(r)) for r in caplog.records)
+
+
+def test_blank_secret_key_means_off(monkeypatch):
+    # Story 6.3 review #7: a public key alone is not enough; both keys must be set.
+    # setenv to "", not delenv: local compose passes "" for an unset variable.
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "")
+    exporter = InMemorySpanExporter()
+    langfuse = make_langfuse(public_key=f"pk-test-{uuid.uuid4()}", secret_key="", span_exporter=exporter)
+    reply = traced_reply(StubAI(AIReply("ok", 1, 1)), "reply.v1", "system", [Turn("customer", "hi")], T, langfuse)
+    langfuse.flush()
+    assert reply == AIReply("ok", 1, 1)
+    assert exporter.get_finished_spans() == ()

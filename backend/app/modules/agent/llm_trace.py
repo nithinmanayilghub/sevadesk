@@ -46,9 +46,9 @@ def make_langfuse(
         public_key=public_key or None,
         secret_key=secret_key or None,
         base_url=base_url or None,
-        # Off when the key is missing OR blank: compose passes "" for an unset variable, and
-        # Langfuse would start with empty credentials and fail every send.
-        tracing_enabled=bool(public_key),
+        # Off unless BOTH keys are set: compose passes "" for an unset variable, and
+        # Langfuse would start with empty credentials and fail every send (a 401).
+        tracing_enabled=bool(public_key and secret_key),
         mask=_mask,
         tracer_provider=provider,
         span_exporter=span_exporter,
