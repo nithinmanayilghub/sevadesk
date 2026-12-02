@@ -12,6 +12,7 @@ from app.core.redis_client import get_redis
 from app.core.settings import get_settings
 from app.modules.agent import cap
 from app.modules.agent.adapters.fake import FakeAI
+from app.modules.agent.ai import AIFailed
 from app.modules.inbox.service import AGENT_FALLBACK_TEXT, HANDOFF_STARTED_TEXT
 
 DAY = date(2026, 12, 2)
@@ -90,4 +91,18 @@ def test_under_cap_reply_counts_one(chat):
     chat.send("AC not cooling")
     chat.answer(1)
     assert chat.agent_bodies() == ["Fake reply: AC not cooling"]
+    assert int(get_redis().get(cap.cap_key(chat.business_id, cap.utc_today()))) == 1
+
+
+def test_failed_ai_call_still_uses_a_slot(chat):
+    # "Every call counts, also one that fails": the provider may still bill it (cap.py).
+    class Refuses:
+        model_id = "stub"
+
+        def reply(self, system, turns, timeout_seconds):
+            raise AIFailed("refusal", 5, 3)
+
+    chat.send("AC not cooling")
+    chat.answer(1, Refuses())
+    assert newest(chat).body == AGENT_FALLBACK_TEXT
     assert int(get_redis().get(cap.cap_key(chat.business_id, cap.utc_today()))) == 1

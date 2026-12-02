@@ -49,12 +49,24 @@ name in `unwrap`.
 3. Data source: the Grafana Cloud Loki data source. Paste the query above. Query type: *Instant*.
 4. Expression: *Threshold*, **is above 0.25**.
 5. Evaluate every `5m`, pending period `0s`.
-6. Folder: `sevadesk`. Contact point: your email.
-7. Save.
+6. **No data handling: OK.** A day with no AI calls gives the query no data. That is not a cost
+   problem, so it must not send an email.
+7. Folder: `sevadesk`. Contact point: your email.
+8. Save.
 
 ## Test it once
 
-1. Edit the rule: set the threshold to `0`. Save.
+On Groq the cost is always 0, so "cost above 0" can never fire. Test the alert with a COUNT of the
+same lines instead: it is above 0 whenever one AI call happened.
+
+1. Edit the rule. Replace the query with:
+
+   ```logql
+   sum(count_over_time({service_name="sevadesk-worker"} |= "ai call finished" [24h]))
+   ```
+
+   Set the threshold to **is above 0**. Save.
 2. Send one Customer Message on the demo Chat Page.
-3. Within about 5 minutes the alert fires and you get the email.
-4. Set the threshold back to `0.25`. Save.
+3. Within about 5 minutes the alert fires and you get the email. This proves the lines reach Loki,
+   the rule runs, and the email works.
+4. Put the cost query back (the `unwrap cost_usd` one above) and the threshold `0.25`. Save.
