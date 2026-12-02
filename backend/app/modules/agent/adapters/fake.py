@@ -1,5 +1,5 @@
-# FakeAI (story 6.1, AR-16): a deterministic stand-in for a real AI, for every test and for
-# demo/staging until the daily cost cap exists (story 6.3). Same input -> same output, no network.
+# FakeAI (story 6.1, AR-16): a deterministic stand-in for a real AI, for every test, for staging,
+# and for local work. Same input -> same output, no network.
 import time
 from collections.abc import Callable
 

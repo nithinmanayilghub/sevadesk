@@ -5,7 +5,16 @@ from pathlib import Path
 # backend/tests/unit/<this file> -> parents[3] is the repo root.
 DEMO_DIR = Path(__file__).resolve().parents[3] / "infra" / "demo"
 COMPOSE = DEMO_DIR / "docker-compose.yml"
-SECRET_KEYS = ("DEMO_DOMAIN", "DATABASE_URL", "OTLP_EXPORT_ENDPOINT", "OTLP_EXPORT_AUTH")
+SECRET_KEYS = (
+    "DEMO_DOMAIN",
+    "DATABASE_URL",
+    "OTLP_EXPORT_ENDPOINT",
+    "OTLP_EXPORT_AUTH",
+    # Story 6.3: the real AI and Langfuse.
+    "ANTHROPIC_API_KEY",
+    "LANGFUSE_PUBLIC_KEY",
+    "LANGFUSE_SECRET_KEY",
+)
 
 
 def _text() -> str:
@@ -78,3 +87,20 @@ def test_demo_secrets_are_not_committed():
     for key in SECRET_KEYS:
         assert re.search(rf"^{key}=$", example, re.M), key
     assert not (DEMO_DIR / ".env").exists()
+
+
+# Behaviour (story 6.3): the demo Agent runs Claude Haiku 5.5, now that the daily cap exists.
+def test_demo_worker_runs_claude_haiku():
+    block = _service_block("worker")
+    assert "AI_PROVIDER: claude" in block
+    assert "AI_MODEL: claude-haiku-5-5" in block
+    assert "AGENT_DAILY_CAP: 200" in block  # NFR-7
+    assert "until story 6.3" not in _text()
+
+
+# Behaviour (story 6.3): without its AI and Langfuse keys the demo refuses to start, instead of
+# failing on every Customer Message ("${VAR:?...}" stops docker compose with a message).
+def test_demo_worker_needs_its_keys():
+    block = _service_block("worker")
+    for key in ("ANTHROPIC_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
+        assert f"{key}: ${{{key}:?" in block, key
