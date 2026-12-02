@@ -78,7 +78,7 @@ development_status:
 
   epic-6: in-progress
   6-1-the-agent-replies-in-the-background: done
-  6-2-safe-fallback-when-the-ai-fails: backlog
+  6-2-safe-fallback-when-the-ai-fails: done
   6-3-every-ai-call-is-traced-and-capped: backlog
   6-4-the-agent-collects-booking-details: backlog
   6-5-the-customer-sees-and-accepts-the-price: backlog
