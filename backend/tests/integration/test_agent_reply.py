@@ -29,7 +29,7 @@ class StubAI:
     def __init__(self, text: str | None = None):
         self.text = text
 
-    def reply(self, system, turns):
+    def reply(self, system, turns, timeout_seconds):
         if self.text is None:
             raise AIFailed("APITimeoutError")
         return self.text

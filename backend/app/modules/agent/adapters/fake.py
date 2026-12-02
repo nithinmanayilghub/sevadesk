@@ -3,7 +3,7 @@
 import time
 from collections.abc import Callable
 
-from app.modules.agent.ai import Turn
+from app.modules.agent.ai import AIFailed, Turn
 
 
 class FakeAI:
@@ -16,9 +16,13 @@ class FakeAI:
         self.delay_seconds = delay_seconds
         self.on_reply = on_reply
 
-    def reply(self, system: str, turns: list[Turn]) -> str:
+    def reply(self, system: str, turns: list[Turn], timeout_seconds: float) -> str:
         if self.on_reply is not None:
             self.on_reply()
+        # Slower than the time limit: stop at the limit and fail, like a real client (story 6.2).
+        if self.delay_seconds > timeout_seconds:
+            time.sleep(timeout_seconds)
+            raise AIFailed("timeout")
         time.sleep(self.delay_seconds)
         # Every Customer Message since the last Business turn: shows which Messages one reply covers.
         unanswered: list[str] = []

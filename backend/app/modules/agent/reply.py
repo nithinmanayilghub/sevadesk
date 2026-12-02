@@ -35,6 +35,8 @@ LOCK_TTL_SECONDS = 30
 # ends. If it waited less, it could give up, and the holder would drop its reply because of
 # the waiter's newer Message: nobody would answer. Read at call time, so tests can shorten it.
 LOCK_WAIT_SECONDS = 35
+# One agent turn's time budget (AR-12).
+TURN_DEADLINE_SECONDS = 9.0
 
 
 def lock_key(business_id: uuid.UUID, conversation_id: uuid.UUID) -> str:
@@ -87,7 +89,7 @@ def _answer_locked(conversation_id: uuid.UUID, seq: int, ai: AIModel) -> Message
 
     # No transaction open here (AR-4).
     try:
-        text = ai.reply(system, _turns(history)).strip()
+        text = ai.reply(system, _turns(history), timeout_seconds=TURN_DEADLINE_SECONDS).strip()
         if not text:
             raise AIFailed("blank reply")
     except AIFailed as error:
