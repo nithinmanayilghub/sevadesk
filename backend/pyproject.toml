@@ -110,6 +110,7 @@ forbidden_modules = [
     "app.modules.inbox.router",
     "app.modules.inbox.poll",
     "app.modules.inbox.webchat",
+    "app.modules.inbox.reply_dispatch",
     "app.modules.business.models",
     "app.modules.business.repository",
     "app.modules.business.router",

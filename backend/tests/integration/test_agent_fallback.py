@@ -5,6 +5,8 @@ import asyncio
 import logging
 import uuid
 
+import pytest
+from opentelemetry import trace
 from sqlalchemy.orm import Session
 from tests.integration.test_chat_messages import post
 from tests.integration.test_chat_poll import conversation_of, poll
@@ -18,10 +20,10 @@ from app.modules.inbox import service
 FR22 = "We got your message. The team will reply soon."
 
 
-def fallback(chat, seq: int):
+def fallback(chat, seq: int, reason: str = "ai_failed"):
     """Run save_fallback_reply in its own transaction, as the worker does."""
     with tenant_scope(chat.business_id), Session(get_engine()) as session, session.begin():
-        return service.save_fallback_reply(session, chat.conversation_id, seq)
+        return service.save_fallback_reply(session, chat.conversation_id, seq, reason)
 
 
 def system_bodies(conversation_id: uuid.UUID) -> list[str]:
@@ -70,7 +72,7 @@ def test_poll_after_fallback_stops_still_working(make_client, sign_up_owner):
     post(customer, slug, "one")
     conversation_id = conversation_of(business_id).id
     with tenant_scope(business_id), Session(get_engine()) as session, session.begin():
-        assert service.save_fallback_reply(session, conversation_id, 1) is not None
+        assert service.save_fallback_reply(session, conversation_id, 1, "ai_failed") is not None
     answer = poll(customer, slug)
     assert answer["snapshot"] == {"conversation_state": "handoff", "reply_pending": False}
     assert [(m["author_type"], m["body"]) for m in answer["messages"]][-1] == ("system", FR22)
@@ -118,3 +120,27 @@ def test_worker_has_a_thread_per_job_slot():
         return asyncio.get_running_loop()._default_executor._max_workers
 
     assert asyncio.run(pool_size()) >= 2 * worker.settings["concurrency"]
+
+
+@pytest.mark.parametrize("reason", ["ai_failed", "deadline", "lock_busy", "guard", "enqueue_lost"])
+def test_fallback_logs_and_traces_its_reason(chat, reason, caplog, spans):
+    # One definition for every caller: the log line and the trace event carry the reason (DoD),
+    # and never the Message text (AD-13).
+    chat.send("my phone is 9876543210")
+    spans.clear()
+    with caplog.at_level(logging.WARNING), trace.get_tracer("test").start_as_current_span("job"):
+        assert fallback(chat, 1, reason) is not None
+    assert [r.reason for r in caplog.records if r.getMessage() == "agent fallback saved"] == [reason]
+    events = [e for s in spans.finished() for e in s.events if e.name == "agent.fallback"]
+    assert [e.attributes["reason"] for e in events] == [reason]
+    assert "9876543210" not in caplog.text
+
+
+def test_fallback_not_saved_logs_nothing(chat, caplog):
+    # A fallback that is not owed (already answered) is not a fallback: no log line.
+    chat.send("one")
+    assert fallback(chat, 1) is not None
+    caplog.clear()  # only the second call's records count
+    with caplog.at_level(logging.WARNING):
+        assert fallback(chat, 1, "guard") is None
+    assert not any(r.getMessage() == "agent fallback saved" for r in caplog.records)

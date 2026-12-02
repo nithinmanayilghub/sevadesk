@@ -2,6 +2,7 @@
 # enqueues `agent_reply` AFTER the commit, and so does a give-back that leaves a Message
 # unanswered. The job itself is tested in test_agent_reply.py.
 import asyncio
+import logging
 import time
 import uuid
 
@@ -16,7 +17,7 @@ from app.core import jobs
 from app.core.jobs import AGENT_REPLY_GUARD_JOB, AGENT_REPLY_JOB
 from app.core.redis_client import get_redis
 from app.core.settings import get_settings
-from app.modules.inbox import service
+from app.modules.inbox import reply_dispatch, service
 from app.modules.inbox.service import AGENT_FALLBACK_TEXT
 
 
@@ -89,18 +90,48 @@ def test_give_back_with_nothing_pending_enqueues_nothing(make_client, sign_up_ow
 # worker crashed, or the job timed out), the guard sends the FR-22 fallback.
 
 
-def test_guard_job_kwargs():
-    job = service.ReplyJob(business_id=uuid.uuid4(), conversation_id=uuid.uuid4(), seq=3)
-    kwargs = job.guard_enqueue_kwargs()
-    assert kwargs["key"] == job.guard_key() == f"guard:{job.conversation_id}:3"
-    assert kwargs["retries"] == 3  # a rerun is safe: the shared check saves at most one fallback
-    assert kwargs["timeout"] == 20  # not SAQ's 10 s default: room to wait for a database connection
-    assert abs(kwargs["scheduled"] - (time.time() + 25)) <= 1  # SAQ: epoch seconds
-    assert (kwargs["business_id"], kwargs["conversation_id"], kwargs["seq"]) == (
-        str(job.business_id),
-        str(job.conversation_id),
-        3,
-    )
+def a_reply_job(seq: int = 3) -> service.ReplyJob:
+    return service.ReplyJob(business_id=uuid.uuid4(), conversation_id=uuid.uuid4(), seq=seq)
+
+
+NO_TRACE = {"traceparent": None, "request_id": None}
+
+
+def test_send_enqueues_reply_job_and_guard_with_their_settings(job_queue):
+    # The interface: send(job, context). It turns one ReplyJob into the two queue jobs.
+    job = a_reply_job()
+    asyncio.run(reply_dispatch.send(job, NO_TRACE))
+    [reply_job] = job_queue.jobs(AGENT_REPLY_JOB)
+    [guard] = job_queue.jobs(AGENT_REPLY_GUARD_JOB)
+    assert reply_job["key"] == f"{job.conversation_id}:3"
+    assert reply_job["timeout"] == 22  # 10 s lock wait + 9 s turn + margin; ends before the guard
+    assert guard["key"] == f"guard:{job.conversation_id}:3"
+    assert guard["retries"] == 3  # a rerun is safe: the shared check saves at most one fallback
+    assert guard["timeout"] == 20  # not SAQ's 10 s default: room to wait for a database connection
+    assert abs(guard["scheduled"] - (time.time() + 25)) <= 1  # SAQ: epoch seconds
+    for kwargs in (reply_job, guard):
+        assert (kwargs["business_id"], kwargs["conversation_id"], kwargs["seq"]) == (
+            str(job.business_id),
+            str(job.conversation_id),
+            3,
+        )
+
+
+def test_lost_guard_is_logged_and_the_reply_job_still_goes(job_queue, monkeypatch, caplog):
+    # The guard enqueue fails but the reply job is sent: no fallback now (a reply is coming),
+    # and the lost guard is logged, so an operator can see the chat has no backstop.
+    real_enqueue = job_queue.enqueue
+
+    async def guard_fails(job_name, **kwargs):
+        if job_name == AGENT_REPLY_GUARD_JOB:
+            raise ConnectionError("valkey blip")
+        await real_enqueue(job_name, **kwargs)
+
+    monkeypatch.setattr(job_queue, "enqueue", guard_fails)
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(reply_dispatch.send(a_reply_job(), NO_TRACE))
+    assert len(job_queue.jobs(AGENT_REPLY_JOB)) == 1
+    assert [r.seq for r in caplog.records if r.getMessage() == "agent guard lost"] == [3]
 
 
 def test_send_enqueues_reply_and_guard(client, shop, job_queue):

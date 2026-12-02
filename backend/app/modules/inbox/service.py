@@ -15,7 +15,7 @@
 #
 # Lock order: the Channel takes its own locks first (webchat: the visitor-token row), then
 # returns the Conversation row locked. Any new flow takes them in the same order.
-import time
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import date
@@ -24,12 +24,6 @@ from opentelemetry import trace
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, NotFound
-from app.core.jobs import (
-    AGENT_REPLY_GUARD_DELAY_SECONDS,
-    AGENT_REPLY_GUARD_RETRIES,
-    AGENT_REPLY_GUARD_TIMEOUT_SECONDS,
-    AGENT_REPLY_TIMEOUT_SECONDS,
-)
 from app.core.rate_limit import AttemptLimiter
 from app.core.redis_client import get_redis
 from app.core.tenancy import current_business_id
@@ -62,6 +56,8 @@ from app.modules.inbox.schemas import (
     detect_lang,
     preview,
 )
+
+logger = logging.getLogger(__name__)
 
 # Send limits (NFR-5), counted in Redis. Per IP is high on purpose: Indian mobile carriers put
 # many phones behind one IP address (CGNAT). Both count per Business (AD-3 key rule).
@@ -122,40 +118,12 @@ def reply_pending(state: str, seqs: NewestSeqs) -> bool:
 
 @dataclass(frozen=True)
 class ReplyJob:
-    """An agent_reply job to enqueue AFTER the commit. Made here, enqueued by the router:
-    the service never touches the queue (no enqueue inside an open transaction, AR-4)."""
+    """An Agent reply is owed: send it AFTER the commit. Made here; reply_dispatch.py turns it
+    into queue jobs. The service never touches the queue (no enqueue inside a transaction, AR-4)."""
 
     business_id: uuid.UUID
     conversation_id: uuid.UUID
     seq: int  # the newest Customer Message: the job answers every Customer Message up to it
-
-    def enqueue_kwargs(self) -> dict:
-        # The key makes one job per Customer Message: SAQ ignores a second enqueue of a key
-        # whose job is not finished yet. Plain strings: the job payload is JSON.
-        return {
-            "key": f"{self.conversation_id}:{self.seq}",
-            "timeout": AGENT_REPLY_TIMEOUT_SECONDS,
-            "business_id": str(self.business_id),
-            "conversation_id": str(self.conversation_id),
-            "seq": self.seq,
-        }
-
-    def guard_key(self) -> str:
-        # One guard per Customer Message, like the reply job. An SAQ job key (AD-3 exception).
-        return f"guard:{self.conversation_id}:{self.seq}"
-
-    def guard_enqueue_kwargs(self) -> dict:
-        # The guard waits in Valkey until "scheduled" (epoch seconds), so it still runs after
-        # a worker restart. That is why it covers a crashed worker, and a hook could not.
-        return {
-            "key": self.guard_key(),
-            "scheduled": int(time.time()) + AGENT_REPLY_GUARD_DELAY_SECONDS,
-            "retries": AGENT_REPLY_GUARD_RETRIES,
-            "timeout": AGENT_REPLY_GUARD_TIMEOUT_SECONDS,
-            "business_id": str(self.business_id),
-            "conversation_id": str(self.conversation_id),
-            "seq": self.seq,
-        }
 
 
 def _reply_job(conversation: Conversation, seqs: NewestSeqs) -> ReplyJob | None:
@@ -202,19 +170,27 @@ def save_agent_reply(session: Session, conversation_id: uuid.UUID, upto_seq: int
 AGENT_FALLBACK_TEXT = "We got your message. The team will reply soon."
 
 
-def save_fallback_reply(session: Session, conversation_id: uuid.UUID, upto_seq: int) -> MessageOut | None:
+def save_fallback_reply(session: Session, conversation_id: uuid.UUID, upto_seq: int, reason: str) -> MessageOut | None:
     """The Agent could not answer (story 6.2, FR-22): save the FR-22 message and hand the chat
     to a person. Returns None, and changes nothing, if no reply is owed by the job for upto_seq.
 
     It uses the SAME check as save_agent_reply, under the same row lock. So a fallback never
     lands after a real reply, during a Handoff, or twice (the job and the guard may both try):
     after the first one, the state is handoff and a Business-side Message is the newest.
+
+    reason says why the Agent could not answer: ai_failed, deadline, lock_busy, guard, or
+    enqueue_lost. Every caller gets the same log line and trace event from here.
     """
     conversation = ConversationRepository(session).lock(conversation_id)
     if not _may_answer(conversation, MessageRepository(session).newest_seqs(conversation_id), upto_seq):
         return None
     saved = _append(session, conversation, Message(author_type="system", body=AGENT_FALLBACK_TEXT, lang="en"))
     start_handoff(session, conversation)
+    # WARNING for every reason: each one means the Customer got no AI answer. The seq and the
+    # reason only, never the text (AD-13). Written before the caller commits: if the commit
+    # fails, the caller's own error is logged too.
+    logger.warning("agent fallback saved", extra={"seq": upto_seq, "reason": reason})
+    trace.get_current_span().add_event("agent.fallback", {"reason": reason})
     return saved
 
 
