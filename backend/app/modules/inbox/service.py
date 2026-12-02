@@ -8,12 +8,14 @@
 # - calendar: the Calendar's jobs from bookings, plus each Customer's name and phone (story 5.4).
 # - reply_pending / ReplyJob / agent_history / save_agent_reply: the Agent's side (story 6.1).
 #   The agent module calls only these; the rules for "may the Agent answer now?" live HERE.
+# - save_fallback_reply: the FR-22 message plus a Handoff when the Agent cannot answer (story 6.2).
 #
 # This file is channel-neutral (NFR-9): it gets a Channel (channel.py) and never sees a
 # cookie or a phone number. No commit here: the request owns the transaction (AD-15).
 #
 # Lock order: the Channel takes its own locks first (webchat: the visitor-token row), then
 # returns the Conversation row locked. Any new flow takes them in the same order.
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import date
@@ -22,7 +24,12 @@ from opentelemetry import trace
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, NotFound
-from app.core.jobs import AGENT_REPLY_TIMEOUT_SECONDS
+from app.core.jobs import (
+    AGENT_REPLY_GUARD_DELAY_SECONDS,
+    AGENT_REPLY_GUARD_RETRIES,
+    AGENT_REPLY_GUARD_TIMEOUT_SECONDS,
+    AGENT_REPLY_TIMEOUT_SECONDS,
+)
 from app.core.rate_limit import AttemptLimiter
 from app.core.redis_client import get_redis
 from app.core.tenancy import current_business_id
@@ -133,6 +140,23 @@ class ReplyJob:
             "seq": self.seq,
         }
 
+    def guard_key(self) -> str:
+        # One guard per Customer Message, like the reply job. An SAQ job key (AD-3 exception).
+        return f"guard:{self.conversation_id}:{self.seq}"
+
+    def guard_enqueue_kwargs(self) -> dict:
+        # The guard waits in Valkey until "scheduled" (epoch seconds), so it still runs after
+        # a worker restart. That is why it covers a crashed worker, and a hook could not.
+        return {
+            "key": self.guard_key(),
+            "scheduled": int(time.time()) + AGENT_REPLY_GUARD_DELAY_SECONDS,
+            "retries": AGENT_REPLY_GUARD_RETRIES,
+            "timeout": AGENT_REPLY_GUARD_TIMEOUT_SECONDS,
+            "business_id": str(self.business_id),
+            "conversation_id": str(self.conversation_id),
+            "seq": self.seq,
+        }
+
 
 def _reply_job(conversation: Conversation, seqs: NewestSeqs) -> ReplyJob | None:
     if not reply_pending(conversation.state, seqs):
@@ -172,6 +196,26 @@ def save_agent_reply(session: Session, conversation_id: uuid.UUID, upto_seq: int
     if not _may_answer(conversation, MessageRepository(session).newest_seqs(conversation_id), upto_seq):
         return None
     return _append(session, conversation, Message(author_type="agent", body=body, lang=detect_lang(body)))
+
+
+# The FR-22 message: what the Customer sees when the Agent cannot answer.
+AGENT_FALLBACK_TEXT = "We got your message. The team will reply soon."
+
+
+def save_fallback_reply(session: Session, conversation_id: uuid.UUID, upto_seq: int) -> MessageOut | None:
+    """The Agent could not answer (story 6.2, FR-22): save the FR-22 message and hand the chat
+    to a person. Returns None, and changes nothing, if no reply is owed by the job for upto_seq.
+
+    It uses the SAME check as save_agent_reply, under the same row lock. So a fallback never
+    lands after a real reply, during a Handoff, or twice (the job and the guard may both try):
+    after the first one, the state is handoff and a Business-side Message is the newest.
+    """
+    conversation = ConversationRepository(session).lock(conversation_id)
+    if not _may_answer(conversation, MessageRepository(session).newest_seqs(conversation_id), upto_seq):
+        return None
+    saved = _append(session, conversation, Message(author_type="system", body=AGENT_FALLBACK_TEXT, lang="en"))
+    start_handoff(session, conversation)
+    return saved
 
 
 def receive_message(session: Session, channel: Channel, data: SendMessageIn) -> tuple[MessageOut, ReplyJob | None]:

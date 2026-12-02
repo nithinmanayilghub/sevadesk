@@ -12,9 +12,9 @@ from typing import Literal, Protocol
 
 from app.core.settings import get_settings
 
-# One limit for the whole AI call. Below the 30 s Conversation lock (agent/reply.py), so a
-# reply never outlives its lock. Story 6.2 replaces this with the 9 s turn deadline.
-AI_TIMEOUT_SECONDS = 15
+# Each AI call's time limit comes from the caller: the turn's time left (agent/reply.py,
+# story 6.2). Connecting gets at most this much of it.
+CONNECT_SECONDS = 2.0
 # A chat reply is 1-3 sentences; this only stops a runaway answer.
 AI_MAX_TOKENS = 1024
 
@@ -31,8 +31,9 @@ class Turn:
 class AIModel(Protocol):
     model_id: str
 
-    def reply(self, system: str, turns: list[Turn]) -> str:
-        """The AI's answer text. Raises AIFailed on any provider error, refusal, or blank text."""
+    def reply(self, system: str, turns: list[Turn], timeout_seconds: float) -> str:
+        """The AI's answer text, within timeout_seconds. Raises AIFailed on any provider error,
+        timeout, refusal, cut-off, or blank text."""
         ...
 
 

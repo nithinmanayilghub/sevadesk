@@ -1,4 +1,5 @@
 # Integration test fixtures: a real Postgres in Docker, migrated, plus an API client.
+import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -71,6 +72,12 @@ class FakeQueue:
 
     async def enqueue(self, job_name, **kwargs):
         self.calls.append((job_name, kwargs))
+
+    async def job(self, key):
+        return None  # no waiting job to replace (story 6.2: give back looks for an old guard)
+
+    async def abort(self, job, error):
+        raise AssertionError("FakeQueue.job() never returns a job, so nothing is aborted")
 
     def jobs(self, name: str) -> list[dict]:
         """The kwargs of every enqueued job with this name, oldest first."""
@@ -227,3 +234,39 @@ def invite_member(make_client):
         return Member(client=member, email=email, membership_id=membership_id_for_email(email))
 
     return invite
+
+
+@pytest.fixture
+def chat(sign_up_owner):
+    """A Business with one visitor, for the Agent tests (stories 6.1, 6.2).
+    chat.send(body) sends one Customer Message; chat.answer(seq) runs the reply job's body."""
+    # Imported here, not at the top: these test files import this conftest (no import loop).
+    from tests.integration.test_chat_poll import conversation_of
+    from tests.integration.test_inbox_reply import messages
+    from tests.integration.test_inbox_service import send
+
+    from app.core.tokens import new_token
+    from app.modules.agent import reply
+    from app.modules.agent.adapters.fake import FakeAI
+
+    _, business_id = sign_up_owner()
+    token = new_token()
+
+    class Chat:
+        def send(self, body: str) -> None:
+            send(business_id, token, body)
+
+        @property
+        def conversation_id(self) -> uuid.UUID:
+            return conversation_of(business_id).id
+
+        def answer(self, seq: int, ai=None, started: float | None = None):
+            # started: when the job started (epoch seconds). Default: now, as for a fresh job.
+            return reply.answer(business_id, self.conversation_id, seq, ai or FakeAI(), started or time.time())
+
+        def agent_bodies(self) -> list[str]:
+            return [m.body for m in messages(self.conversation_id) if m.author_type == "agent"]
+
+    chat = Chat()
+    chat.business_id = business_id
+    return chat

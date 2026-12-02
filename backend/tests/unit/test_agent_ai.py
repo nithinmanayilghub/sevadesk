@@ -1,6 +1,7 @@
 # Unit tests for the AI port (story 6.1, AD-11): the Fake, Claude and Groq adapters, and how
 # the provider is chosen from env vars. No test here calls a real AI provider.
 import re
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,6 +15,8 @@ from app.modules.agent.adapters.groq import GroqAI
 from app.modules.agent.ai import AIConfigError, AIFailed, Turn, as_chat, get_ai
 
 APP_DIR = Path(__file__).resolve().parents[2] / "app"
+# A time limit for calls whose limit the test does not check.
+T = 5.0
 
 
 @pytest.fixture
@@ -35,13 +38,21 @@ def env(monkeypatch):
 
 def test_fake_ai_answers_all_customer_turns_since_last_reply():
     turns = [Turn("customer", "a"), Turn("business", "b"), Turn("customer", "c"), Turn("customer", "d")]
-    assert FakeAI().reply("system", turns) == "Fake reply: c | d"
+    assert FakeAI().reply("system", turns, timeout_seconds=T) == "Fake reply: c | d"
 
 
 def test_fake_ai_calls_on_reply_hook():
     calls = []
-    FakeAI(on_reply=lambda: calls.append(1)).reply("system", [Turn("customer", "hi")])
+    FakeAI(on_reply=lambda: calls.append(1)).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
     assert calls == [1]
+
+
+def test_fake_ai_times_out_like_a_real_client():
+    # Story 6.2: a slow Fake stops at the time limit and fails, like a real client would.
+    started = time.monotonic()
+    with pytest.raises(AIFailed):
+        FakeAI(delay_seconds=1).reply("system", [Turn("customer", "hi")], timeout_seconds=0.1)
+    assert time.monotonic() - started < 0.5
 
 
 def test_as_chat_drops_leading_business_and_merges_neighbours():
@@ -106,13 +117,31 @@ def test_claude_sends_system_and_chat_turns():
     messages = StubMessages(_response("Namaste!"))
     ai = ClaudeAI("claude-test", client=SimpleNamespace(messages=messages))
     turns = [Turn("customer", "hi"), Turn("business", "hello"), Turn("customer", "AC repair?")]
-    assert ai.reply("You are the assistant.", turns) == "Namaste!"
+    assert ai.reply("You are the assistant.", turns, timeout_seconds=T) == "Namaste!"
     call = messages.calls[0]
     assert call["model"] == "claude-test"
     assert call["system"] == "You are the assistant."
     assert call["max_tokens"] == 1024
     assert [m["role"] for m in call["messages"]] == ["user", "assistant", "user"]
     assert "output_config" not in call  # not every model takes an effort setting
+
+
+def test_claude_passes_time_left_as_request_timeout():
+    # Story 6.2: the call may use only the turn's time left; connecting keeps its own 2 s limit.
+    messages = StubMessages(_response("Namaste!"))
+    ClaudeAI("claude-test", client=SimpleNamespace(messages=messages)).reply(
+        "system", [Turn("customer", "hi")], timeout_seconds=4.5
+    )
+    timeout = messages.calls[0]["timeout"]
+    assert (timeout.read, timeout.connect) == (4.5, 2.0)
+
+
+def test_claude_connect_limit_never_exceeds_time_left():
+    messages = StubMessages(_response("Namaste!"))
+    ClaudeAI("claude-test", client=SimpleNamespace(messages=messages)).reply(
+        "system", [Turn("customer", "hi")], timeout_seconds=1.2
+    )
+    assert messages.calls[0]["timeout"].connect == 1.2
 
 
 @pytest.mark.parametrize(
@@ -128,7 +157,7 @@ def test_claude_sends_system_and_chat_turns():
 def test_claude_refusal_blank_or_api_error_fails(messages):
     ai = ClaudeAI("claude-test", client=SimpleNamespace(messages=messages))
     with pytest.raises(AIFailed):
-        ai.reply("system", [Turn("customer", "hi")])
+        ai.reply("system", [Turn("customer", "hi")], timeout_seconds=T)
 
 
 # ---------------------------------------------------------------- the Groq adapter
@@ -154,10 +183,17 @@ def _groq(env, completions):
 def test_groq_sends_system_then_chat_turns(env):
     completions = StubCompletions("Namaste!")
     turns = [Turn("customer", "hi"), Turn("business", "hello"), Turn("customer", "AC repair?")]
-    assert _groq(env, completions).reply("You are the assistant.", turns) == "Namaste!"
+    assert _groq(env, completions).reply("You are the assistant.", turns, timeout_seconds=T) == "Namaste!"
     messages = completions.calls[0]["messages"]
     assert [m["role"] for m in messages] == ["system", "user", "assistant", "user"]
     assert messages[0]["content"] == "You are the assistant."
+
+
+def test_groq_passes_time_left_as_request_timeout(env):
+    completions = StubCompletions("Namaste!")
+    _groq(env, completions).reply("system", [Turn("customer", "hi")], timeout_seconds=4.5)
+    timeout = completions.calls[0]["timeout"]
+    assert (timeout.read, timeout.connect) == (4.5, 2.0)
 
 
 @pytest.mark.parametrize(
@@ -168,7 +204,7 @@ def test_groq_sends_system_then_chat_turns(env):
 def test_groq_blank_or_cut_off_fails(env, completions):
     # "length" is Groq's (OpenAI's) word for "hit the token limit": the reply is cut off.
     with pytest.raises(AIFailed):
-        _groq(env, completions).reply("system", [Turn("customer", "hi")])
+        _groq(env, completions).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
 
 
 # ---------------------------------------------------------------- the adapter rule (AR-16)

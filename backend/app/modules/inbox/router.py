@@ -29,16 +29,23 @@
 #
 # The Calendar (story 5.4, FR-26), every Role (a Technician-only User gets only their own jobs):
 # - GET /api/v1/calendar?view=day|week&day=YYYY-MM-DD: the jobs, with Customer names and phones.
+import asyncio
+import logging
 import uuid
 from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request, Response
+from opentelemetry import trace
+from saq.job import TERMINAL_STATUSES
+from sqlalchemy.orm import Session
 
+from app.core import jobs
 from app.core.client_ip import client_ip
-from app.core.db import SessionDep
+from app.core.db import SessionDep, get_engine
 from app.core.errors import ErrorEnvelope
-from app.core.jobs import AGENT_REPLY_JOB, enqueue, job_context
+from app.core.jobs import AGENT_REPLY_GUARD_JOB, AGENT_REPLY_JOB, enqueue, job_context
+from app.core.tenancy import tenant_scope
 from app.core.tokens import new_token
 from app.modules.accounts.dependencies import ActorDep
 from app.modules.bookings.schemas import BookingOut, CalendarOut, CalendarView
@@ -58,6 +65,7 @@ from app.modules.inbox.schemas import (
 from app.modules.inbox.webchat import VisitorTokenCookie, WebchatChannel, set_visitor_cookie, usable_token
 
 router = APIRouter(prefix="/api/v1")
+logger = logging.getLogger(__name__)
 
 # Listed so the OpenAPI schema (and so the frontend types) know the error shape.
 _ERROR = {"model": ErrorEnvelope}
@@ -131,7 +139,39 @@ def _enqueue_reply(background_tasks: BackgroundTasks, job: service.ReplyJob | No
     response is sent, so after the commit (AD-15): the worker never looks for a Message that
     is not saved yet. job_context() runs NOW, inside the request, to capture its trace."""
     if job is not None:
-        background_tasks.add_task(enqueue, AGENT_REPLY_JOB, **job.enqueue_kwargs(), **job_context())
+        background_tasks.add_task(_send_reply_job, job, job_context())
+
+
+async def _send_reply_job(job: service.ReplyJob, context: dict) -> None:
+    """Send the reply job and its guard (story 6.2). Runs after the response is sent."""
+    queue = jobs.get_queue()
+    # 1. Replace a guard still waiting for this key (a give-back of an old Message): SAQ would
+    #    ignore the new one, and the old one could fire in the middle of the new turn.
+    try:
+        old_guard = await queue.job(job.guard_key())
+        if old_guard is not None and old_guard.status not in TERMINAL_STATUSES:
+            await queue.abort(old_guard, "replaced")  # also frees the key for step 3
+    except Exception:
+        logger.exception("guard replace failed")  # the old guard's fallback check still holds
+    # 2. The reply job. 3. Its guard, 25 s later.
+    sent = await enqueue(AGENT_REPLY_JOB, **job.enqueue_kwargs(), **context)
+    await enqueue(AGENT_REPLY_GUARD_JOB, **job.guard_enqueue_kwargs(), **context)
+    # 4. The reply job was lost (a short Valkey blip), so no reply will come: fall back now.
+    #    Known limit: if Valkey is fully down, the page may not see it until a reload (the
+    #    version bump needs Valkey too). A send cannot get here then: the rate limit fails closed.
+    if not sent:
+        await asyncio.to_thread(_save_fallback_now, job)
+
+
+def _save_fallback_now(job: service.ReplyJob) -> None:
+    # This background task is an entry point, so it owns its transaction (AD-15).
+    with tenant_scope(job.business_id), Session(get_engine()) as session, session.begin():
+        saved = service.save_fallback_reply(session, job.conversation_id, job.seq)
+    if saved is not None:
+        # The same log line and span event as agent.reply.fallback_if_still_owed. Copied, not
+        # called: inbox must not import agent (AD-2).
+        logger.warning("agent fallback saved", extra={"seq": job.seq, "reason": "enqueue_lost"})
+        trace.get_current_span().add_event("agent.fallback", {"reason": "enqueue_lost"})
 
 
 @router.get(
