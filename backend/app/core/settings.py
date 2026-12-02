@@ -2,7 +2,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import PositiveInt, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
     langfuse_base_url: str | None = None  # None = Langfuse Cloud's default address
+    # Most AI calls one Business may make per UTC day (story 6.3, NFR-7: 200 on demo).
+    agent_daily_cap: PositiveInt = 200
 
 
 @lru_cache

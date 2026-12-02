@@ -168,6 +168,9 @@ def save_agent_reply(session: Session, conversation_id: uuid.UUID, upto_seq: int
 
 # The FR-22 message: what the Customer sees when the Agent cannot answer.
 AGENT_FALLBACK_TEXT = "We got your message. The team will reply soon."
+# UX Voice table, "Handoff started" (story 6.3): the Customer sees this when the Business is over
+# its daily AI-call cap. It never says "cap": the Customer only needs to know a person will reply.
+HANDOFF_STARTED_TEXT = "Connecting you to the team. Someone will reply here."
 
 
 def save_fallback_reply(session: Session, conversation_id: uuid.UUID, upto_seq: int, reason: str) -> MessageOut | None:
@@ -178,13 +181,15 @@ def save_fallback_reply(session: Session, conversation_id: uuid.UUID, upto_seq: 
     lands after a real reply, during a Handoff, or twice (the job and the guard may both try):
     after the first one, the state is handoff and a Business-side Message is the newest.
 
-    reason says why the Agent could not answer: ai_failed, deadline, lock_busy, guard, or
-    enqueue_lost. Every caller gets the same log line and trace event from here.
+    reason says why the Agent could not answer: ai_failed, deadline, lock_busy, guard,
+    enqueue_lost, daily_cap (over the cap: the Handoff copy), or cap_unavailable (Redis could
+    not count). Every caller gets the same log line and trace event from here.
     """
     conversation = ConversationRepository(session).lock(conversation_id)
     if not _may_answer(conversation, MessageRepository(session).newest_seqs(conversation_id), upto_seq):
         return None
-    saved = _append(session, conversation, Message(author_type="system", body=AGENT_FALLBACK_TEXT, lang="en"))
+    body = HANDOFF_STARTED_TEXT if reason == "daily_cap" else AGENT_FALLBACK_TEXT
+    saved = _append(session, conversation, Message(author_type="system", body=body, lang="en"))
     start_handoff(session, conversation)
     # WARNING for every reason: each one means the Customer got no AI answer. The seq and the
     # reason only, never the text (AD-13). Written before the caller commits: if the commit
