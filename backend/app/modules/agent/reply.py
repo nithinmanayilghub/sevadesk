@@ -30,6 +30,7 @@ from app.core.db import get_engine
 from app.core.redis_client import get_redis
 from app.core.tenancy import tenant_scope
 from app.modules.agent.ai import AIFailed, AIModel, Turn
+from app.modules.agent.llm_trace import traced_reply
 from app.modules.agent.prompts import REPLY_PROMPT
 from app.modules.business import service as business_service
 from app.modules.inbox import service as inbox_service
@@ -126,7 +127,7 @@ def _answer_locked(conversation_id: uuid.UUID, seq: int, ai: AIModel, turn_deadl
 
     # No transaction open here (AR-4).
     try:
-        text = ai.reply(system, _turns(history), timeout_seconds=time_left).text.strip()
+        text = traced_reply(ai, REPLY_PROMPT.version, system, _turns(history), time_left).text.strip()
         if not text:
             raise AIFailed("blank reply")
     except AIFailed as error:

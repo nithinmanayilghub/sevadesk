@@ -14,6 +14,7 @@ from app.core.settings import get_settings
 from app.core.telemetry import flush_telemetry, job_span, setup_telemetry
 from app.modules.agent import reply
 from app.modules.agent.ai import get_ai
+from app.modules.agent.llm_trace import get_langfuse
 
 logger = logging.getLogger(__name__)
 
@@ -94,10 +95,12 @@ async def startup(ctx: dict) -> None:
     # Fail at start, not on the first Customer Message: a missing AI_PROVIDER / AI_MODEL, or
     # Groq outside local/dev, stops the worker here with a clear error (AD-11).
     get_ai()
+    get_langfuse()  # story 6.3: build the Langfuse client once, before the first job
 
 
 async def shutdown(ctx: dict) -> None:
     await ctx["redis"].aclose()
+    get_langfuse().flush()  # story 6.3: send AI call records still waiting in memory
     flush_telemetry()  # send spans still waiting in memory before the worker exits
 
 
