@@ -87,6 +87,10 @@ def traced_reply(
         try:
             result = ai.reply(system, turns, timeout_seconds=timeout_seconds)
             tokens = (result.input_tokens, result.output_tokens)
+            # Adapters already refuse blank text; this guards any AI that does not. Raised here,
+            # INSIDE the block, so the except below records it as an ERROR that keeps its bill.
+            if not result.text.strip():
+                raise AIFailed("blank reply", *tokens)
             generation.update(output=result.text, **_usage(ai.model_id, *tokens))
         except AIFailed as error:
             # Caught INSIDE the block on purpose. If the error left the block, OpenTelemetry would

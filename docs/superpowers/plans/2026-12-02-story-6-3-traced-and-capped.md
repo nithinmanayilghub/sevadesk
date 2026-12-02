@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task (CLAUDE.md §4: native build, checkpoint after each CORE task, one Opus whole-branch review at the end). Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Each AI call is recorded in Langfuse (prompt version, model, tokens, cost, latency, masked, linked to the OTel trace), each Business has a daily AI-call cap in Redis, and a Grafana alert watches the daily Agent cost. Then the demo switches from the fake AI to Claude Haiku 5.5.
+**Goal:** Each AI call is recorded in Langfuse (prompt version, model, tokens, cost, latency, masked, linked to the OTel trace), each Business has a daily AI-call cap in Redis, and a Grafana alert watches the daily Agent cost. Then the demo switches from the fake AI to a real AI: Groq's free tier (user decision 2026-12-02; the plan first said Claude Haiku 5.5).
 
 **Architecture:** The AI port now returns token counts with the text (and `AIFailed` carries them when a billed call fails). A new `agent/llm_trace.py` wraps every AI call: it opens a Langfuse "generation", calls the adapter, records usage and cost, and writes one `ai call finished` log line (no text) that Loki keeps for the cost alert. Langfuse gets its OWN TracerProvider, so Message text goes only to Langfuse (masked), never to Grafana; the span still joins the job's trace because the OTel parent comes from the current context. A new `agent/cap.py` runs `INCR` on `cap:<business_id>:<UTC date>` before each AI call; over the cap the job saves the Handoff copy and starts a Handoff.
 
@@ -158,7 +158,9 @@
 
 ---
 
-### Task 4: Config, demo on Claude, and the cost alert — STANDARD
+### Task 4: Config, demo AI, and the cost alert — STANDARD
+
+> **Superseded in part (user decision 2026-12-02):** the demo runs Groq (`llama-3.3-70b-versatile`, `GROQ_API_KEY`), not Claude Haiku 5.5. The Claude lines below are the original plan; the code follows the Groq decision (see Global Constraints, Demo worker).
 
 **Files:**
 - Modify: `infra/compose/docker-compose.yml` + `infra/compose/.env.example` (worker: `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` as `${VAR:-}`, `AGENT_DAILY_CAP: ${AGENT_DAILY_CAP:-200}`)
@@ -171,7 +173,7 @@
 - [ ] **Step 3: Live checks (local).** With Langfuse keys: send one Chat message (Groq or fake), see one generation in Langfuse with model, version, tokens, cost, and the same trace id as the Tempo trace. In Grafana Explore, find the real field name of `cost_usd` on the OTLP log line and write the working query into `agent-cost-alert.md`. One-off smoke call to real `claude-haiku-5-5` (user runs it with their key; no key is printed): the reply is short text, `stop_reason == "end_turn"`, usage is non-zero.
 - [ ] **Step 4: Commit** `chore(infra): Langfuse and cap env; demo worker runs Claude Haiku 5.5; agent cost alert rule`.
 
-**Before merge (user actions, not code):** put `ANTHROPIC_API_KEY` and the `LANGFUSE_*` keys in `/opt/sevadesk/.env` on the demo server (without them `docker compose up` refuses to start: `:?`); set an Anthropic monthly spend limit (NFR-7); set Langfuse data retention to 30 days; create the Grafana alert from `infra/grafana/agent-cost-alert.md`.
+**Before merge (user actions, not code):** put `GROQ_API_KEY` and the `LANGFUSE_*` keys in `/opt/sevadesk/.env` on the demo server (`infra/demo/README.md` step 6b; without them `docker compose up` refuses to start: `:?`); no Anthropic spend limit is needed while the demo runs Groq; set Langfuse data retention to 30 days; create the Grafana alert from `infra/grafana/agent-cost-alert.md`.
 
 ---
 

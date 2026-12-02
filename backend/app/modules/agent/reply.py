@@ -146,9 +146,8 @@ def _answer_locked(
 
     # No transaction open here (AR-4).
     try:
+        # traced_reply raises AIFailed for blank text too, so text is never empty here.
         text = traced_reply(ai, REPLY_PROMPT.version, system, _turns(history), time_left).text.strip()
-        if not text:
-            raise AIFailed("blank reply")
     except AIFailed as error:
         # The error's class name only: a provider's text could quote the Customer (AD-13).
         logger.warning("agent reply failed", extra={"error": str(error), "seq": seq})

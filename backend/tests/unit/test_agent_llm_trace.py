@@ -139,3 +139,14 @@ def test_blank_secret_key_means_off(monkeypatch):
     langfuse.flush()
     assert reply == AIReply("ok", 1, 1)
     assert exporter.get_finished_spans() == ()
+
+
+def test_blank_reply_is_recorded_as_error_with_tokens(traced):
+    # Review (mattpocock): a blank reply used to be refused AFTER tracing, so Langfuse showed
+    # "ok" and the bill was lost. It is a failure, and the provider still billed it.
+    with pytest.raises(AIFailed, match="blank reply") as raised:
+        traced(StubAI(AIReply("   ", 7, 4)))
+    assert (raised.value.input_tokens, raised.value.output_tokens) == (7, 4)
+    span = generation(traced.exporter)
+    assert span.attributes["langfuse.observation.level"] == "ERROR"
+    assert json.loads(span.attributes["langfuse.observation.usage_details"]) == {"input": 7, "output": 4}
