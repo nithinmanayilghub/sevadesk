@@ -7,6 +7,7 @@ dependencies = [
     "alembic==1.20.1",
     "anthropic==2.3.0",
     "fastapi==0.162.0",
+    "langfuse==5.1.0",
     "openai==3.42.0",
     "opentelemetry-exporter-otlp-proto-http==1.45.2",
     "opentelemetry-instrumentation-fastapi==0.66b2",
