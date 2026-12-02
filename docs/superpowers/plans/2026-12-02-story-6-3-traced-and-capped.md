@@ -25,7 +25,7 @@
 - Langfuse config lives in `Settings` (`langfuse_public_key`, `langfuse_secret_key: SecretStr`, `langfuse_base_url`). A missing OR blank public key = Langfuse off; the reply still works.
 - **Address masking (user decision, 2026-12-02): accept + record.** The regex masks phone numbers; a free-text address in a Customer turn is not found. Record this in `docs/learning/gaps.md` and the PR body; set Langfuse project data retention to 30 days; Story 6.4 masks fields named like `address` in tool arguments.
 - Claude adapter: `output_config={"effort": "low"}` (a 1–3 sentence chat reply; Haiku 5.5 thinks by default at `medium`, and thinking tokens count against `max_tokens`). `AI_MAX_TOKENS` rises to 4096 so thinking cannot cut a reply short.
-- Demo worker: `AI_PROVIDER=claude`, `AI_MODEL=claude-haiku-5-5`, keys required with `${VAR:?...}`. Staging stays `fake` (no AI key secret there; out of scope).
+- Demo worker: ~~Claude Haiku 5.5~~ **Groq** (`AI_PROVIDER=groq`, `AI_MODEL=llama-3.3-70b-versatile`) — user decision 2026-12-02: $0 cost; Groq allowed in `demo`; AD-11 and project-seed updated; the Chat Page shows "This is a demo. Please do not type real personal details." when the API says `demo: true` (`APP_ENV=demo` on backend and worker). Keys required with `${VAR:?...}`. Staging stays `fake`.
 - Out of scope: FR-19 language evals (Story 7.2), the 4-tool-call cap (Story 6.4), the Handoff copy for agent-triggered handoffs (Story 6.7).
 
 ## Review Focus

@@ -1,6 +1,8 @@
-# The Groq adapter (story 6.1, AD-11): free-tier AI for local development only.
+# The Groq adapter (story 6.1, AD-11): free-tier AI for local development and the public demo.
 # Groq speaks the OpenAI API, so this file uses the openai SDK with Groq's address.
-# It refuses to start outside local/dev (NFR-7): Groq's free tier must never see real data.
+# It refuses to start outside local/dev/demo (NFR-7): Groq's free tier must never see real
+# Customer data. The demo holds test chats only, and its Chat Page warns visitors not to type real
+# personal details (story 6.3). Staging and production never run Groq.
 import openai
 
 from app.core.settings import get_settings
@@ -15,7 +17,7 @@ from app.modules.agent.ai import (
 )
 
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
-ALLOWED_ENVS = frozenset({"local", "dev"})
+ALLOWED_ENVS = frozenset({"local", "dev", "demo"})
 
 
 class GroqAI:
@@ -23,7 +25,7 @@ class GroqAI:
         settings = get_settings()
         # First, before anything else: a missing APP_ENV is "not allowed" too (fail closed).
         if settings.app_env not in ALLOWED_ENVS:
-            raise AIConfigError("The Groq adapter runs only when APP_ENV is local or dev.")
+            raise AIConfigError("The Groq adapter runs only when APP_ENV is local, dev, or demo.")
         self.model_id = model_id
         api_key = settings.groq_api_key.get_secret_value() if settings.groq_api_key else None
         # No auto-retry (AR-12). The time limit is set per call, in reply().

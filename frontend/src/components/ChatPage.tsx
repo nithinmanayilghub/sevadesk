@@ -19,14 +19,24 @@ type ChatPageOut = components["schemas"]["ChatPageOut"];
 
 export function ChatPage({ slug }: { slug: string }) {
   // A new slug loads again (useLoad's inputs). A 404 means no Business has this slug.
-  const state = useLoad(() => api.GET("/api/v1/chat/{chat_slug}", { params: { path: { chat_slug: slug } } }), [slug]);
+  const state = useLoad(
+    () =>
+      api.GET("/api/v1/chat/{chat_slug}", {
+        params: { path: { chat_slug: slug } },
+      }),
+    [slug],
+  );
 
   return (
     // max-w-md + px-page-x: one narrow column that fits a 360 px phone.
     <main className="mx-auto flex w-full max-w-md flex-col gap-6 px-page-x py-8">
       {state.status === "loading" && (
         // Skeleton while we wait (UX-DR25).
-        <div aria-busy="true" aria-label="Loading" className="flex flex-col gap-3">
+        <div
+          aria-busy="true"
+          aria-label="Loading"
+          className="flex flex-col gap-3"
+        >
           <div className="h-8 w-2/3 animate-pulse rounded-lg bg-muted" />
           <div className="h-24 animate-pulse rounded-lg bg-muted" />
         </div>
@@ -34,7 +44,9 @@ export function ChatPage({ slug }: { slug: string }) {
 
       {state.status === "not_found" && (
         <div className="flex flex-col gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">Chat page not found</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            Chat page not found
+          </h1>
           <p className="text-muted-foreground">Check the link and try again.</p>
         </div>
       )}
@@ -63,8 +75,12 @@ function Ready({ slug, page }: { slug: string; page: ChatPageOut }) {
   return (
     <>
       <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{page.business_name}</h1>
-        {!page.taking_requests && <p className="text-muted-foreground">Not taking requests yet</p>}
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {page.business_name}
+        </h1>
+        {!page.taking_requests && (
+          <p className="text-muted-foreground">Not taking requests yet</p>
+        )}
       </div>
 
       {/* Mobile only (md:hidden): on a wide screen the list always shows. */}
@@ -89,16 +105,25 @@ function Ready({ slug, page }: { slug: string; page: ChatPageOut }) {
           <ul className="flex flex-col divide-y">
             {/* Keyed by position: two Services may share a name, and the page gets no ids. */}
             {page.services.map((service, index) => (
-              <li key={index} className="flex min-h-11 items-center justify-between gap-3 py-2">
+              <li
+                key={index}
+                className="flex min-h-11 items-center justify-between gap-3 py-2"
+              >
                 <span className="flex flex-col">
                   <span className="font-medium">{service.name}</span>
-                  <span className="text-sm text-muted-foreground">{formatDuration(service.duration_minutes)}</span>
+                  <span className="text-sm text-muted-foreground">
+                    {formatDuration(service.duration_minutes)}
+                  </span>
                 </span>
-                <span className="font-medium whitespace-nowrap">from {formatRupees(service.price_paise)}</span>
+                <span className="font-medium whitespace-nowrap">
+                  from {formatRupees(service.price_paise)}
+                </span>
               </li>
             ))}
           </ul>
-          <p className="text-sm text-muted-foreground">Final price after inspection. Parts extra.</p>
+          <p className="text-sm text-muted-foreground">
+            Final price after inspection. Parts extra.
+          </p>
         </section>
       )}
 
@@ -106,6 +131,7 @@ function Ready({ slug, page }: { slug: string; page: ChatPageOut }) {
         slug={slug}
         businessName={page.business_name}
         takingRequests={page.taking_requests}
+        demo={page.demo}
         onHasMessages={setHasMessages}
       />
     </>

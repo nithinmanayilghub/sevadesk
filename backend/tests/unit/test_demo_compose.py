@@ -10,8 +10,8 @@ SECRET_KEYS = (
     "DATABASE_URL",
     "OTLP_EXPORT_ENDPOINT",
     "OTLP_EXPORT_AUTH",
-    # Story 6.3: the real AI and Langfuse.
-    "ANTHROPIC_API_KEY",
+    # Story 6.3: the demo AI (Groq) and Langfuse.
+    "GROQ_API_KEY",
     "LANGFUSE_PUBLIC_KEY",
     "LANGFUSE_SECRET_KEY",
 )
@@ -89,11 +89,11 @@ def test_demo_secrets_are_not_committed():
     assert not (DEMO_DIR / ".env").exists()
 
 
-# Behaviour (story 6.3): the demo Agent runs Claude Haiku 5.5, now that the daily cap exists.
-def test_demo_worker_runs_claude_haiku():
+# Behaviour (story 6.3): the demo Agent runs Groq (free tier), now that the daily cap exists.
+def test_demo_worker_runs_groq():
     block = _service_block("worker")
-    assert "AI_PROVIDER: claude" in block
-    assert "AI_MODEL: claude-haiku-5-5" in block
+    assert "AI_PROVIDER: groq" in block
+    assert "AI_MODEL: llama-3.3-70b-versatile" in block
     assert "AGENT_DAILY_CAP: 200" in block  # NFR-7
     assert "until story 6.3" not in _text()
 
@@ -102,5 +102,10 @@ def test_demo_worker_runs_claude_haiku():
 # failing on every Customer Message ("${VAR:?...}" stops docker compose with a message).
 def test_demo_worker_needs_its_keys():
     block = _service_block("worker")
-    for key in ("ANTHROPIC_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
+    for key in ("GROQ_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
         assert f"{key}: ${{{key}:?" in block, key
+
+
+# Behaviour (story 6.3): the backend knows it is the demo too, so the Chat Page can warn visitors.
+def test_demo_backend_and_worker_know_they_are_the_demo():
+    assert "APP_ENV: demo" in _anchor_block("x-backend")

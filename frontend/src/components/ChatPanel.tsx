@@ -27,11 +27,14 @@ export function ChatPanel({
   slug,
   businessName,
   takingRequests,
+  demo,
   onHasMessages,
 }: {
   slug: string;
   businessName: string;
   takingRequests: boolean;
+  // The public demo (story 6.3): its AI is Groq's free tier, so the notice asks for no real details.
+  demo: boolean;
   onHasMessages: (has: boolean) => void;
 }) {
   // Load, poll every 5 s, merge, and sends: all in useLiveThread (shared with the Inbox). It
@@ -44,7 +47,9 @@ export function ChatPanel({
             params: { path: { chat_slug: slug }, query: { cursor } },
             signal,
           })
-        : api.GET("/api/v1/chat/{chat_slug}/messages", { params: { path: { chat_slug: slug } } }),
+        : api.GET("/api/v1/chat/{chat_slug}/messages", {
+            params: { path: { chat_slug: slug } },
+          }),
     post: (body, clientMessageId) =>
       api.POST("/api/v1/chat/{chat_slug}/messages", {
         params: { path: { chat_slug: slug } },
@@ -82,7 +87,12 @@ export function ChatPanel({
               label={authorLabel(entry.message.author_type, businessName)}
             />
           ) : (
-            <SentBubble key={entry.item.clientMessageId} item={entry.item} authorType="customer" onRetry={thread.retry} />
+            <SentBubble
+              key={entry.item.clientMessageId}
+              item={entry.item}
+              authorType="customer"
+              onRetry={thread.retry}
+            />
           ),
         )}
       </ol>
@@ -90,7 +100,11 @@ export function ChatPanel({
       <TypingIndicator pending={thread.replyPending} />
 
       {thread.status === "loading" && (
-        <div aria-busy="true" aria-label="Loading chat" className="h-24 animate-pulse rounded-xl bg-muted" />
+        <div
+          aria-busy="true"
+          aria-label="Loading chat"
+          className="h-24 animate-pulse rounded-xl bg-muted"
+        />
       )}
 
       {thread.status === "failed" && (
@@ -108,12 +122,25 @@ export function ChatPanel({
         <>
           {/* The DPDP notice (India's data protection law), before the first Message (NFR-8). */}
           {!hasMessages && (
-            <p className="text-sm text-muted-foreground">
-              We collect your name, phone, and address only to book your job. {businessName} can delete them on
-              request.
-            </p>
+            <>
+              <p className="text-sm text-muted-foreground">
+                We collect your name, phone, and address only to book your job.{" "}
+                {businessName} can delete them on request.
+              </p>
+              {/* The public demo (story 6.3): its AI is a free tier that must not get real details. */}
+              {demo && (
+                <p className="text-sm text-muted-foreground">
+                  This is a demo. Please do not type real personal details.
+                </p>
+              )}
+            </>
           )}
-          <Composer id="chat-message" label="Message" placeholder="Type a message…" onSend={thread.send} />
+          <Composer
+            id="chat-message"
+            label="Message"
+            placeholder="Type a message…"
+            onSend={thread.send}
+          />
         </>
       )}
     </section>

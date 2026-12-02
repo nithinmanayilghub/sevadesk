@@ -132,3 +132,14 @@ def test_deactivating_the_only_service_stops_requests(sign_up_owner, client):
     page = _chat_page(client, slug)
     assert page["taking_requests"] is False
     assert page["services"] == []
+
+
+@pytest.mark.parametrize(("app_env", "demo"), [(None, False), ("local", False), ("demo", True)])
+def test_chat_page_says_when_it_is_the_demo(sign_up_owner, client, monkeypatch, app_env, demo):
+    # Story 6.3: the public demo's AI is Groq's free tier, so its Chat Page warns visitors not to
+    # type real personal details. Only APP_ENV=demo turns the warning on.
+    from app.core.settings import get_settings
+
+    monkeypatch.setattr(get_settings(), "app_env", app_env)
+    owner, _ = sign_up_owner()
+    assert _chat_page(client, _setup(owner)["chat_slug"])["demo"] is demo

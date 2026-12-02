@@ -85,16 +85,18 @@ def test_get_ai_picks_fake(env):
     assert isinstance(get_ai(), FakeAI)
 
 
-@pytest.mark.parametrize("app_env", [None, "demo", "staging"])
-def test_groq_refuses_outside_local_and_dev(env, app_env):
+@pytest.mark.parametrize("app_env", [None, "staging", "production"])
+def test_groq_refuses_outside_local_dev_and_demo(env, app_env):
     if app_env:
         env.setenv("APP_ENV", app_env)
     with pytest.raises(AIConfigError):
         GroqAI("some-model", client=SimpleNamespace())
 
 
-@pytest.mark.parametrize("app_env", ["local", "dev"])
-def test_groq_starts_in_local_and_dev(env, app_env):
+@pytest.mark.parametrize("app_env", ["local", "dev", "demo"])
+def test_groq_starts_in_local_dev_and_demo(env, app_env):
+    # Story 6.3: the public demo runs Groq too; its Chat Page warns visitors not to type real
+    # personal details. Staging and production still refuse (fail closed).
     env.setenv("APP_ENV", app_env)
     assert GroqAI("some-model", client=SimpleNamespace()).model_id == "some-model"
 

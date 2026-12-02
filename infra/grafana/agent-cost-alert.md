@@ -1,9 +1,14 @@
 # Agent daily cost alert (story 6.3, NFR-7)
 
 A Grafana alert that fires when the Agent's AI spend in the last 24 hours goes above **$0.25**.
+
+**Today the demo runs Groq's free tier, so every `cost_usd` is 0 and this alert stays quiet.** Create it
+anyway: it guards the day the demo (or any environment) moves to a paid model such as Claude.
+The price table is `backend/app/modules/agent/pricing.py`; a model not in it counts as $0.
+
 It is the second guard on cost. The first guard is the daily AI-call cap per Business
-(`AGENT_DAILY_CAP`, in `backend/app/modules/agent/cap.py`). The third guard is the monthly spend
-limit in the Anthropic Console.
+(`AGENT_DAILY_CAP`, in `backend/app/modules/agent/cap.py`). The third guard, for a paid model, is
+the provider's monthly spend limit (for Claude: the Anthropic Console).
 
 ## Where the numbers come from
 

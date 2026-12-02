@@ -11,6 +11,8 @@ x-backend: &backend
     DATABASE_URL: ${DATABASE_URL:?set in .env}
     REDIS_URL: redis://valkey:6379/0
     OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    # Story 6.3: the backend knows it is the demo too, so the Chat Page warns visitors.
+    APP_ENV: demo
 
 services:
   valkey:
@@ -46,15 +48,15 @@ services:
     command: ["saq", "app.worker.settings"]
     # The shared env PLUS the Agent's AI (story 6.1). "<<:" merges the anchored map; a plain
     # environment block here would REPLACE it (YAML merges are shallow) and lose DATABASE_URL.
-    # Story 6.3: real Claude, now that each Business has a daily AI-call cap (NFR-7).
+    # Story 6.3: a real AI, now that each Business has a daily AI-call cap (NFR-7). Groq's free
+    # tier: $0, and the Chat Page warns visitors not to type real personal details (AD-11).
     # "${VAR:?...}": without the key, docker compose refuses to start (fail loud at deploy),
     # instead of a worker that fails on every Customer Message.
     environment:
       <<: *backend_env
-      APP_ENV: demo
-      AI_PROVIDER: claude
-      AI_MODEL: claude-haiku-5-5
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set in .env}
+      AI_PROVIDER: groq
+      AI_MODEL: llama-3.3-70b-versatile
+      GROQ_API_KEY: ${GROQ_API_KEY:?set in .env}
       # Langfuse records each AI call (masked). The base URL may stay empty: Langfuse Cloud (EU).
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?set in .env}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?set in .env}
