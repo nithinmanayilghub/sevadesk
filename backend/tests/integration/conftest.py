@@ -1,4 +1,5 @@
 # Integration test fixtures: a real Postgres in Docker, migrated, plus an API client.
+import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -253,8 +254,9 @@ def chat(sign_up_owner):
         def conversation_id(self) -> uuid.UUID:
             return conversation_of(business_id).id
 
-        def answer(self, seq: int, ai=None):
-            return reply.answer(business_id, self.conversation_id, seq, ai or FakeAI())
+        def answer(self, seq: int, ai=None, started: float | None = None):
+            # started: when the job started (epoch seconds). Default: now, as for a fresh job.
+            return reply.answer(business_id, self.conversation_id, seq, ai or FakeAI(), started or time.time())
 
         def agent_bodies(self) -> list[str]:
             return [m.body for m in messages(self.conversation_id) if m.author_type == "agent"]

@@ -1,21 +1,30 @@
-# The Agent's reply job (story 6.1, AD-7, AR-12): the body of the worker's agent_reply.
+# The Agent's reply job (stories 6.1, 6.2, AD-7, AR-12): the body of the worker's agent_reply.
 #
 # The steps, and why:
 # 0. Quick check, no lock: a job whose Message is already superseded stops at once.
 # 1. Take a Redis lock for this Conversation, so only ONE reply job runs per chat at a time.
-#    A second job (a newer Customer Message) WAITS here until the first one ends.
-# 2. Transaction 1: read the chat. inbox says None if this job must not answer (a person has
+#    A second job (a newer Customer Message) WAITS here until the first one ends. The wait
+#    ends LOCK_WAIT_SECONDS after the job STARTED, so time spent in the queue counts too.
+# 2. Start the turn clock: TURN_DEADLINE_SECONDS from getting the lock (AR-12).
+# 3. Transaction 1: read the chat. inbox says None if this job must not answer (a person has
 #    the chat, or a newer Customer Message exists, or it is already answered).
-# 3. Call the AI with NO transaction open (AR-4): a slow AI must not hold a database connection.
-# 4. Transaction 2: save the reply. inbox checks again under the row lock, because things may
-#    have changed during step 3. If a newer Message came in, this reply is dropped: the newer
+# 4. Call the AI with NO transaction open (AR-4): a slow AI must not hold a database connection.
+#    The AI gets only the time left in the turn.
+# 5. Transaction 2: save the reply. inbox checks again under the row lock, because things may
+#    have changed during step 4. If a newer Message came in, this reply is dropped: the newer
 #    job answers ALL the Messages (AR-12). So close Messages get ONE reply.
+#
+# If the Agent cannot answer (the AI failed, the turn ran out, or the lock stayed busy), the
+# Customer gets the FR-22 fallback and a person gets the chat (story 6.2). The fallback uses
+# the same database check as a real reply, so it lands at most once, and never during a Handoff.
 #
 # This function is an entry point, like a web request: it owns its transactions (AD-15).
 import logging
+import time
 import uuid
 
 import redis
+from opentelemetry import trace
 from sqlalchemy.orm import Session
 
 from app.core.db import get_engine
@@ -29,14 +38,18 @@ from app.modules.inbox.schemas import MessageOut
 
 logger = logging.getLogger(__name__)
 
-# The lock frees itself after 30 s, so a worker that dies holding it blocks the chat for 30 s at most.
+# The lock frees itself after 30 s, so a worker that dies holding it blocks the chat for 30 s at
+# most. 30 s is above the longest job (10 s lock wait + 9 s turn), so a live job never loses it.
 LOCK_TTL_SECONDS = 30
-# A waiting job waits LONGER than the TTL: it always gets the lock once a dead holder's TTL
-# ends. If it waited less, it could give up, and the holder would drop its reply because of
-# the waiter's newer Message: nobody would answer. Read at call time, so tests can shorten it.
-LOCK_WAIT_SECONDS = 35
-# One agent turn's time budget (AR-12).
+# How long a job waits for the lock, counted from when the job STARTED. A waiter that gives up
+# writes the fallback (the holder will drop its reply, because the waiter's Message is newer),
+# so nobody is left unanswered. The three values below are read at call time, so tests can
+# shorten them.
+LOCK_WAIT_SECONDS = 10.0
+# One agent turn's time budget (AR-12), counted from getting the lock.
 TURN_DEADLINE_SECONDS = 9.0
+# With less time left than this, the AI call is skipped: it could not finish, and it costs money.
+MIN_AI_SECONDS = 1.0
 
 
 def lock_key(business_id: uuid.UUID, conversation_id: uuid.UUID) -> str:
@@ -49,29 +62,53 @@ def _turns(history: list[MessageOut]) -> list[Turn]:
     return [Turn("customer" if m.author_type == "customer" else "business", m.body) for m in history]
 
 
-def answer(business_id: uuid.UUID, conversation_id: uuid.UUID, seq: int, ai: AIModel) -> MessageOut | None:
-    """Answer every Customer Message up to seq. Returns the saved reply, or None if nothing
-    was saved (not owed, dropped, lock busy, or the AI failed). Logs never hold Message text."""
+def answer(
+    business_id: uuid.UUID, conversation_id: uuid.UUID, seq: int, ai: AIModel, job_started_at: float
+) -> MessageOut | None:
+    """Answer every Customer Message up to seq. job_started_at is when the job started (epoch
+    seconds). Returns the saved reply, the saved fallback, or None (not owed, or dropped for a
+    newer Message). Logs never hold Message text (AD-13)."""
     # Step 0, no lock: is a reply still owed by THIS job? If a newer Customer Message exists,
-    # stop now instead of waiting up to 35 s in a worker slot (slots are shared by every
-    # Business). Safe: the newest job always waits, so somebody still answers.
+    # stop now instead of waiting in a worker slot (slots are shared by every Business).
+    # Safe: the newest job always waits, so somebody still answers.
     if not _still_owed(business_id, conversation_id, seq):
         return None
     lock = get_redis().lock(lock_key(business_id, conversation_id), timeout=LOCK_TTL_SECONDS)
-    if not lock.acquire(blocking_timeout=LOCK_WAIT_SECONDS):
+    wait = max(0.0, job_started_at + LOCK_WAIT_SECONDS - time.time())
+    if not lock.acquire(blocking_timeout=wait):
         logger.warning("agent lock busy", extra={"seq": seq})
-        return None
+        return fallback_if_still_owed(business_id, conversation_id, seq, "lock_busy")
     try:
+        turn_deadline = time.monotonic() + TURN_DEADLINE_SECONDS
         # One tenant scope for both transactions: the reply's version bump reads it (core/versions.py).
         with tenant_scope(business_id):
-            return _answer_locked(conversation_id, seq, ai)
+            outcome = _answer_locked(conversation_id, seq, ai, turn_deadline)
+        if isinstance(outcome, str):  # a fallback reason: the Agent could not answer
+            # Still holding the lock: no other job for this chat runs while the fallback saves.
+            return fallback_if_still_owed(business_id, conversation_id, seq, outcome)
+        return outcome
     finally:
         try:
             lock.release()
         except redis.exceptions.LockError:
-            # The TTL ran out first (the job took over 30 s). Nothing to undo: the saves
-            # are guarded by the database checks, not by the lock.
+            # The TTL ran out first. Nothing to undo: the saves are guarded by the database
+            # checks, not by the lock.
             logger.warning("agent lock expired before release", extra={"seq": seq})
+
+
+def fallback_if_still_owed(
+    business_id: uuid.UUID, conversation_id: uuid.UUID, seq: int, reason: str
+) -> MessageOut | None:
+    """Save the FR-22 fallback and start a Handoff, if a reply for seq is still owed.
+    reason says why the Agent could not answer: ai_failed, deadline, lock_busy, guard,
+    or enqueue_lost. Safe to call twice: the second call saves nothing."""
+    with tenant_scope(business_id), Session(get_engine()) as session, session.begin():
+        saved = inbox_service.save_fallback_reply(session, conversation_id, seq)
+    if saved is not None:
+        # WARNING for every reason: each one means the Customer got no AI answer.
+        logger.warning("agent fallback saved", extra={"seq": seq, "reason": reason})
+        trace.get_current_span().add_event("agent.fallback", {"reason": reason})
+    return saved
 
 
 def _still_owed(business_id: uuid.UUID, conversation_id: uuid.UUID, seq: int) -> bool:
@@ -79,7 +116,8 @@ def _still_owed(business_id: uuid.UUID, conversation_id: uuid.UUID, seq: int) ->
         return inbox_service.agent_history(session, conversation_id, seq) is not None
 
 
-def _answer_locked(conversation_id: uuid.UUID, seq: int, ai: AIModel) -> MessageOut | None:
+def _answer_locked(conversation_id: uuid.UUID, seq: int, ai: AIModel, turn_deadline: float) -> MessageOut | str | None:
+    """Returns the saved reply, None (not owed / dropped), or a fallback reason (a str)."""
     # Transaction 1: read. Commits (and frees the connection) before the AI call.
     with Session(get_engine()) as session, session.begin():
         history = inbox_service.agent_history(session, conversation_id, seq)
@@ -87,16 +125,19 @@ def _answer_locked(conversation_id: uuid.UUID, seq: int, ai: AIModel) -> Message
             return None  # not owed any more: no AI call, no cost
         system = REPLY_PROMPT.render(business_service.business_name(session))
 
+    time_left = turn_deadline - time.monotonic()
+    if time_left < MIN_AI_SECONDS:
+        return "deadline"  # too little time for a real answer: skip the AI call and its cost
+
     # No transaction open here (AR-4).
     try:
-        text = ai.reply(system, _turns(history), timeout_seconds=TURN_DEADLINE_SECONDS).strip()
+        text = ai.reply(system, _turns(history), timeout_seconds=time_left).strip()
         if not text:
             raise AIFailed("blank reply")
     except AIFailed as error:
         # The error's class name only: a provider's text could quote the Customer (AD-13).
-        # Story 6.2 adds the fallback message and the Handoff here.
         logger.warning("agent reply failed", extra={"error": str(error), "seq": seq})
-        return None
+        return "ai_failed"
 
     # Transaction 2: save, if still allowed. Checked again under the row lock.
     with Session(get_engine()) as session, session.begin():

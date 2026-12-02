@@ -43,7 +43,14 @@ async def agent_reply(
         # reply.answer blocks (database, Redis lock, AI call), so it runs in a thread: the
         # worker's event loop stays free for the heartbeat and other jobs. to_thread copies
         # the context, so the database and AI spans join this job's span.
-        await asyncio.to_thread(reply.answer, uuid.UUID(business_id), uuid.UUID(conversation_id), seq, get_ai())
+        # A thread cannot be stopped: after a SAQ timeout cancels this job, the thread may still
+        # finish its AI call. That is safe only because save_agent_reply checks again under the
+        # row lock, and the guard's fallback has moved the chat to Handoff by then (story 6.2).
+        # The lock wait counts from when the job started (SAQ stores epoch milliseconds).
+        started_at = ctx["job"].started / 1000
+        await asyncio.to_thread(
+            reply.answer, uuid.UUID(business_id), uuid.UUID(conversation_id), seq, get_ai(), started_at
+        )
 
 
 async def startup(ctx: dict) -> None:
