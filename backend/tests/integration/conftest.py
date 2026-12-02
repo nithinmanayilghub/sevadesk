@@ -227,3 +227,38 @@ def invite_member(make_client):
         return Member(client=member, email=email, membership_id=membership_id_for_email(email))
 
     return invite
+
+
+@pytest.fixture
+def chat(sign_up_owner):
+    """A Business with one visitor, for the Agent tests (stories 6.1, 6.2).
+    chat.send(body) sends one Customer Message; chat.answer(seq) runs the reply job's body."""
+    # Imported here, not at the top: these test files import this conftest (no import loop).
+    from tests.integration.test_chat_poll import conversation_of
+    from tests.integration.test_inbox_reply import messages
+    from tests.integration.test_inbox_service import send
+
+    from app.core.tokens import new_token
+    from app.modules.agent import reply
+    from app.modules.agent.adapters.fake import FakeAI
+
+    _, business_id = sign_up_owner()
+    token = new_token()
+
+    class Chat:
+        def send(self, body: str) -> None:
+            send(business_id, token, body)
+
+        @property
+        def conversation_id(self) -> uuid.UUID:
+            return conversation_of(business_id).id
+
+        def answer(self, seq: int, ai=None):
+            return reply.answer(business_id, self.conversation_id, seq, ai or FakeAI())
+
+        def agent_bodies(self) -> list[str]:
+            return [m.body for m in messages(self.conversation_id) if m.author_type == "agent"]
+
+    chat = Chat()
+    chat.business_id = business_id
+    return chat

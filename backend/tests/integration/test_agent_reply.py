@@ -5,17 +5,13 @@ import asyncio
 import logging
 import threading
 import time
-import uuid
 
 import pytest
 from opentelemetry import trace
-from tests.integration.test_chat_poll import conversation_of
-from tests.integration.test_inbox_reply import messages, take_over
-from tests.integration.test_inbox_service import send
+from tests.integration.test_inbox_reply import take_over
 
 from app.core.jobs import job_context
 from app.core.redis_client import get_redis
-from app.core.tokens import new_token
 from app.modules.agent import reply
 from app.modules.agent.adapters.fake import FakeAI
 from app.modules.agent.ai import AIFailed
@@ -33,31 +29,6 @@ class StubAI:
         if self.text is None:
             raise AIFailed("APITimeoutError")
         return self.text
-
-
-@pytest.fixture
-def chat(sign_up_owner):
-    """A Business with one visitor. chat.send(body) sends one Customer Message."""
-    _, business_id = sign_up_owner()
-    token = new_token()
-
-    class Chat:
-        def send(self, body: str) -> None:
-            send(business_id, token, body)
-
-        @property
-        def conversation_id(self) -> uuid.UUID:
-            return conversation_of(business_id).id
-
-        def answer(self, seq: int, ai=None):
-            return reply.answer(business_id, self.conversation_id, seq, ai or FakeAI())
-
-        def agent_bodies(self) -> list[str]:
-            return [m.body for m in messages(self.conversation_id) if m.author_type == "agent"]
-
-    chat = Chat()
-    chat.business_id = business_id
-    return chat
 
 
 def test_reply_is_saved_and_labelled_agent(chat):
