@@ -152,3 +152,14 @@ def test_enqueue_returns_false_on_failure(job_queue, monkeypatch):
     assert asyncio.run(jobs.enqueue("trace_ping")) is True
     monkeypatch.setattr(job_queue, "enqueue", broken)
     assert asyncio.run(jobs.enqueue("trace_ping")) is False
+
+
+def test_guard_lookup_failure_still_enqueues_both(client, shop, job_queue, monkeypatch):
+    # Valkey fails while we look for an old guard: the send must still get its reply job and guard.
+    async def broken(key):
+        raise ConnectionError("valkey blip")
+
+    monkeypatch.setattr(job_queue, "job", broken)
+    post(client, shop.slug, "one")
+    assert len(job_queue.jobs(AGENT_REPLY_JOB)) == 1
+    assert len(job_queue.jobs(AGENT_REPLY_GUARD_JOB)) == 1
