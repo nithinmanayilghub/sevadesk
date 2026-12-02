@@ -1,5 +1,5 @@
 # The SAQ background worker: a heartbeat every 10 s, the trace_ping job, and the Agent's
-# agent_reply job (story 6.1). Run: saq app.worker.settings
+# agent_reply job (story 6.1), and its guard (story 6.2). Run: saq app.worker.settings
 import asyncio
 import logging
 import uuid
@@ -53,6 +53,24 @@ async def agent_reply(
         )
 
 
+async def agent_reply_guard(
+    ctx: dict,
+    *,
+    business_id: str,
+    conversation_id: str,
+    seq: int,
+    traceparent: str | None = None,
+    request_id: str | None = None,
+) -> None:
+    # The name must match core.jobs.AGENT_REPLY_GUARD_JOB (story 6.2). It runs 25 s after the
+    # enqueue. If agent_reply saved nothing (its worker died, or it timed out), the Customer
+    # gets the FR-22 fallback now. If a reply was saved, the shared check makes this a no-op.
+    with job_span("agent_reply_guard", traceparent, request_id):
+        await asyncio.to_thread(
+            reply.fallback_if_still_owed, uuid.UUID(business_id), uuid.UUID(conversation_id), seq, "guard"
+        )
+
+
 async def startup(ctx: dict) -> None:
     setup_telemetry("sevadesk-worker")  # first, so every log line after this is JSON
     ctx["redis"] = redis.asyncio.Redis.from_url(get_settings().redis_url)
@@ -69,7 +87,7 @@ async def shutdown(ctx: dict) -> None:
 # SAQ reads this dict. The cron's 6th field is seconds: "*/10" = every 10 s.
 settings = {
     "queue": Queue.from_url(get_settings().redis_url),
-    "functions": [trace_ping, agent_reply],
+    "functions": [trace_ping, agent_reply, agent_reply_guard],
     "cron_jobs": [CronJob(write_heartbeat, cron="* * * * * */10")],
     "startup": startup,
     "shutdown": shutdown,

@@ -1,6 +1,8 @@
 # The FR-22 fallback (story 6.2, AR-12, AR-15): when the Agent cannot answer, the Customer gets
 # "We got your message. The team will reply soon." and the chat goes to a person (Handoff).
 # One inbox function writes it, under the same check as a real reply, so it lands at most once.
+import asyncio
+import logging
 import uuid
 
 from sqlalchemy.orm import Session
@@ -72,3 +74,34 @@ def test_poll_after_fallback_stops_still_working(make_client, sign_up_owner):
     answer = poll(customer, slug)
     assert answer["snapshot"] == {"conversation_state": "handoff", "reply_pending": False}
     assert [(m["author_type"], m["body"]) for m in answer["messages"]][-1] == ("system", FR22)
+
+
+def run_guard(chat, seq: int) -> None:
+    """Run the worker's guard job, as SAQ would 25 s after the enqueue."""
+    from app import worker
+
+    assert worker.agent_reply_guard in worker.settings["functions"]  # the worker knows the job
+    asyncio.run(
+        worker.agent_reply_guard(
+            {}, business_id=str(chat.business_id), conversation_id=str(chat.conversation_id), seq=seq
+        )
+    )
+
+
+def test_guard_sends_fallback_when_job_never_ran(chat, caplog):
+    # The crash case: the worker died, so agent_reply never saved anything. The guard answers.
+    chat.send("one")
+    with caplog.at_level(logging.WARNING):
+        run_guard(chat, 1)
+    assert system_bodies(chat.conversation_id) == [FR22]
+    assert row(chat.conversation_id).state == "handoff"
+    assert [r.reason for r in caplog.records if r.getMessage() == "agent fallback saved"] == ["guard"]
+
+
+def test_guard_after_reply_saves_nothing(chat):
+    # The normal case: the Agent already answered, so the guard does nothing.
+    chat.send("one")
+    assert chat.answer(1) is not None
+    run_guard(chat, 1)
+    assert system_bodies(chat.conversation_id) == []
+    assert row(chat.conversation_id).state == "agent"

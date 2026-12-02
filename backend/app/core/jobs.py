@@ -16,9 +16,16 @@ TRACE_PING_JOB = "trace_ping"
 
 # The Agent's reply to a Customer Message (story 6.1, AR-12). The name must match worker.agent_reply.
 AGENT_REPLY_JOB = "agent_reply"
-# SAQ stops a job after this many seconds. Room for the worst case: 35 s waiting for the
-# Conversation lock + 15 s for the AI + the two short transactions. Story 6.2 sets the 9 s turn deadline.
-AGENT_REPLY_TIMEOUT_SECONDS = 75
+# SAQ stops a job after this many seconds: 10 s lock wait + 9 s turn + the two short
+# transactions + a margin (story 6.2). It ends before the guard below fires.
+AGENT_REPLY_TIMEOUT_SECONDS = 22
+
+# The guard (story 6.2): enqueued with every agent_reply, it runs 25 s later. If no reply was
+# saved by then (the worker died, or the job timed out), it sends the FR-22 fallback. The name
+# must match worker.agent_reply_guard. A rerun is safe: the shared check saves at most one fallback.
+AGENT_REPLY_GUARD_JOB = "agent_reply_guard"
+AGENT_REPLY_GUARD_DELAY_SECONDS = 25
+AGENT_REPLY_GUARD_RETRIES = 3
 
 
 def job_context() -> dict[str, str | None]:
@@ -35,10 +42,14 @@ def get_queue() -> Queue:
     return Queue.from_url(get_settings().redis_url)
 
 
-async def enqueue(job_name: str, **kwargs) -> None:
-    """Send a job to the worker. Run it AFTER the commit (e.g. as a FastAPI background task)."""
+async def enqueue(job_name: str, **kwargs) -> bool:
+    """Send a job to the worker. Run it AFTER the commit (e.g. as a FastAPI background task).
+    Returns True if sent (a duplicate key counts as sent: SAQ ignores it without an error),
+    False if the queue could not be reached."""
     try:
         await get_queue().enqueue(job_name, **kwargs)
     except Exception:
         # The response is already sent, so we cannot report this to the client. Log it instead.
         logger.exception("enqueue failed", extra={"job": job_name})
+        return False
+    return True

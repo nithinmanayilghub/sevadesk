@@ -73,6 +73,12 @@ class FakeQueue:
     async def enqueue(self, job_name, **kwargs):
         self.calls.append((job_name, kwargs))
 
+    async def job(self, key):
+        return None  # no waiting job to replace (story 6.2: give back looks for an old guard)
+
+    async def abort(self, job, error):
+        raise AssertionError("FakeQueue.job() never returns a job, so nothing is aborted")
+
     def jobs(self, name: str) -> list[dict]:
         """The kwargs of every enqueued job with this name, oldest first."""
         return [kwargs for job_name, kwargs in self.calls if job_name == name]

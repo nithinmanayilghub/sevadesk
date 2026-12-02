@@ -15,6 +15,7 @@
 #
 # Lock order: the Channel takes its own locks first (webchat: the visitor-token row), then
 # returns the Conversation row locked. Any new flow takes them in the same order.
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import date
@@ -23,7 +24,7 @@ from opentelemetry import trace
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, NotFound
-from app.core.jobs import AGENT_REPLY_TIMEOUT_SECONDS
+from app.core.jobs import AGENT_REPLY_GUARD_DELAY_SECONDS, AGENT_REPLY_GUARD_RETRIES, AGENT_REPLY_TIMEOUT_SECONDS
 from app.core.rate_limit import AttemptLimiter
 from app.core.redis_client import get_redis
 from app.core.tenancy import current_business_id
@@ -129,6 +130,22 @@ class ReplyJob:
         return {
             "key": f"{self.conversation_id}:{self.seq}",
             "timeout": AGENT_REPLY_TIMEOUT_SECONDS,
+            "business_id": str(self.business_id),
+            "conversation_id": str(self.conversation_id),
+            "seq": self.seq,
+        }
+
+    def guard_key(self) -> str:
+        # One guard per Customer Message, like the reply job. An SAQ job key (AD-3 exception).
+        return f"guard:{self.conversation_id}:{self.seq}"
+
+    def guard_enqueue_kwargs(self) -> dict:
+        # The guard waits in Valkey until "scheduled" (epoch seconds), so it still runs after
+        # a worker restart. That is why it covers a crashed worker, and a hook could not.
+        return {
+            "key": self.guard_key(),
+            "scheduled": int(time.time()) + AGENT_REPLY_GUARD_DELAY_SECONDS,
+            "retries": AGENT_REPLY_GUARD_RETRIES,
             "business_id": str(self.business_id),
             "conversation_id": str(self.conversation_id),
             "seq": self.seq,
