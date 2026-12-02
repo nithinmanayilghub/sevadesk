@@ -246,3 +246,12 @@ Plain-word meanings. Newest terms at the bottom.
 - **Superseded job** - A reply job whose Message is no longer the newest Customer Message. It stops, and the newer job answers all the Messages.
 - **`stop_reason`** - A fixed word Claude sends back to say why it stopped: `end_turn` (finished), `max_tokens` (hit the length limit, so the reply is cut off), `refusal`, and others.
 - **Typing indicator** - The three dots that show the Agent is writing. They appear only after 1 s, so a fast reply never flashes them.
+- **Fallback (FR-22)** - The fixed message "We got your message. The team will reply soon." The system saves it when the Agent cannot answer, and a person gets the chat (Handoff).
+- **Guard job** - A backup job put in Valkey with every reply job. It runs 25 s later. If no reply was saved by then, it saves the fallback. It still runs after a worker crash, because it lives in Valkey, not in the worker.
+- **Turn deadline** - The time limit for one Agent answer: 9 s, counted from getting the chat's lock.
+- **Lock wait** - How long a reply job waits for the chat's lock: 10 s, counted from the job's start. A job that gives up saves the fallback.
+- **Monotonic clock (`time.monotonic()`)** - A clock that only moves forward. Use it to measure how long something takes. The wall clock (`time.time()`) can jump when the computer fixes its time.
+- **Epoch seconds / milliseconds** - Time as a count since 1 Jan 1970. SAQ's `scheduled` uses seconds; its `queued` and `started` use milliseconds.
+- **Abort (SAQ)** - Cancel a job. For a job that waits for its scheduled time, abort removes it and frees its key.
+- **Thread pool** - A fixed set of threads that run blocking code. `asyncio.to_thread` uses the default pool: only cpu + 4 threads.
+- **Queue wait** - The time a job waits in the queue before a worker takes it. We log it as `queue_wait_ms` (NFR-3).
