@@ -126,7 +126,7 @@ def _answer_locked(conversation_id: uuid.UUID, seq: int, ai: AIModel, turn_deadl
 
     # No transaction open here (AR-4).
     try:
-        text = ai.reply(system, _turns(history), timeout_seconds=time_left).strip()
+        text = ai.reply(system, _turns(history), timeout_seconds=time_left).text.strip()
         if not text:
             raise AIFailed("blank reply")
     except AIFailed as error:

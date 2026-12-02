@@ -12,7 +12,7 @@ from app.core.settings import get_settings
 from app.modules.agent.adapters.claude import ClaudeAI
 from app.modules.agent.adapters.fake import FakeAI
 from app.modules.agent.adapters.groq import GroqAI
-from app.modules.agent.ai import AIConfigError, AIFailed, Turn, as_chat, get_ai
+from app.modules.agent.ai import AIConfigError, AIFailed, AIReply, Turn, as_chat, get_ai
 
 APP_DIR = Path(__file__).resolve().parents[2] / "app"
 # A time limit for calls whose limit the test does not check.
@@ -38,7 +38,13 @@ def env(monkeypatch):
 
 def test_fake_ai_answers_all_customer_turns_since_last_reply():
     turns = [Turn("customer", "a"), Turn("business", "b"), Turn("customer", "c"), Turn("customer", "d")]
-    assert FakeAI().reply("system", turns, timeout_seconds=T) == "Fake reply: c | d"
+    assert FakeAI().reply("system", turns, timeout_seconds=T).text == "Fake reply: c | d"
+
+
+def test_fake_ai_reports_usage():
+    # Words stand in for tokens: in = system + every turn, out = the reply. Same input, same count.
+    reply = FakeAI().reply("one two", [Turn("customer", "a b c")], timeout_seconds=T)
+    assert reply == AIReply("Fake reply: a b c", 5, 5)
 
 
 def test_fake_ai_calls_on_reply_hook():
@@ -109,19 +115,35 @@ class StubMessages:
         return self.response
 
 
-def _response(text, stop_reason="end_turn"):
-    return SimpleNamespace(stop_reason=stop_reason, content=[SimpleNamespace(type="text", text=text)])
+def _response(text, stop_reason="end_turn", input_tokens=12, output_tokens=3):
+    usage = SimpleNamespace(input_tokens=input_tokens, output_tokens=output_tokens)
+    return SimpleNamespace(stop_reason=stop_reason, content=[SimpleNamespace(type="text", text=text)], usage=usage)
+
+
+def test_claude_reports_usage():
+    # Story 6.3: the port carries the token counts, so the cost can be worked out.
+    ai = ClaudeAI("claude-test", client=SimpleNamespace(messages=StubMessages(_response("Namaste!"))))
+    assert ai.reply("system", [Turn("customer", "hi")], timeout_seconds=T) == AIReply("Namaste!", 12, 3)
+
+
+def test_claude_failure_keeps_usage():
+    # A reply cut off at the limit is still billed: the failure keeps the token counts.
+    response = _response("Your AC repair will", stop_reason="max_tokens", input_tokens=10, output_tokens=4096)
+    ai = ClaudeAI("claude-test", client=SimpleNamespace(messages=StubMessages(response)))
+    with pytest.raises(AIFailed) as caught:
+        ai.reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert (str(caught.value), caught.value.input_tokens, caught.value.output_tokens) == ("max_tokens", 10, 4096)
 
 
 def test_claude_sends_system_and_chat_turns():
     messages = StubMessages(_response("Namaste!"))
     ai = ClaudeAI("claude-test", client=SimpleNamespace(messages=messages))
     turns = [Turn("customer", "hi"), Turn("business", "hello"), Turn("customer", "AC repair?")]
-    assert ai.reply("You are the assistant.", turns, timeout_seconds=T) == "Namaste!"
+    assert ai.reply("You are the assistant.", turns, timeout_seconds=T).text == "Namaste!"
     call = messages.calls[0]
     assert call["model"] == "claude-test"
     assert call["system"] == "You are the assistant."
-    assert call["max_tokens"] == 1024
+    assert call["max_tokens"] == 4096  # room for thinking (Haiku 5.5 thinks by default)
     assert [m["role"] for m in call["messages"]] == ["user", "assistant", "user"]
     assert "output_config" not in call  # not every model takes an effort setting
 
@@ -163,16 +185,20 @@ def test_claude_refusal_blank_or_api_error_fails(messages):
 # ---------------------------------------------------------------- the Groq adapter
 
 
+# Token counts a stub Groq answer reports (story 6.3).
+GROQ_USAGE = SimpleNamespace(prompt_tokens=7, completion_tokens=2)
+
+
 class StubCompletions:
     """Records the call and returns a fixed answer, like client.chat.completions."""
 
-    def __init__(self, text, finish_reason="stop"):
-        self.calls, self.text, self.finish_reason = [], text, finish_reason
+    def __init__(self, text, finish_reason="stop", usage=GROQ_USAGE):
+        self.calls, self.text, self.finish_reason, self.usage = [], text, finish_reason, usage
 
     def create(self, **kwargs):
         self.calls.append(kwargs)
         choice = SimpleNamespace(finish_reason=self.finish_reason, message=SimpleNamespace(content=self.text))
-        return SimpleNamespace(choices=[choice])
+        return SimpleNamespace(choices=[choice], usage=self.usage)
 
 
 def _groq(env, completions):
@@ -183,10 +209,30 @@ def _groq(env, completions):
 def test_groq_sends_system_then_chat_turns(env):
     completions = StubCompletions("Namaste!")
     turns = [Turn("customer", "hi"), Turn("business", "hello"), Turn("customer", "AC repair?")]
-    assert _groq(env, completions).reply("You are the assistant.", turns, timeout_seconds=T) == "Namaste!"
+    assert _groq(env, completions).reply("You are the assistant.", turns, timeout_seconds=T).text == "Namaste!"
     messages = completions.calls[0]["messages"]
     assert [m["role"] for m in messages] == ["system", "user", "assistant", "user"]
     assert messages[0]["content"] == "You are the assistant."
+
+
+def test_groq_reports_usage(env):
+    # OpenAI-style names: prompt_tokens in, completion_tokens out.
+    reply = _groq(env, StubCompletions("Namaste!")).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert reply == AIReply("Namaste!", 7, 2)
+
+
+def test_groq_without_usage_counts_zero(env):
+    completions = StubCompletions("Namaste!", usage=None)
+    reply = _groq(env, completions).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert (reply.input_tokens, reply.output_tokens) == (0, 0)
+
+
+def test_groq_cut_off_keeps_usage(env):
+    usage = SimpleNamespace(prompt_tokens=9, completion_tokens=4)
+    completions = StubCompletions("Your AC", finish_reason="length", usage=usage)
+    with pytest.raises(AIFailed) as caught:
+        _groq(env, completions).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert (caught.value.input_tokens, caught.value.output_tokens) == (9, 4)
 
 
 def test_groq_passes_time_left_as_request_timeout(env):

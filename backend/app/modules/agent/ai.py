@@ -15,8 +15,10 @@ from app.core.settings import get_settings
 # Each AI call's time limit comes from the caller: the turn's time left (agent/reply.py,
 # story 6.2). Connecting gets at most this much of it.
 CONNECT_SECONDS = 2.0
-# A chat reply is 1-3 sentences; this only stops a runaway answer.
-AI_MAX_TOKENS = 1024
+# A chat reply is 1-3 sentences; this only stops a runaway answer. It also has room for the
+# model's hidden thinking: Claude Haiku 5.5 thinks by default, and thinking tokens count
+# against this limit (story 6.3). Too low, and a short reply gets cut off and fails.
+AI_MAX_TOKENS = 4096
 
 
 @dataclass(frozen=True)
@@ -28,17 +30,35 @@ class Turn:
     text: str
 
 
+@dataclass(frozen=True)
+class AIReply:
+    """The AI's answer and what it cost in tokens (story 6.3). The port carries the counts, so
+    every caller can trace the cost the same way, whatever the provider calls these fields."""
+
+    text: str
+    input_tokens: int
+    output_tokens: int
+
+
 class AIModel(Protocol):
     model_id: str
 
-    def reply(self, system: str, turns: list[Turn], timeout_seconds: float) -> str:
-        """The AI's answer text, within timeout_seconds. Raises AIFailed on any provider error,
+    def reply(self, system: str, turns: list[Turn], timeout_seconds: float) -> AIReply:
+        """The AI's answer, within timeout_seconds. Raises AIFailed on any provider error,
         timeout, refusal, cut-off, or blank text."""
         ...
 
 
 class AIFailed(RuntimeError):
-    """The AI gave no usable answer: an error, a timeout, a refusal, or blank text."""
+    """The AI gave no usable answer: an error, a timeout, a refusal, or blank text.
+
+    str(error) is a short reason only, never provider text (AD-13). The token counts are kept
+    when the provider answered: a refused or cut-off reply is still billed (story 6.3)."""
+
+    def __init__(self, reason: str, input_tokens: int = 0, output_tokens: int = 0):
+        super().__init__(reason)
+        self.input_tokens = input_tokens
+        self.output_tokens = output_tokens
 
 
 class AIConfigError(RuntimeError):
