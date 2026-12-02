@@ -24,7 +24,6 @@ import time
 import uuid
 
 import redis
-from opentelemetry import trace
 from sqlalchemy.orm import Session
 
 from app.core.db import get_engine
@@ -101,14 +100,10 @@ def fallback_if_still_owed(
 ) -> MessageOut | None:
     """Save the FR-22 fallback and start a Handoff, if a reply for seq is still owed.
     reason says why the Agent could not answer: ai_failed, deadline, lock_busy, guard,
-    or enqueue_lost. Safe to call twice: the second call saves nothing."""
+    or enqueue_lost. Safe to call twice: the second call saves nothing. inbox writes the log
+    line and the trace event. This function only owns the transaction (AD-15)."""
     with tenant_scope(business_id), Session(get_engine()) as session, session.begin():
-        saved = inbox_service.save_fallback_reply(session, conversation_id, seq)
-    if saved is not None:
-        # WARNING for every reason: each one means the Customer got no AI answer.
-        logger.warning("agent fallback saved", extra={"seq": seq, "reason": reason})
-        trace.get_current_span().add_event("agent.fallback", {"reason": reason})
-    return saved
+        return inbox_service.save_fallback_reply(session, conversation_id, seq, reason)
 
 
 def _still_owed(business_id: uuid.UUID, conversation_id: uuid.UUID, seq: int) -> bool:
