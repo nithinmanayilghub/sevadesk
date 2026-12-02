@@ -4,7 +4,7 @@
 # 0. Quick check, no lock: a job whose Message is already superseded stops at once.
 # 1. Take a Redis lock for this Conversation, so only ONE reply job runs per chat at a time.
 #    A second job (a newer Customer Message) WAITS here until the first one ends. The wait
-#    ends LOCK_WAIT_SECONDS after the job STARTED, so time spent in the queue counts too.
+#    ends LOCK_WAIT_SECONDS after the job STARTED (step 0 counts; time waiting in the queue does not).
 # 2. Start the turn clock: TURN_DEADLINE_SECONDS from getting the lock (AR-12).
 # 3. Transaction 1: read the chat. inbox says None if this job must not answer (a person has
 #    the chat, or a newer Customer Message exists, or it is already answered).

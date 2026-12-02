@@ -133,16 +133,19 @@ def test_give_back_replaces_the_waiting_guard(make_client, sign_up_owner, monkey
     assert get_redis().zscore(queue._incomplete, guard.id) is not None
 
 
-def test_lost_enqueue_sends_fallback_now(client, shop, job_queue, monkeypatch):
+def test_lost_enqueue_sends_fallback_now(client, shop, job_queue, monkeypatch, spans):
     # Valkey blipped: no job will ever run, so the send's background task writes the fallback.
     async def broken(job_name, **kwargs):
         raise ConnectionError("valkey down")
 
     monkeypatch.setattr(job_queue, "enqueue", broken)
+    spans.clear()
     post(client, shop.slug, "one")
     conversation = conversation_of(shop.business_id)
     assert [(m.author_type, m.body) for m in messages(conversation.id)][-1] == ("system", AGENT_FALLBACK_TEXT)
     assert row(conversation.id).state == "handoff"
+    events = [e for s in spans.finished() for e in s.events if e.name == "agent.fallback"]
+    assert [e.attributes["reason"] for e in events] == ["enqueue_lost"]  # visible in traces (DoD)
 
 
 def test_enqueue_returns_false_on_failure(job_queue, monkeypatch):

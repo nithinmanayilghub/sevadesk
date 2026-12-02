@@ -36,6 +36,7 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request, Response
+from opentelemetry import trace
 from saq.job import TERMINAL_STATUSES
 from sqlalchemy.orm import Session
 
@@ -167,7 +168,10 @@ def _save_fallback_now(job: service.ReplyJob) -> None:
     with tenant_scope(job.business_id), Session(get_engine()) as session, session.begin():
         saved = service.save_fallback_reply(session, job.conversation_id, job.seq)
     if saved is not None:
+        # The same log line and span event as agent.reply.fallback_if_still_owed. Copied, not
+        # called: inbox must not import agent (AD-2).
         logger.warning("agent fallback saved", extra={"seq": job.seq, "reason": "enqueue_lost"})
+        trace.get_current_span().add_event("agent.fallback", {"reason": "enqueue_lost"})
 
 
 @router.get(
