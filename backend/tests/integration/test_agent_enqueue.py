@@ -94,6 +94,7 @@ def test_guard_job_kwargs():
     kwargs = job.guard_enqueue_kwargs()
     assert kwargs["key"] == job.guard_key() == f"guard:{job.conversation_id}:3"
     assert kwargs["retries"] == 3  # a rerun is safe: the shared check saves at most one fallback
+    assert kwargs["timeout"] == 20  # not SAQ's 10 s default: room to wait for a database connection
     assert abs(kwargs["scheduled"] - (time.time() + 25)) <= 1  # SAQ: epoch seconds
     assert (kwargs["business_id"], kwargs["conversation_id"], kwargs["seq"]) == (
         str(job.business_id),

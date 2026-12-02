@@ -26,6 +26,8 @@ AGENT_REPLY_TIMEOUT_SECONDS = 22
 AGENT_REPLY_GUARD_JOB = "agent_reply_guard"
 AGENT_REPLY_GUARD_DELAY_SECONDS = 25
 AGENT_REPLY_GUARD_RETRIES = 3
+# Not SAQ's 10 s default: the guard may wait for a database connection under load.
+AGENT_REPLY_GUARD_TIMEOUT_SECONDS = 20
 
 
 def job_context() -> dict[str, str | None]:

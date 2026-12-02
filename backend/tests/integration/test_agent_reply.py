@@ -208,7 +208,7 @@ def test_burst_with_slow_ai_gets_a_real_reply(chat, monkeypatch):
     a.start()
     time.sleep(1)
     chat.send("two")
-    b = threading.Thread(target=chat.answer, args=(2,))
+    b = threading.Thread(target=chat.answer, args=(2, FakeAI(delay_seconds=1.5)))  # B is slow too
     b.start()
     a.join()
     b.join()

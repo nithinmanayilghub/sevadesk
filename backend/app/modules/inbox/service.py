@@ -24,7 +24,12 @@ from opentelemetry import trace
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, NotFound
-from app.core.jobs import AGENT_REPLY_GUARD_DELAY_SECONDS, AGENT_REPLY_GUARD_RETRIES, AGENT_REPLY_TIMEOUT_SECONDS
+from app.core.jobs import (
+    AGENT_REPLY_GUARD_DELAY_SECONDS,
+    AGENT_REPLY_GUARD_RETRIES,
+    AGENT_REPLY_GUARD_TIMEOUT_SECONDS,
+    AGENT_REPLY_TIMEOUT_SECONDS,
+)
 from app.core.rate_limit import AttemptLimiter
 from app.core.redis_client import get_redis
 from app.core.tenancy import current_business_id
@@ -146,6 +151,7 @@ class ReplyJob:
             "key": self.guard_key(),
             "scheduled": int(time.time()) + AGENT_REPLY_GUARD_DELAY_SECONDS,
             "retries": AGENT_REPLY_GUARD_RETRIES,
+            "timeout": AGENT_REPLY_GUARD_TIMEOUT_SECONDS,
             "business_id": str(self.business_id),
             "conversation_id": str(self.conversation_id),
             "seq": self.seq,

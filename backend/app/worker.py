@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 import redis.asyncio
@@ -74,8 +75,21 @@ async def agent_reply_guard(
         )
 
 
+# SAQ runs up to this many jobs at once in one worker.
+WORKER_CONCURRENCY = 10
+
+
+def use_job_threads() -> None:
+    """Give the event loop enough threads for asyncio.to_thread. Python's default pool has
+    only cpu + 4 threads (5 on one CPU): fewer than the jobs SAQ runs at once, so the guard
+    could wait for a thread and miss the 30 s promise. Twice the job slots: a thread can
+    outlive its job after a SAQ timeout (it cannot be stopped)."""
+    asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=2 * WORKER_CONCURRENCY))
+
+
 async def startup(ctx: dict) -> None:
     setup_telemetry("sevadesk-worker")  # first, so every log line after this is JSON
+    use_job_threads()
     ctx["redis"] = redis.asyncio.Redis.from_url(get_settings().redis_url)
     # Fail at start, not on the first Customer Message: a missing AI_PROVIDER / AI_MODEL, or
     # Groq outside local/dev, stops the worker here with a clear error (AD-11).
@@ -91,6 +105,7 @@ async def shutdown(ctx: dict) -> None:
 settings = {
     "queue": Queue.from_url(get_settings().redis_url),
     "functions": [trace_ping, agent_reply, agent_reply_guard],
+    "concurrency": WORKER_CONCURRENCY,
     "cron_jobs": [CronJob(write_heartbeat, cron="* * * * * */10")],
     "startup": startup,
     "shutdown": shutdown,

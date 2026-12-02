@@ -105,3 +105,16 @@ def test_guard_after_reply_saves_nothing(chat):
     run_guard(chat, 1)
     assert system_bodies(chat.conversation_id) == []
     assert row(chat.conversation_id).state == "agent"
+
+
+def test_worker_has_a_thread_per_job_slot():
+    # Final review: every job runs its blocking work in a thread. Python's default pool has
+    # only cpu + 4 threads (5 on one CPU), but SAQ runs up to `concurrency` jobs at once. With
+    # too few threads, the guard waits for a thread and can miss the 30 s promise.
+    from app import worker
+
+    async def pool_size() -> int:
+        worker.use_job_threads()
+        return asyncio.get_running_loop()._default_executor._max_workers
+
+    assert asyncio.run(pool_size()) >= 2 * worker.settings["concurrency"]

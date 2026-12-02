@@ -106,7 +106,7 @@ This document provides the complete epic and story breakdown for SevaDesk, decom
 - AR-11 (AD-13): One PII masking function in `core` for logs, traces, and Langfuse. "Delete Customer" runs in `inbox` in one transaction: `bookings.delete_for_customer` first, then its own rows.
 
 **Agent, worker, polling**
-- AR-12 (AD-7): Per-Conversation increasing `seq` under a row lock; opaque client cursor. Send saves and, after commit, enqueues `agent_reply` (job key `<conversation_id>:<seq>`, with `business_id`, `seq`, `traceparent`). Redis lock per Conversation (TTL 30 s). A job drops its reply if a newer Customer Message exists; saves only in `agent` state. 9 s turn deadline, max 4 tool calls, no auto-retry; on failure → FR-22 message + Handoff. `reply_pending` is derived; every pending reply ends within 30 s (SAQ timeout + aborted-job handler). One poll endpoint shape: new Messages + `conversation_state`, `reply_pending`, Booking status. Redis version counter `ver:<business_id>:<conversation_id>` makes "no change" polls skip Postgres. Poll 1–2 s while pending, ≤ 5 s while visible, stop when hidden. Poll endpoints rate-limited.
+- AR-12 (AD-7): Per-Conversation increasing `seq` under a row lock; opaque client cursor. Send saves and, after commit, enqueues `agent_reply` (job key `<conversation_id>:<seq>`, with `business_id`, `seq`, `traceparent`). Redis lock per Conversation (TTL 30 s). A job drops its reply if a newer Customer Message exists; saves only in `agent` state. 9 s turn deadline from getting the lock (lock wait capped at 10 s from job start), max 4 tool calls, no auto-retry; on failure → FR-22 message + Handoff. `reply_pending` is derived; every pending reply ends within 30 s (SAQ timeout + a guard job scheduled 25 s after each enqueue). One poll endpoint shape: new Messages + `conversation_state`, `reply_pending`, Booking status. Redis version counter `ver:<business_id>:<conversation_id>` makes "no change" polls skip Postgres. Poll 1–2 s while pending, ≤ 5 s while visible, stop when hidden. Poll endpoints rate-limited.
 - AR-13 (AD-8): The Agent gets facts and acts only through tools that call front doors, one tool call at a time. `bookings.quote_price` records a quote (one Conversation, own expiry). The server renders an "Accept ₹X" chip with the `quote_id`; only a tap accepts it, never the LLM. `bookings.create_request(quote_id, slot)` refuses unaccepted, expired, or foreign quotes and takes the price from the quote. Prices and Slots appear only in server-built chips/cards. A post-check rejects reply text with money amounts or Slot times/dates; regenerate once, then hand off. Message shape: `author_type`, `author_membership_id`, `body`, `lang`, `client_message_id` (idempotent), `actions[]`.
 - AR-14 (AD-9): Every capacity write runs in `bookings` under `pg_advisory_xact_lock(namespace, hash(business_id))`, then recounts. Guarded `UPDATE … WHERE state = :from`. `UNIQUE (bookings.quote_id)`. Anti-hoarding: ≤ 1 open request per Conversation, small fixed limit per visitor token and per IP, checked inside the lock. Expiry computed on read from `expires_at` by one repository function; hourly sweep persists it. Taken Slot raises `SlotUnavailable`.
 - AR-15 (AD-10): `inbox` owns Conversation state `agent | handoff | closed` via `start_handoff`, `end_handoff`, `close`. `bookings` owns Booking state `requested → confirmed | declined | expired`, `confirmed → completed | cancelled`. The Inbox "Booking Request" badge is derived.
@@ -1075,7 +1075,7 @@ So that I am never left waiting with no reply.
 
 **Given** an agent turn
 **When** it runs
-**Then** it has a 9 s deadline from job start and at most 4 tool calls; each AI call gets only the time left; a failed call is not retried (AR-12)
+**Then** it has a 9 s deadline from getting the Conversation lock (the lock wait is capped at 10 s from job start); each AI call gets only the time left; a failed call is not retried (AR-12; the 4-tool-call cap moved to Story 6.4)
 
 **Given** the AI fails, times out, or the deadline passes
 **When** the worker handles it
@@ -1083,7 +1083,7 @@ So that I am never left waiting with no reply.
 
 **Given** the worker crashes during a job
 **When** the SAQ job timeout fires
-**Then** the aborted-job handler writes the FR-22 message and sets Handoff, so every pending reply ends within 30 s (AR-12)
+**Then** a guard job, scheduled 25 s after each enqueue, writes the FR-22 message and sets Handoff, so every pending reply ends within 30 s (AR-12)
 
 **Given** each job
 **When** it starts
