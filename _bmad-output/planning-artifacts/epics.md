@@ -1127,6 +1127,10 @@ So that booking is quick and I do not repeat myself.
 **Then** it reads Services and Working Hours only through tools whose handlers call other modules' front doors, one tool call at a time (AR-13)
 **And** each tool schema is defined once in `agent`, and the AI port translates it per provider (AR-13)
 
+**Given** an agent turn
+**When** it calls tools
+**Then** it makes at most 4 tool calls (AR-12; moved from Story 6.2, which had no tools yet)
+
 **Given** a Conversation
 **When** the Agent works on a booking
 **Then** it collects name, phone, address, problem description, and the matching Service before it offers Slots, and asks only for the details still missing (FR-16)

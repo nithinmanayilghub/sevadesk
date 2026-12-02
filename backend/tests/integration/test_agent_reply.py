@@ -234,3 +234,19 @@ def test_worker_agent_reply_joins_the_trace(chat, spans, monkeypatch):
     job = [s for s in spans.finished() if s.name == "agent_reply"][0]
     assert job.context.trace_id == parent.get_span_context().trace_id
     assert chat.agent_bodies() == ["Fake reply: one"]
+
+
+def test_worker_logs_queue_wait(chat, monkeypatch, caplog):
+    # NFR-3: how long a job waited in the queue before a worker took it (no Message text).
+    from app import worker
+
+    monkeypatch.setattr(worker, "get_ai", lambda: FakeAI())
+    chat.send("one")
+    now_ms = int(time.time() * 1000)  # now, so the lock wait is not already used up
+    ctx = {"job": SimpleNamespace(queued=now_ms - 250, started=now_ms)}
+    with caplog.at_level(logging.INFO):
+        asyncio.run(
+            worker.agent_reply(ctx, business_id=str(chat.business_id), conversation_id=str(chat.conversation_id), seq=1)
+        )
+    [record] = [r for r in caplog.records if r.getMessage() == "agent job started"]
+    assert (record.queue_wait_ms, record.seq) == (250, 1)

@@ -47,7 +47,10 @@ async def agent_reply(
         # finish its AI call. That is safe only because save_agent_reply checks again under the
         # row lock, and the guard's fallback has moved the chat to Handoff by then (story 6.2).
         # The lock wait counts from when the job started (SAQ stores epoch milliseconds).
-        started_at = ctx["job"].started / 1000
+        job = ctx["job"]
+        # NFR-3: how long the job waited for a free worker (both times are epoch ms).
+        logger.info("agent job started", extra={"queue_wait_ms": job.started - job.queued, "seq": seq})
+        started_at = job.started / 1000
         await asyncio.to_thread(
             reply.answer, uuid.UUID(business_id), uuid.UUID(conversation_id), seq, get_ai(), started_at
         )
