@@ -2,7 +2,9 @@
 # It hides Indian phone numbers in text, and the whole value of any field named like "address" or "phone".
 # Known limit (story 6.3, accepted by the owner 2026-12-02): an address typed as free text in a
 # Message (e.g. "flat 4, MG Road") has no pattern, so it is NOT hidden. Langfuse holds such text
-# masked only for phones; its data retention is set to 30 days. Story 6.4 hides tool arguments
+# masked only for phones. The demo uses the Langfuse Hobby plan: a 30-day view window and NO
+# retention setting, so old records may stay stored (decision 2026-12-03). Before real customer
+# data, move to a paid plan and set retention to 30 days. Story 6.4 hides tool arguments
 # named like "address".
 import re
 

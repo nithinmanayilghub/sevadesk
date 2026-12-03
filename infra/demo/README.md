@@ -131,7 +131,7 @@ sed -i "s|^OTLP_EXPORT_AUTH=.*|OTLP_EXPORT_AUTH=$AUTH|" /opt/sevadesk/.env
 unset TOK AUTH
 ```
 
-6b. The Agent's AI and Langfuse (story 6.3). Groq: console.groq.com → API Keys → a key made for the demo only. Langfuse: region **Europe** (`cloud.langfuse.com`), a project `sevadesk-demo`, Project settings → API Keys; also set Data retention to **30 days**. Leave `LANGFUSE_BASE_URL` empty for Europe. Each key is typed in hidden:
+6b. The Agent's AI and Langfuse (story 6.3). Groq: console.groq.com → API Keys → a key made for the demo only. Langfuse: region **Europe** (`cloud.langfuse.com`), a project `sevadesk-demo`, Project settings → API Keys. The free Hobby plan has no Data retention setting (only a 30-day view window), which is accepted for test chats; before real customer data, move to a paid plan and set retention to **30 days**. Leave `LANGFUSE_BASE_URL` empty for Europe. Each key is typed in hidden:
 
 ```bash
 for KEY in GROQ_API_KEY LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY; do
