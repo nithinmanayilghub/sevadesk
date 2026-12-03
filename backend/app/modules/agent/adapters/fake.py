@@ -1,9 +1,9 @@
-# FakeAI (story 6.1, AR-16): a deterministic stand-in for a real AI, for every test and for
-# demo/staging until the daily cost cap exists (story 6.3). Same input -> same output, no network.
+# FakeAI (story 6.1, AR-16): a deterministic stand-in for a real AI, for every test, for staging,
+# and for local work. Same input -> same output, no network.
 import time
 from collections.abc import Callable
 
-from app.modules.agent.ai import AIFailed, Turn
+from app.modules.agent.ai import AIFailed, AIReply, Turn
 
 
 class FakeAI:
@@ -16,7 +16,7 @@ class FakeAI:
         self.delay_seconds = delay_seconds
         self.on_reply = on_reply
 
-    def reply(self, system: str, turns: list[Turn], timeout_seconds: float) -> str:
+    def reply(self, system: str, turns: list[Turn], timeout_seconds: float) -> AIReply:
         if self.on_reply is not None:
             self.on_reply()
         # Slower than the time limit: stop at the limit and fail, like a real client (story 6.2).
@@ -28,4 +28,7 @@ class FakeAI:
         unanswered: list[str] = []
         for turn in turns:
             unanswered = [] if turn.role == "business" else [*unanswered, turn.text]
-        return "Fake reply: " + " | ".join(unanswered)
+        text = "Fake reply: " + " | ".join(unanswered)
+        # Words stand in for tokens (story 6.3): deterministic, so tests can check the counts.
+        input_words = len(system.split()) + sum(len(turn.text.split()) for turn in turns)
+        return AIReply(text, input_words, len(text.split()))

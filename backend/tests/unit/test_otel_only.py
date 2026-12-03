@@ -18,6 +18,9 @@ ALLOWED = {
     "saq",
     "starlette",
     "opentelemetry",
+    # Langfuse records each AI call (story 6.3): allowed ONLY in agent/llm_trace.py. That narrower
+    # rule is test_only_llm_trace_imports_langfuse below.
+    "langfuse",
     # AI provider SDKs (story 6.1): allowed ONLY in agent/adapters/. That narrower rule is
     # test_agent_ai.py::test_only_adapters_import_provider_sdks.
     "anthropic",
@@ -44,6 +47,28 @@ def disallowed_imports(source: str) -> set[str]:
 
 def test_detector_flags_a_vendor_sdk():
     assert disallowed_imports("import sentry_sdk\nfrom opentelemetry import trace") == {"sentry_sdk"}
+
+
+def test_only_llm_trace_imports_langfuse():
+    # Story 6.3: Langfuse is the ONE vendor SDK for observability, allowed in one file only.
+    # Everything else still goes through OpenTelemetry.
+    users = sorted(
+        str(path.relative_to(APP_DIR)).replace("\\", "/") for path in APP_DIR.rglob("*.py") if _imports_langfuse(path)
+    )
+    assert users == ["modules/agent/llm_trace.py"]
+
+
+def _imports_langfuse(path: Path) -> bool:
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            names = [node.module]
+        else:
+            continue
+        if any(name.split(".")[0] == "langfuse" for name in names):
+            return True
+    return False
 
 
 def test_app_uses_only_opentelemetry_for_observability():

@@ -737,6 +737,8 @@ export interface components {
             taking_requests: boolean;
             /** Services */
             services: components["schemas"]["ChatServiceOut"][];
+            /** Demo */
+            demo: boolean;
         };
         /**
          * ChatPollOut

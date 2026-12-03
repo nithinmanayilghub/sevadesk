@@ -255,3 +255,10 @@ Plain-word meanings. Newest terms at the bottom.
 - **Abort (SAQ)** - Cancel a job. For a job that waits for its scheduled time, abort removes it and frees its key.
 - **Thread pool** - A fixed set of threads that run blocking code. `asyncio.to_thread` uses the default pool: only cpu + 4 threads.
 - **Queue wait** - The time a job waits in the queue before a worker takes it. We log it as `queue_wait_ms` (NFR-3).
+- **Langfuse** - A tool that records each AI call: what went in, what came out, the model, the tokens, the cost, and the time. We send it masked text only (story 6.3).
+- **Generation** - Langfuse's name for one recorded AI call. It is a span (one timed step) with extra fields for the model, tokens, and cost.
+- **Token** - A small piece of text (about 3/4 of a word) that an AI reads or writes. Providers bill per token: input tokens and output tokens have different prices.
+- **TracerProvider** - The object that makes spans and sends them out. The app's provider sends to Grafana Tempo; Langfuse has its own, so Message text never reaches Tempo.
+- **Daily cap** - The most AI calls one Business may make in one UTC day (200 on the demo). Over it, a person takes the chat. A Redis counter per Business per day keeps the count.
+- **INCR (Redis)** - Add 1 to a number in Redis and return the new value, as one step that nothing can interrupt. Two jobs at once always get two different numbers.
+- **Fail closed** - When a safety check cannot run, act as if it said "no". If Redis cannot count the cap, the Agent makes no AI call.

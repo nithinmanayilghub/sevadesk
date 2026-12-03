@@ -29,7 +29,9 @@ from sqlalchemy.orm import Session
 from app.core.db import get_engine
 from app.core.redis_client import get_redis
 from app.core.tenancy import tenant_scope
+from app.modules.agent import cap
 from app.modules.agent.ai import AIFailed, AIModel, Turn
+from app.modules.agent.llm_trace import traced_reply
 from app.modules.agent.prompts import REPLY_PROMPT
 from app.modules.business import service as business_service
 from app.modules.inbox import service as inbox_service
@@ -81,7 +83,7 @@ def answer(
         turn_deadline = time.monotonic() + TURN_DEADLINE_SECONDS
         # One tenant scope for both transactions: the reply's version bump reads it (core/versions.py).
         with tenant_scope(business_id):
-            outcome = _answer_locked(conversation_id, seq, ai, turn_deadline)
+            outcome = _answer_locked(business_id, conversation_id, seq, ai, turn_deadline)
         if isinstance(outcome, str):  # a fallback reason: the Agent could not answer
             # Still holding the lock: no other job for this chat runs while the fallback saves.
             return fallback_if_still_owed(business_id, conversation_id, seq, outcome)
@@ -100,8 +102,9 @@ def fallback_if_still_owed(
 ) -> MessageOut | None:
     """Save the FR-22 fallback and start a Handoff, if a reply for seq is still owed.
     reason says why the Agent could not answer: ai_failed, deadline, lock_busy, guard,
-    or enqueue_lost. Safe to call twice: the second call saves nothing. inbox writes the log
-    line and the trace event. This function only owns the transaction (AD-15)."""
+    enqueue_lost, daily_cap, or cap_unavailable (inbox picks the copy for each). Safe to call
+    twice: the second call saves nothing. inbox writes the log line and the trace event. This
+    function only owns the transaction (AD-15)."""
     with tenant_scope(business_id), Session(get_engine()) as session, session.begin():
         return inbox_service.save_fallback_reply(session, conversation_id, seq, reason)
 
@@ -111,7 +114,9 @@ def _still_owed(business_id: uuid.UUID, conversation_id: uuid.UUID, seq: int) ->
         return inbox_service.agent_history(session, conversation_id, seq) is not None
 
 
-def _answer_locked(conversation_id: uuid.UUID, seq: int, ai: AIModel, turn_deadline: float) -> MessageOut | str | None:
+def _answer_locked(
+    business_id: uuid.UUID, conversation_id: uuid.UUID, seq: int, ai: AIModel, turn_deadline: float
+) -> MessageOut | str | None:
     """Returns the saved reply, None (not owed / dropped), or a fallback reason (a str)."""
     # Transaction 1: read. Commits (and frees the connection) before the AI call.
     with Session(get_engine()) as session, session.begin():
@@ -120,15 +125,29 @@ def _answer_locked(conversation_id: uuid.UUID, seq: int, ai: AIModel, turn_deadl
             return None  # not owed any more: no AI call, no cost
         system = REPLY_PROMPT.render(business_service.business_name(session))
 
+    if turn_deadline - time.monotonic() < MIN_AI_SECONDS:
+        return "deadline"  # too little time for a real answer: skip the AI call and its cost
+
+    # The daily cap (story 6.3): count this call BEFORE making it. Checked after the deadline,
+    # so a call we skip anyway does not use up a slot.
+    try:
+        allowed = cap.take_ai_call(business_id)
+    except redis.exceptions.RedisError:
+        # We cannot count, so we do not spend (fail closed, NFR-7). The Customer still gets an
+        # answer at once: the FR-22 copy, and a person takes over.
+        return "cap_unavailable"
+    if not allowed:
+        return "daily_cap"
+
+    # Measured AFTER the cap check: talking to Redis can take up to 2 s.
     time_left = turn_deadline - time.monotonic()
     if time_left < MIN_AI_SECONDS:
-        return "deadline"  # too little time for a real answer: skip the AI call and its cost
+        return "deadline"
 
     # No transaction open here (AR-4).
     try:
-        text = ai.reply(system, _turns(history), timeout_seconds=time_left).strip()
-        if not text:
-            raise AIFailed("blank reply")
+        # traced_reply raises AIFailed for blank text too, so text is never empty here.
+        text = traced_reply(ai, REPLY_PROMPT.version, system, _turns(history), time_left).text.strip()
     except AIFailed as error:
         # The error's class name only: a provider's text could quote the Customer (AD-13).
         logger.warning("agent reply failed", extra={"error": str(error), "seq": seq})

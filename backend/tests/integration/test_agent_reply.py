@@ -15,7 +15,7 @@ from app.core.jobs import job_context
 from app.core.redis_client import get_redis
 from app.modules.agent import reply
 from app.modules.agent.adapters.fake import FakeAI
-from app.modules.agent.ai import AIFailed
+from app.modules.agent.ai import AIFailed, AIReply
 
 
 class StubAI:
@@ -29,7 +29,7 @@ class StubAI:
     def reply(self, system, turns, timeout_seconds):
         if self.text is None:
             raise AIFailed("APITimeoutError")
-        return self.text
+        return AIReply(self.text, 0, 0)
 
 
 def test_reply_is_saved_and_labelled_agent(chat):
@@ -190,7 +190,7 @@ def test_no_time_left_skips_the_ai_call(chat, monkeypatch, caplog):
 
         def reply(self, system, turns, timeout_seconds):
             calls.append(timeout_seconds)
-            return "never"
+            return AIReply("never", 0, 0)
 
     with caplog.at_level(logging.WARNING):
         saved = chat.answer(1, Recording())

@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, FieldError, NotFound
+from app.core.settings import get_settings
 from app.core.tenancy import tenant_scope
 
 # Import the module, not the function, so every call goes through accounts_service.<name>.
@@ -298,6 +299,7 @@ def get_chat_page(session: Session, business: ChatBusiness) -> ChatPageOut:
     return ChatPageOut(
         business_name=business.name,
         taking_requests=has_services and has_working_hours,
+        demo=get_settings().app_env == "demo",
         services=services,
     )
 

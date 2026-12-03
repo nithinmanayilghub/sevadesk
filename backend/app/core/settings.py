@@ -2,7 +2,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import PositiveInt, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,6 +23,13 @@ class Settings(BaseSettings):
     # Groq key, local/dev only. SecretStr: never shown in a log or an error text.
     # (Claude's key, ANTHROPIC_API_KEY, is read by the anthropic SDK itself.)
     groq_api_key: SecretStr | None = None
+    # Langfuse records each AI call (story 6.3). Off unless BOTH keys are set (a missing or blank key = off);
+    # replies still work. Only the worker uses these.
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_base_url: str | None = None  # None = Langfuse Cloud's default address
+    # Most AI calls one Business may make per UTC day (story 6.3, NFR-7: 200 on demo).
+    agent_daily_cap: PositiveInt = 200
 
 
 @lru_cache

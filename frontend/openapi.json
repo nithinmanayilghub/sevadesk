@@ -3324,13 +3324,18 @@
             },
             "type": "array",
             "title": "Services"
+          },
+          "demo": {
+            "type": "boolean",
+            "title": "Demo"
           }
         },
         "type": "object",
         "required": [
           "business_name",
           "taking_requests",
-          "services"
+          "services",
+          "demo"
         ],
         "title": "ChatPageOut"
       },

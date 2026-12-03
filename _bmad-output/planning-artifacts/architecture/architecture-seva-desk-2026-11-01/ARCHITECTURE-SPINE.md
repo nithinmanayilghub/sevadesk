@@ -141,7 +141,7 @@ flowchart TD
 
 - **Binds:** NFR-7, NFR-9, `agent`, `inbox`, later payments
 - **Prevents:** provider SDK calls spreading into business logic; real data sent to Groq.
-- **Rule:** Only adapter files import a provider SDK (`anthropic`, `openai` for Groq, later WhatsApp/SMS/Razorpay). The provider is chosen by env var. The Groq adapter refuses to start outside `local`/`dev`. Claude runs CI evals and the demo. A deterministic `FakeAI` adapter serves unit, integration, and E2E tests.
+- **Rule:** Only adapter files import a provider SDK (`anthropic`, `openai` for Groq, later WhatsApp/SMS/Razorpay). The provider is chosen by env var. The Groq adapter refuses to start outside `local`/`dev`/`demo`. Claude runs CI evals. The public demo runs Groq's free tier (decision 2026-12-02, story 6.3: $0 cost); it holds test chats only, and its Chat Page asks visitors not to type real personal details. Staging and production never run Groq. A deterministic `FakeAI` adapter serves unit, integration, and E2E tests.
 
 ### AD-12 — Every AI call is traced and capped
 
