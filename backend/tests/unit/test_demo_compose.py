@@ -93,7 +93,10 @@ def test_demo_secrets_are_not_committed():
 def test_demo_worker_runs_groq():
     block = _service_block("worker")
     assert "AI_PROVIDER: groq" in block
-    assert "AI_MODEL: llama-3.3-70b-versatile" in block
+    # Regression: Groq retired llama-3.3-70b-versatile on 2026-08-16, so every demo call failed
+    # with NotFoundError (404). openai/gpt-oss-120b is Groq's named replacement.
+    assert "AI_MODEL: openai/gpt-oss-120b" in block
+    assert "llama-3.3-70b-versatile" not in _text()
     assert "AGENT_DAILY_CAP: 200" in block  # NFR-7
     assert "until story 6.3" not in _text()
 
