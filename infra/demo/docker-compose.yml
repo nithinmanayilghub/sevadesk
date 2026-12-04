@@ -48,16 +48,16 @@ services:
     command: ["saq", "app.worker.settings"]
     # The shared env PLUS the Agent's AI (story 6.1). "<<:" merges the anchored map; a plain
     # environment block here would REPLACE it (YAML merges are shallow) and lose DATABASE_URL.
-    # Story 6.3: a real AI, now that each Business has a daily AI-call cap (NFR-7). Groq's free
-    # tier: $0, and the Chat Page warns visitors not to type real personal details (AD-11).
+    # A real AI, now that each Business has a daily AI-call cap (story 6.3, NFR-7). OpenAI
+    # (decision 2026-12-04): paid, does not train on API data; set a monthly budget in the OpenAI
+    # dashboard. gpt-6-luna: cheap and current (no announced shutdown, checked 2026-12-04).
     # "${VAR:?...}": without the key, docker compose refuses to start (fail loud at deploy),
     # instead of a worker that fails on every Customer Message.
     environment:
       <<: *backend_env
-      AI_PROVIDER: groq
-      # openai/gpt-oss-120b: Groq's named replacement for Llama 3.3 70B, which Groq retired on 2026-08-16.
-      AI_MODEL: openai/gpt-oss-120b
-      GROQ_API_KEY: ${GROQ_API_KEY:?set in .env}
+      AI_PROVIDER: openai
+      AI_MODEL: gpt-6-luna
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?set in .env}
       # Langfuse records each AI call (masked). The base URL may stay empty: Langfuse Cloud (EU).
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?set in .env}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?set in .env}

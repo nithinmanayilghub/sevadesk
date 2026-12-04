@@ -2,13 +2,13 @@
 
 A Grafana alert that fires when the Agent's AI spend in the last 24 hours goes above **$0.25**.
 
-**Today the demo runs Groq's free tier, so every `cost_usd` is 0 and this alert stays quiet.** Create it
-anyway: it guards the day the demo (or any environment) moves to a paid model such as Claude.
+**The demo runs OpenAI `gpt-6-luna` ($0.10 in / $0.50 out per 1M tokens), so `cost_usd` is real.**
+A typical chat reply costs a small fraction of a cent, so $0.25 a day means unusual traffic.
 The price table is `backend/app/modules/agent/pricing.py`; a model not in it counts as $0.
 
 It is the second guard on cost. The first guard is the daily AI-call cap per Business
 (`AGENT_DAILY_CAP`, in `backend/app/modules/agent/cap.py`). The third guard, for a paid model, is
-the provider's monthly spend limit (for Claude: the Anthropic Console).
+the provider's monthly budget (for the demo: the OpenAI project's budget; for Claude: the Anthropic Console).
 
 ## Where the numbers come from
 
@@ -56,8 +56,8 @@ name in `unwrap`.
 
 ## Test it once
 
-On Groq the cost is always 0, so "cost above 0" can never fire. Test the alert with a COUNT of the
-same lines instead: it is above 0 whenever one AI call happened.
+One reply costs far less than $0.25, so the cost rule will not fire on a single test message. Test the
+alert with a COUNT of the same lines instead: it is above 0 whenever one AI call happened.
 
 1. Edit the rule. Replace the query with:
 

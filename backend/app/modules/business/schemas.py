@@ -278,7 +278,7 @@ class ChatPageOut(BaseModel):
     # False until the Business has an active Service AND Working Hours.
     taking_requests: bool
     services: list[ChatServiceOut]  # active only, oldest first
-    # True on the public demo only (story 6.3): its AI is Groq's free tier, so the Chat Page asks
+    # True on the public demo only (story 6.3): it is a public test site, so the Chat Page asks
     # visitors not to type real personal details.
     demo: bool
 

@@ -535,7 +535,7 @@ describe("polling", () => {
 });
 
 test("on the demo, the notice also asks for no real personal details", async () => {
-  // Story 6.3: the demo's AI is Groq's free tier, so visitors must not type real details.
+  // Story 6.3: the demo is a public test site, so visitors must not type real details.
   loads([]);
   panel(true, true);
   expect(await screen.findByText(NOTICE)).toBeInTheDocument();

@@ -1,4 +1,4 @@
-# Unit tests for the AI port (story 6.1, AD-11): the Fake, Claude and Groq adapters, and how
+# Unit tests for the AI port (story 6.1, AD-11): the Fake, Claude, Groq and OpenAI adapters, and how
 # the provider is chosen from env vars. No test here calls a real AI provider.
 import re
 import time
@@ -6,13 +6,15 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import anthropic
+import openai
 import pytest
 
 from app.core.settings import get_settings
 from app.modules.agent.adapters.claude import ClaudeAI
 from app.modules.agent.adapters.fake import FakeAI
 from app.modules.agent.adapters.groq import GroqAI
-from app.modules.agent.ai import AIConfigError, AIFailed, AIReply, Turn, as_chat, get_ai
+from app.modules.agent.adapters.openai_api import OpenAIAI
+from app.modules.agent.ai import AI_MAX_TOKENS, AIConfigError, AIFailed, AIReply, Turn, as_chat, get_ai
 
 APP_DIR = Path(__file__).resolve().parents[2] / "app"
 # A time limit for calls whose limit the test does not check.
@@ -24,7 +26,7 @@ def env(monkeypatch):
     """Set env vars for Settings; the caches are cleared before and after each test."""
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://unused/unused")
     monkeypatch.setenv("REDIS_URL", "redis://unused:6379/0")
-    for name in ("APP_ENV", "AI_PROVIDER", "AI_MODEL", "GROQ_API_KEY"):
+    for name in ("APP_ENV", "AI_PROVIDER", "AI_MODEL", "GROQ_API_KEY", "OPENAI_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     get_settings.cache_clear()
     get_ai.cache_clear()
@@ -85,20 +87,27 @@ def test_get_ai_picks_fake(env):
     assert isinstance(get_ai(), FakeAI)
 
 
-@pytest.mark.parametrize("app_env", [None, "staging", "production"])
-def test_groq_refuses_outside_local_dev_and_demo(env, app_env):
+@pytest.mark.parametrize("app_env", [None, "staging", "production", "demo"])
+def test_groq_refuses_outside_local_and_dev(env, app_env):
+    # The demo runs OpenAI now (paid, no training on our data), so Groq's free tier is back to
+    # local and dev only, with fake data (AD-11). Anything else refuses (fail closed).
     if app_env:
         env.setenv("APP_ENV", app_env)
     with pytest.raises(AIConfigError):
         GroqAI("some-model", client=SimpleNamespace())
 
 
-@pytest.mark.parametrize("app_env", ["local", "dev", "demo"])
-def test_groq_starts_in_local_dev_and_demo(env, app_env):
-    # Story 6.3: the public demo runs Groq too; its Chat Page warns visitors not to type real
-    # personal details. Staging and production still refuse (fail closed).
+@pytest.mark.parametrize("app_env", ["local", "dev"])
+def test_groq_starts_in_local_and_dev(env, app_env):
     env.setenv("APP_ENV", app_env)
     assert GroqAI("some-model", client=SimpleNamespace()).model_id == "some-model"
+
+
+def test_get_ai_picks_openai(env):
+    env.setenv("AI_PROVIDER", "openai")
+    env.setenv("AI_MODEL", "gpt-test")
+    env.setenv("OPENAI_API_KEY", "sk-test-not-real")
+    assert isinstance(get_ai(), OpenAIAI)
 
 
 # ---------------------------------------------------------------- the Claude adapter
@@ -253,6 +262,69 @@ def test_groq_blank_or_cut_off_fails(env, completions):
     # "length" is Groq's (OpenAI's) word for "hit the token limit": the reply is cut off.
     with pytest.raises(AIFailed):
         _groq(env, completions).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+
+
+# ---------------------------------------------------------------- the OpenAI adapter (the demo)
+
+
+class FailingCompletions:
+    """Like client.chat.completions, but the call fails the way the openai SDK fails."""
+
+    def create(self, **kwargs):
+        raise openai.APIConnectionError(request=None)
+
+
+def _openai(completions):
+    return OpenAIAI("gpt-test", client=SimpleNamespace(chat=SimpleNamespace(completions=completions)))
+
+
+def test_openai_sends_system_turns_token_limit_and_no_reasoning(env):
+    completions = StubCompletions("Namaste!")
+    reply = _openai(completions).reply("You are the assistant.", [Turn("customer", "hi")], timeout_seconds=T)
+    assert reply == AIReply("Namaste!", 7, 2)
+    call = completions.calls[0]
+    assert call["model"] == "gpt-test"
+    assert [m["role"] for m in call["messages"]] == ["system", "user"]
+    # Reasoning models count their thinking against this limit; OpenAI's newer name for it.
+    assert call["max_completion_tokens"] == AI_MAX_TOKENS
+    assert "max_tokens" not in call
+    # No thinking for a 1-3 sentence chat reply: fast inside the 9 s turn, and cheaper.
+    assert call["reasoning_effort"] == "none"
+
+
+def test_openai_passes_time_left_as_request_timeout(env):
+    completions = StubCompletions("Namaste!")
+    _openai(completions).reply("system", [Turn("customer", "hi")], timeout_seconds=4.5)
+    timeout = completions.calls[0]["timeout"]
+    assert (timeout.read, timeout.connect) == (4.5, 2.0)
+
+
+def test_openai_cut_off_keeps_usage(env):
+    usage = SimpleNamespace(prompt_tokens=9, completion_tokens=4)
+    with pytest.raises(AIFailed) as caught:
+        _openai(StubCompletions("Your AC", finish_reason="length", usage=usage)).reply(
+            "system", [Turn("customer", "hi")], timeout_seconds=T
+        )
+    assert (caught.value.input_tokens, caught.value.output_tokens) == (9, 4)
+
+
+@pytest.mark.parametrize(
+    "completions",
+    [StubCompletions("   "), StubCompletions("Your AC", finish_reason="length"), FailingCompletions()],
+    ids=["blank", "length", "api_error"],
+)
+def test_openai_blank_cut_off_or_api_error_fails(env, completions):
+    with pytest.raises(AIFailed):
+        _openai(completions).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+
+
+@pytest.mark.parametrize("app_env", [None, "demo", "staging", "production"])
+def test_openai_starts_in_any_env_with_its_key(env, app_env):
+    # A paid provider with no training on API data, like Claude: no APP_ENV gate.
+    if app_env:
+        env.setenv("APP_ENV", app_env)
+    env.setenv("OPENAI_API_KEY", "sk-test-not-real")
+    assert OpenAIAI("gpt-test").client.api_key == "sk-test-not-real"
 
 
 # ---------------------------------------------------------------- the adapter rule (AR-16)

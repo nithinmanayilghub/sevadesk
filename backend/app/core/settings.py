@@ -18,9 +18,11 @@ class Settings(BaseSettings):
     app_env: str | None = None
     # The AI (story 6.1, AD-11): which adapter and the exact model id (AR-24). Only the worker
     # needs them; it checks them at start (agent.ai.get_ai), so the API runs without them.
-    ai_provider: Literal["claude", "groq", "fake"] | None = None
+    ai_provider: Literal["claude", "openai", "groq", "fake"] | None = None
     ai_model: str | None = None
-    # Groq key, local/dev only. SecretStr: never shown in a log or an error text.
+    # OpenAI key: the demo's AI. Groq key: local/dev only. SecretStr: never shown in a log or an
+    # error text.
+    openai_api_key: SecretStr | None = None
     # (Claude's key, ANTHROPIC_API_KEY, is read by the anthropic SDK itself.)
     groq_api_key: SecretStr | None = None
     # Langfuse records each AI call (story 6.3). Off unless BOTH keys are set (a missing or blank key = off);

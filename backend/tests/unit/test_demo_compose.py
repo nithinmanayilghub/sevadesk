@@ -10,8 +10,8 @@ SECRET_KEYS = (
     "DATABASE_URL",
     "OTLP_EXPORT_ENDPOINT",
     "OTLP_EXPORT_AUTH",
-    # Story 6.3: the demo AI (Groq) and Langfuse.
-    "GROQ_API_KEY",
+    # The demo AI (OpenAI, decision 2026-12-04) and Langfuse (story 6.3).
+    "OPENAI_API_KEY",
     "LANGFUSE_PUBLIC_KEY",
     "LANGFUSE_SECRET_KEY",
 )
@@ -89,13 +89,15 @@ def test_demo_secrets_are_not_committed():
     assert not (DEMO_DIR / ".env").exists()
 
 
-# Behaviour (story 6.3): the demo Agent runs Groq (free tier), now that the daily cap exists.
-def test_demo_worker_runs_groq():
+# Behaviour (story 6.3): the demo Agent runs a real AI, now that the daily cap exists.
+def test_demo_worker_runs_openai():
     block = _service_block("worker")
-    assert "AI_PROVIDER: groq" in block
-    # Regression: Groq retired llama-3.3-70b-versatile on 2026-08-16, so every demo call failed
-    # with NotFoundError (404). openai/gpt-oss-120b is Groq's named replacement.
-    assert "AI_MODEL: openai/gpt-oss-120b" in block
+    # Decision 2026-12-04: the demo runs OpenAI (paid; does not train on API data).
+    assert "AI_PROVIDER: openai" in block
+    # Regression: Groq retired llama-3.3-70b-versatile on 2026-08-16 and every demo call failed
+    # with NotFoundError (404). gpt-6-luna has no announced shutdown (checked 2026-12-04).
+    assert "AI_MODEL: gpt-6-luna" in block
+    assert "GROQ" not in block
     assert "llama-3.3-70b-versatile" not in _text()
     assert "AGENT_DAILY_CAP: 200" in block  # NFR-7
     assert "until story 6.3" not in _text()
@@ -105,7 +107,7 @@ def test_demo_worker_runs_groq():
 # failing on every Customer Message ("${VAR:?...}" stops docker compose with a message).
 def test_demo_worker_needs_its_keys():
     block = _service_block("worker")
-    for key in ("GROQ_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
+    for key in ("OPENAI_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
         assert f"{key}: ${{{key}:?" in block, key
 
 
