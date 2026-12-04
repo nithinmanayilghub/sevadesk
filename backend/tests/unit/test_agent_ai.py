@@ -9,6 +9,7 @@ import anthropic
 import httpx
 import openai
 import pytest
+from anthropic.types import ThinkingBlock, ToolUseBlock
 
 from app.core.settings import get_settings
 from app.modules.agent.adapters.claude import ClaudeAI
@@ -228,6 +229,88 @@ def test_claude_refusal_blank_or_api_error_fails(messages):
     ai = ClaudeAI("claude-test", client=SimpleNamespace(messages=messages))
     with pytest.raises(AIFailed):
         ai.reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+
+
+# ---------------------------------------------------------------- tools over Claude (story 6.4)
+# Real SDK block types, so the adapter's replay copy is built the way it is in production.
+THINKING = ThinkingBlock(type="thinking", thinking="", signature="sig-1")
+TOOL_USE = ToolUseBlock(type="tool_use", id="toolu_1", name="list_services", input={})
+
+
+def _tool_response(*blocks, stop_reason="tool_use"):
+    usage = SimpleNamespace(input_tokens=12, output_tokens=3)
+    return SimpleNamespace(stop_reason=stop_reason, content=list(blocks), usage=usage)
+
+
+def _claude(messages):
+    return ClaudeAI("claude-test", client=SimpleNamespace(messages=messages))
+
+
+def test_claude_sends_tools_once_and_one_at_a_time():
+    messages = StubMessages(_response("Namaste!"))
+    _claude(messages).reply("system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC])
+    call = messages.calls[0]
+    assert call["tools"] == [{"name": SPEC.name, "description": SPEC.description, "input_schema": SPEC.parameters}]
+    assert call["tool_choice"] == {"type": "auto", "disable_parallel_tool_use": True}  # one at a time (AR-13)
+
+
+def test_claude_without_tools_sends_no_tool_fields():
+    messages = StubMessages(_response("Namaste!"))
+    _claude(messages).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert not {"tools", "tool_choice"} & messages.calls[0].keys()
+
+
+def test_claude_tools_off_sets_tool_choice_none():
+    messages = StubMessages(_response("Namaste!"))
+    _claude(messages).reply("system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC], may_call_tools=False)
+    assert messages.calls[0]["tool_choice"] == {"type": "none"}
+
+
+def test_claude_returns_the_tool_call_with_its_original_blocks():
+    messages = StubMessages(_tool_response(THINKING, TOOL_USE))
+    reply = _claude(messages).reply("system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC])
+    assert reply.tool_call == ToolCall("toolu_1", "list_services", {})
+    assert reply.text == ""
+    assert (reply.input_tokens, reply.output_tokens) == (12, 3)
+    # The thinking block is kept: Claude needs it back unchanged in the next call.
+    assert reply.tool_call.replay == [THINKING.model_dump(exclude_none=True), TOOL_USE.model_dump(exclude_none=True)]
+
+
+def test_claude_finds_a_tool_call_whatever_the_stop_reason():
+    messages = StubMessages(_tool_response(TOOL_USE, stop_reason="end_turn"))
+    reply = _claude(messages).reply("system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC])
+    assert reply.tool_call.name == "list_services"
+
+
+def test_claude_replays_the_original_blocks_and_the_tool_result():
+    first = _claude(StubMessages(_tool_response(THINKING, TOOL_USE))).reply(
+        "system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC]
+    )
+    messages = StubMessages(_response("Thanks!"))
+    _claude(messages).reply(
+        "system",
+        [Turn("customer", "hi")],
+        timeout_seconds=T,
+        tools=[SPEC],
+        steps=[ToolStep(first.tool_call, '{"error": "unknown tool"}', is_error=True)],
+    )
+    assistant, result = messages.calls[0]["messages"][-2:]
+    assert assistant == {"role": "assistant", "content": first.tool_call.replay}  # thinking unchanged
+    assert result == {
+        "role": "user",
+        "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_1", "content": '{"error": "unknown tool"}', "is_error": True}
+        ],
+    }
+
+
+def test_claude_tool_call_when_not_allowed_fails():
+    messages = StubMessages(_tool_response(TOOL_USE))
+    with pytest.raises(AIFailed, match="tool call not allowed") as caught:
+        _claude(messages).reply(
+            "system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC], may_call_tools=False
+        )
+    assert caught.value.input_tokens == 12  # still billed
 
 
 # ---------------------------------------------------------------- the Groq adapter
