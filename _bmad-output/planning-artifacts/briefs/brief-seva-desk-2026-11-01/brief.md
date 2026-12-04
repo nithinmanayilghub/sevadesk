@@ -78,7 +78,7 @@ The **end customer** uses SevaDesk without an account, through chat (later Whats
 
 ## Constraints
 
-- **Budget:** under $10 a month (expected $0–3). Open-source stack; Groq free tier (open-weight models) for daily development, Claude for CI evals and the demo; free managed tiers for the database, Redis, and observability; AWS on demand only. The backend and worker run on Oracle Cloud's free tier. Details: `docs/project-seed.md`.
+- **Budget:** under $10 a month (expected $0–3). Open-source stack; Groq free tier (open-weight models) for daily development, Claude for CI evals, OpenAI for the demo (decision 2026-12-04); free managed tiers for the database, Redis, and observability; AWS on demand only. The backend and worker run on Oracle Cloud's free tier. Details: `docs/project-seed.md`.
 - **Builder:** one beginner, who learns while building. Strict TDD. No code merged that the builder cannot explain at the CORE level.
 - **Data:** customer names, phone numbers, and addresses are personal data under India's DPDP Act. A real pilot needs consent and safe handling of this data. Never send real customer data to free-tier AI services.
 - The tech stack and engineering rules are fixed in `docs/project-seed.md`.

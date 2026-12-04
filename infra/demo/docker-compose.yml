@@ -58,7 +58,8 @@ services:
       AI_PROVIDER: openai
       AI_MODEL: gpt-6-luna
       OPENAI_API_KEY: ${OPENAI_API_KEY:?set in .env}
-      # Langfuse records each AI call (masked). The base URL may stay empty: Langfuse Cloud (EU).
+      # Langfuse records each AI call. mask() hides phone numbers, not addresses typed as free
+      # text (backend/app/core/masking.py). The base URL may stay empty: Langfuse Cloud (EU).
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?set in .env}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?set in .env}
       LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}

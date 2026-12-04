@@ -122,7 +122,7 @@ This document provides the complete epic and story breakdown for SevaDesk, decom
 - AR-23 Required tests: tenant-isolation suite every PR (read and write paths); agent-job concurrency test (two Messages 1 s apart → one reply covering both); one integration test per cross-module lock-order flow (phone-in booking, Customer delete); Chat Page bundle-size check (≤ 200 KB) in CI; coverage gate.
 
 **Decisions left to specific stories (fixed constants, set there)**
-- AR-24: Slot length and step (slot-math story). Open-request limit per visitor/IP, quote expiry, eval tolerance. Exact Claude and Groq model ids per environment (agent story). UI component kit choice (first frontend story; no data-fetching library). Oracle Pay-As-You-Go upgrade (decide before the demo-deploy story).
+- AR-24: Slot length and step (slot-math story). Open-request limit per visitor/IP, quote expiry, eval tolerance. Exact Claude, OpenAI and Groq model ids per environment (agent story). UI component kit choice (first frontend story; no data-fetching library). Oracle Pay-As-You-Go upgrade (decide before the demo-deploy story).
 
 ### UX Design Requirements
 

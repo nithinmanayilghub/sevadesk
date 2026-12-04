@@ -29,7 +29,7 @@ companions: []
 | `accounts` | users, memberships (roles), sessions, invites | all (who is asking) |
 | `business` | businesses, services + prices, working hours, chat slug | agent, bookings, inbox |
 | `inbox` | customers, visitor tokens, conversations (+ state, seq), messages; **channel port** (webchat adapter) | agent, dashboard |
-| `agent` | prompts, tool definitions, agent loop, daily cap; **AI port** (Claude, Groq, Fake adapters) | worker |
+| `agent` | prompts, tool definitions, agent loop, daily cap; **AI port** (Claude, OpenAI, Groq, Fake adapters) | worker |
 | `bookings` | bookings (+ state, `expires_at`, technician), price quotes, capacity lock, slot math, expiry | agent, inbox, dashboard |
 | `dashboard` | no tables | — |
 | `demo` | seed + reset command only | — |
@@ -45,7 +45,7 @@ flowchart TD
     S -->|other module| S2[other module front door]
     S --> P[ports: AI, channel]
     Repo --> CoreRepo[core tenant-scoped base repo]
-    P --> A[adapters: Claude, Groq, Fake, webchat]
+    P --> A[adapters: Claude, OpenAI, Groq, Fake, webchat]
   end
   UI -->|/api/v1 same origin| R
   CoreRepo --> DB[(PostgreSQL)]
@@ -361,7 +361,7 @@ erDiagram
 - **Payments port and adapters** — P2 (mock) and P3 (Razorpay).
 - **WhatsApp and SMS adapters** — P3, official API only.
 - **UI component kit** — first frontend story; must not add a data-fetching library (AD-14).
-- **Exact Claude and Groq model ids** — set by env per environment in the agent story.
+- **Exact Claude, OpenAI and Groq model ids** — set by env per environment in the agent story.
 - **Slot length and step** — decided in the slot-math story; only `bookings` computes Slots (AD-9).
 - **Exact numbers** — open-request limit per visitor/IP (AD-9), quote expiry (AD-8), and eval tolerance (AD-17) are set in their stories, as fixed constants.
 - **OTP phone verification** — P3, with the SMS adapter; until then AD-16's view-only link applies.

@@ -7,8 +7,8 @@ from app.core.settings import get_settings
 from app.modules.agent.adapters.chat_completions import chat_completion_reply
 from app.modules.agent.ai import AIReply, Turn
 
-# No thinking for a 1-3 sentence chat reply: the reply must fit the 9 s turn (AR-12), thinking
-# tokens are billed, and OpenAI's Chat Completions allows tool calls only at "none" (Story 6.4).
+# No thinking for a 1-3 sentence chat reply: the reply must fit the 9 s turn (AR-12), and
+# thinking tokens are billed.
 REASONING_EFFORT = "none"
 
 

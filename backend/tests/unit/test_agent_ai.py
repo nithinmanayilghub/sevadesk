@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import anthropic
+import httpx
 import openai
 import pytest
 
@@ -339,3 +340,38 @@ def test_only_adapters_import_provider_sdks():
         if adapters not in path.parents and pattern.search(path.read_text(encoding="utf-8"))
     ]
     assert offenders == []
+
+
+# ---------------------------------------------------------------- review follow-ups (OpenAI branch)
+
+
+class NotFoundCompletions:
+    """The demo's real failure: the provider no longer knows the model (HTTP 404)."""
+
+    def create(self, **kwargs):
+        request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+        raise openai.NotFoundError("model not found", response=httpx.Response(404, request=request), body=None)
+
+
+def test_openai_unknown_model_fails_with_class_name_only(env):
+    # Regression (Groq retired the demo's model): a 404 becomes AIFailed, so the Customer gets
+    # the FR-22 fallback, and only the class name is kept, never provider text (AD-13).
+    with pytest.raises(AIFailed) as caught:
+        _openai(NotFoundCompletions()).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert str(caught.value) == "NotFoundError"
+
+
+def test_openai_never_retries(env):
+    # AR-12: one try per turn; a retry could run past the 9 s turn.
+    env.setenv("OPENAI_API_KEY", "sk-test-not-real")
+    assert OpenAIAI("gpt-test").client.max_retries == 0
+
+
+def test_groq_sends_new_token_limit_name_and_no_reasoning_setting(env):
+    # The call is shared with OpenAI: Groq also gets max_completion_tokens, and no reasoning_effort.
+    completions = StubCompletions("Namaste!")
+    _groq(env, completions).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    call = completions.calls[0]
+    assert call["max_completion_tokens"] == AI_MAX_TOKENS
+    assert "max_tokens" not in call
+    assert "reasoning_effort" not in call

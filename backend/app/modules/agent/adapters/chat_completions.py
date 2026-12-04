@@ -1,6 +1,6 @@
 # One AI call over the OpenAI "chat completions" API (AD-11). Groq and OpenAI both speak it, so
-# their adapters share this code: groq.py and openai_api.py only build the client and add their
-# own request options. Only adapter files import the openai SDK (a unit test checks this).
+# their adapters share this code: groq.py and openai_api.py only build the client, and OpenAI
+# also sets the reasoning effort. Only adapter files import the openai SDK (a unit test checks this).
 import openai
 
 from app.modules.agent.ai import AI_MAX_TOKENS, CONNECT_SECONDS, AIFailed, AIReply, Turn, as_chat_messages
@@ -12,12 +12,14 @@ def chat_completion_reply(
     system: str,
     turns: list[Turn],
     timeout_seconds: float,
-    **request_options,
+    reasoning_effort: str | None = None,
 ) -> AIReply:
     """The AI's answer, within timeout_seconds. Raises AIFailed like every adapter (port rules)."""
     messages = [{"role": "system", "content": system}]
     messages += as_chat_messages(turns)
     timeout = openai.Timeout(timeout_seconds, connect=min(CONNECT_SECONDS, timeout_seconds))
+    # Sent only when the adapter sets it: Groq's request leaves it out.
+    options = {"reasoning_effort": reasoning_effort} if reasoning_effort else {}
     try:
         response = client.chat.completions.create(
             model=model_id,
@@ -26,7 +28,7 @@ def chat_completion_reply(
             max_completion_tokens=AI_MAX_TOKENS,
             messages=messages,
             timeout=timeout,
-            **request_options,
+            **options,
         )
     except openai.OpenAIError as error:
         raise AIFailed(type(error).__name__) from error  # class name only (AD-13)

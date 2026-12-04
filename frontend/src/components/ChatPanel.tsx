@@ -127,7 +127,7 @@ export function ChatPanel({
                 We collect your name, phone, and address only to book your job.{" "}
                 {businessName} can delete them on request.
               </p>
-              {/* The public demo (story 6.3): it is a public test site, and Langfuse keeps its chats with free-text addresses unmasked. */}
+              {/* The public demo (story 6.3): a public test site; OpenAI gets the raw text, and Langfuse keeps free-text addresses unmasked. */}
               {demo && (
                 <p className="text-sm text-muted-foreground">
                   This is a demo. Please do not type real personal details.
