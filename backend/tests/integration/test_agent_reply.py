@@ -13,7 +13,7 @@ from tests.integration.test_inbox_reply import messages, row, take_over
 
 from app.core.jobs import job_context
 from app.core.redis_client import get_redis
-from app.modules.agent import reply
+from app.modules.agent import metered, reply
 from app.modules.agent.adapters.fake import FakeAI
 from app.modules.agent.ai import AIFailed, AIReply
 
@@ -170,7 +170,7 @@ def test_slow_ai_hits_deadline_and_falls_back(chat, monkeypatch, caplog):
     # The AI call gets only the time left in the turn, then stops.
     chat.send("one")
     monkeypatch.setattr(reply, "TURN_DEADLINE_SECONDS", 1.5)
-    monkeypatch.setattr(reply, "MIN_AI_SECONDS", 0.1)
+    monkeypatch.setattr(metered, "MIN_AI_SECONDS", 0.1)
     started = time.monotonic()
     with caplog.at_level(logging.WARNING):
         saved = chat.answer(1, FakeAI(delay_seconds=5))
