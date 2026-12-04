@@ -99,7 +99,7 @@ def test_failed_ai_call_still_uses_a_slot(chat):
     class Refuses:
         model_id = "stub"
 
-        def reply(self, system, turns, timeout_seconds):
+        def reply(self, system, turns, timeout_seconds, **_):
             raise AIFailed("refusal", 5, 3)
 
     chat.send("AC not cooling")

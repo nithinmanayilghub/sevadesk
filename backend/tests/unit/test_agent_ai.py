@@ -15,9 +15,22 @@ from app.modules.agent.adapters.claude import ClaudeAI
 from app.modules.agent.adapters.fake import FakeAI
 from app.modules.agent.adapters.groq import GroqAI
 from app.modules.agent.adapters.openai_api import OpenAIAI
-from app.modules.agent.ai import AI_MAX_TOKENS, AIConfigError, AIFailed, AIReply, Turn, as_chat, get_ai
+from app.modules.agent.ai import (
+    AI_MAX_TOKENS,
+    AIConfigError,
+    AIFailed,
+    AIReply,
+    ToolCall,
+    ToolSpec,
+    ToolStep,
+    Turn,
+    as_chat,
+    get_ai,
+)
 
 APP_DIR = Path(__file__).resolve().parents[2] / "app"
+# One tool definition for the tool tests (story 6.4).
+SPEC = ToolSpec("list_services", "List the Services.", {"type": "object", "properties": {}})
 # A time limit for calls whose limit the test does not check.
 T = 5.0
 
@@ -62,6 +75,29 @@ def test_fake_ai_times_out_like_a_real_client():
     with pytest.raises(AIFailed):
         FakeAI(delay_seconds=1).reply("system", [Turn("customer", "hi")], timeout_seconds=0.1)
     assert time.monotonic() - started < 0.5
+
+
+# Story 6.4: a FakeAI with a script asks for those tools, in order, then answers with text.
+LIST_SERVICES = ToolCall("c1", "list_services", {})
+
+
+def test_fake_ai_follows_its_script_then_answers():
+    fake = FakeAI(script=[LIST_SERVICES])
+    turns = [Turn("customer", "hi")]
+    first = fake.reply("system", turns, timeout_seconds=T, tools=[SPEC])
+    assert first.tool_call == LIST_SERVICES
+    assert first.text == ""
+    second = fake.reply("system", turns, timeout_seconds=T, tools=[SPEC], steps=[ToolStep(LIST_SERVICES, "[]")])
+    assert second.tool_call is None
+    assert second.text.startswith("Fake reply:")
+
+
+def test_fake_ai_never_calls_a_tool_when_not_allowed():
+    reply = FakeAI(script=[LIST_SERVICES]).reply(
+        "system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC], may_call_tools=False
+    )
+    assert reply.tool_call is None
+    assert reply.text.startswith("Fake reply:")
 
 
 def test_as_chat_drops_leading_business_and_merges_neighbours():

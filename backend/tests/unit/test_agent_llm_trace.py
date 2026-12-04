@@ -22,7 +22,7 @@ class StubAI:
     def __init__(self, reply=None, error=None, model_id="claude-haiku-5-5"):
         self.result, self.error, self.model_id = reply, error, model_id
 
-    def reply(self, system, turns, timeout_seconds):
+    def reply(self, system, turns, timeout_seconds, **_):
         if self.error is not None:
             raise self.error
         return self.result

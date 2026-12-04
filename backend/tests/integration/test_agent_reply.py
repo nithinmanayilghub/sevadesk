@@ -26,7 +26,7 @@ class StubAI:
     def __init__(self, text: str | None = None):
         self.text = text
 
-    def reply(self, system, turns, timeout_seconds):
+    def reply(self, system, turns, timeout_seconds, **_):
         if self.text is None:
             raise AIFailed("APITimeoutError")
         return AIReply(self.text, 0, 0)
@@ -134,7 +134,7 @@ def test_ai_fails_but_newer_message_saves_no_fallback(chat):
     class SendThenFail:
         model_id = "stub"
 
-        def reply(self, system, turns, timeout_seconds):
+        def reply(self, system, turns, timeout_seconds, **_):
             chat.send("two")
             raise AIFailed("APITimeoutError")
 
@@ -188,7 +188,7 @@ def test_no_time_left_skips_the_ai_call(chat, monkeypatch, caplog):
     class Recording:
         model_id = "stub"
 
-        def reply(self, system, turns, timeout_seconds):
+        def reply(self, system, turns, timeout_seconds, **_):
             calls.append(timeout_seconds)
             return AIReply("never", 0, 0)
 

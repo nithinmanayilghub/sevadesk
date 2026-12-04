@@ -27,7 +27,7 @@ class RecordingAI:
     def __init__(self, error=None):
         self.error, self.timeouts = error, []
 
-    def reply(self, system, turns, timeout_seconds):
+    def reply(self, system, turns, timeout_seconds, **_):
         self.timeouts.append(timeout_seconds)
         if self.error is not None:
             raise self.error

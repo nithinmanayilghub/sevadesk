@@ -7,9 +7,10 @@
 # is an env var change, never a change to the booking logic.
 #
 # Which adapter runs: AI_PROVIDER (claude | openai | groq | fake) and AI_MODEL (the exact model id).
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from app.core.settings import get_settings
 
@@ -31,22 +32,79 @@ class Turn:
     text: str
 
 
+# ---------------------------------------------------------------- tools (story 6.4, AD-8)
+# A "tool" is a function the AI may ASK us to run: it answers with a tool call (a name and
+# arguments) instead of text. We run it and send the result back in the next call. The AI never
+# runs code itself; it only asks. Each adapter turns these shapes into its provider's own
+# request format, so every tool is defined ONCE (agent/tools.py).
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    """One tool the AI may call: its name, what it does, and its arguments as a JSON Schema
+    (a standard JSON description of an object's fields and their types)."""
+
+    name: str
+    description: str
+    parameters: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """The AI asks to run one tool. call_id links our result back to this call.
+
+    replay is the adapter's own copy of the AI's answer (Claude: its content blocks, thinking
+    included). Some providers need that answer sent back unchanged with the result. Only the
+    adapter that made it reads it, and it never goes to traces (it may hold the AI's thinking)."""
+
+    call_id: str
+    name: str
+    arguments: dict[str, Any]
+    replay: Any = field(default=None, compare=False, repr=False)
+
+
+@dataclass(frozen=True)
+class ToolStep:
+    """One tool call of this turn, and what our code answered. is_error tells the AI that the
+    tool could not run (an unknown tool, bad arguments)."""
+
+    call: ToolCall
+    result: str
+    is_error: bool = False
+
+
 @dataclass(frozen=True)
 class AIReply:
     """The AI's answer and what it cost in tokens (story 6.3). The port carries the counts, so
-    every caller can trace the cost the same way, whatever the provider calls these fields."""
+    every caller can trace the cost the same way, whatever the provider calls these fields.
+
+    Either tool_call is set (the AI asks for a tool; text may be ""), or text is not blank."""
 
     text: str
     input_tokens: int
     output_tokens: int
+    tool_call: ToolCall | None = None
 
 
 class AIModel(Protocol):
     model_id: str
 
-    def reply(self, system: str, turns: list[Turn], timeout_seconds: float) -> AIReply:
+    def reply(
+        self,
+        system: str,
+        turns: list[Turn],
+        timeout_seconds: float,
+        tools: Sequence[ToolSpec] = (),
+        steps: Sequence[ToolStep] = (),
+        may_call_tools: bool = True,
+    ) -> AIReply:
         """The AI's answer, within timeout_seconds. Raises AIFailed on any provider error,
-        timeout, refusal, cut-off, or blank text."""
+        timeout, refusal, cut-off, or blank text.
+
+        tools: what the AI may call. steps: this turn's earlier tool calls and results, in order
+        (non-empty steps need non-empty tools: providers want the definitions then).
+        may_call_tools=False: the AI must answer with text; a tool call then raises
+        AIFailed("tool call not allowed")."""
         ...
 
 

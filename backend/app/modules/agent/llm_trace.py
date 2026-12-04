@@ -89,7 +89,8 @@ def traced_reply(
             tokens = (result.input_tokens, result.output_tokens)
             # Adapters already refuse blank text; this guards any AI that does not. Raised here,
             # INSIDE the block, so the except below records it as an ERROR that keeps its bill.
-            if not result.text.strip():
+            # A tool call may come with no text (story 6.4).
+            if result.tool_call is None and not result.text.strip():
                 raise AIFailed("blank reply", *tokens)
             generation.update(output=result.text, **_usage(ai.model_id, *tokens))
         except AIFailed as error:
