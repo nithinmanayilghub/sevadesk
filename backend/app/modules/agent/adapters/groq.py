@@ -3,11 +3,13 @@
 # (chat_completions.py); this file adds Groq's address and its environment gate.
 # It refuses to start outside local/dev (NFR-7): Groq's free tier must never see real Customer
 # data. The public demo runs OpenAI (openai_api.py); staging and production never run Groq.
+from collections.abc import Sequence
+
 import openai
 
 from app.core.settings import get_settings
 from app.modules.agent.adapters.chat_completions import chat_completion_reply
-from app.modules.agent.ai import AIConfigError, AIReply, Turn
+from app.modules.agent.ai import AIConfigError, AIReply, ToolSpec, ToolStep, Turn
 
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 ALLOWED_ENVS = frozenset({"local", "dev"})
@@ -24,5 +26,22 @@ class GroqAI:
         # No auto-retry (AR-12). The time limit is set per call, in reply().
         self.client = client or openai.OpenAI(api_key=api_key, base_url=GROQ_BASE_URL, max_retries=0)
 
-    def reply(self, system: str, turns: list[Turn], timeout_seconds: float) -> AIReply:
-        return chat_completion_reply(self.client, self.model_id, system, turns, timeout_seconds)
+    def reply(
+        self,
+        system: str,
+        turns: list[Turn],
+        timeout_seconds: float,
+        tools: Sequence[ToolSpec] = (),
+        steps: Sequence[ToolStep] = (),
+        may_call_tools: bool = True,
+    ) -> AIReply:
+        return chat_completion_reply(
+            self.client,
+            self.model_id,
+            system,
+            turns,
+            timeout_seconds,
+            tools=tools,
+            steps=steps,
+            may_call_tools=may_call_tools,
+        )
