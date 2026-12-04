@@ -1,11 +1,12 @@
 # The AI port (story 6.1, AD-11, NFR-9): the ONE shape every AI provider plugs into.
 #
 # A "port" is a fixed interface the rest of the code talks to. An "adapter" is one file per
-# provider that fits that provider's SDK to the port: adapters/claude.py, groq.py, fake.py.
+# provider that fits that provider's SDK to the port: adapters/claude.py, openai_api.py, groq.py,
+# fake.py (openai_api.py and groq.py share chat_completions.py).
 # Only adapter files import a provider SDK (a unit test checks this), so changing the provider
 # is an env var change, never a change to the booking logic.
 #
-# Which adapter runs: AI_PROVIDER (claude | groq | fake) and AI_MODEL (the exact model id).
+# Which adapter runs: AI_PROVIDER (claude | openai | groq | fake) and AI_MODEL (the exact model id).
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Literal, Protocol
@@ -95,11 +96,15 @@ def get_ai() -> AIModel:
     get_ai.cache_clear(). Imports are inside, so a process only loads the SDK it uses."""
     settings = get_settings()
     if settings.ai_provider is None or settings.ai_model is None:
-        raise AIConfigError("Set AI_PROVIDER (claude | groq | fake) and AI_MODEL.")
+        raise AIConfigError("Set AI_PROVIDER (claude | openai | groq | fake) and AI_MODEL.")
     if settings.ai_provider == "claude":
         from app.modules.agent.adapters.claude import ClaudeAI
 
         return ClaudeAI(settings.ai_model)
+    if settings.ai_provider == "openai":
+        from app.modules.agent.adapters.openai_api import OpenAIAI
+
+        return OpenAIAI(settings.ai_model)
     if settings.ai_provider == "groq":
         from app.modules.agent.adapters.groq import GroqAI
 

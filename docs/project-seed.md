@@ -85,7 +85,7 @@ Cost guardrails (set up in Epic P0):
 AI API budget: about $2–5/month for light use.
 
 Open-source cost choices (decided 2026-11-01):
-- Daily development uses open-weight models on the Groq API free tier (OpenAI-compatible), behind the same AI service layer. Claude runs CI evals that gate merges. The public demo also runs Groq (decision 2026-12-02, story 6.3); its Chat Page asks visitors not to type real personal details. Ollama rejected: laptop has 8 GB RAM, no GPU. Send only fake or test data to Groq; never staging or production.
+- Daily development uses open-weight models on the Groq API free tier (OpenAI-compatible), behind the same AI service layer. Claude runs CI evals that gate merges. The public demo runs OpenAI `gpt-6-luna` (decision 2026-12-04, after Groq retired its model): paid, no training on API data, a monthly budget in the OpenAI dashboard; its Chat Page still asks visitors not to type real personal details. Ollama rejected: laptop has 8 GB RAM, no GPU. Send only fake or test data to Groq; never staging or production.
 - Database and observability stay on free managed tiers (no self-hosting: it needs RAM and upkeep). Exception (architecture, 2026-11-01): Redis/Valkey runs as one container on the Oracle server.
 - No unofficial WhatsApp libraries (they break Meta's rules and risk a number ban). Use the official API in P3.
 - Server (Track A demo): Oracle Cloud Always Free runs frontend + backend + worker + Valkey via docker-compose. PostgreSQL (Neon) stays the database.

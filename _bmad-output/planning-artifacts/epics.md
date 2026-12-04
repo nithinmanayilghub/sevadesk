@@ -81,7 +81,7 @@ This document provides the complete epic and story breakdown for SevaDesk, decom
 - NFR-4 Observability: every Agent call records prompt version, model, tokens, cost, and latency in the LLM tracing tool, linked to the request trace. Error tracking, basic dashboards, and alerts for errors and Agent cost.
 - NFR-5 Security: input validation on every endpoint. Rate limits on log-in and the public Chat Page (per IP and per Conversation). No secrets in code. Passwords stored only as strong hashes.
 - NFR-6 Mobile-first, low bandwidth: all screens work from 360 px. Chat Page first load < 200 KB compressed.
-- NFR-7 Cost: total < $10/month. Daily Agent reply cap per Business (200 on demo); after the cap, Handoff. Dev uses Groq free tier with fake data only. Claude runs CI Evals. The public demo runs Groq's free tier (decision 2026-12-02, story 6.3; its Chat Page asks visitors not to type real personal details). The cap counts AI calls: one call per reply until Story 6.4 adds tools, which must decide how tool calls count. Spending limits set in AWS and Anthropic consoles.
+- NFR-7 Cost: total < $10/month. Daily Agent reply cap per Business (200 on demo); after the cap, Handoff. Dev uses Groq free tier with fake data only. Claude runs CI Evals. The public demo runs OpenAI (decision 2026-12-04; its Chat Page asks visitors not to type real personal details). The cap counts AI calls: one call per reply until Story 6.4 adds tools, which must decide how tool calls count. Spending limits set in the AWS, Anthropic and OpenAI consoles.
 - NFR-8 Personal data (DPDP): notice on the Chat Page before the first Message (what, why, deletable). An Owner deletes a Customer with all Conversations and Bookings. Logs and traces never hold phone numbers or addresses in plain text.
 - NFR-9 Swappable providers: AI, Channels, and payments sit behind adapters. A new provider needs no booking-logic change.
 - NFR-10 Testing: every story meets the Definition of Done (tests pass, evals pass if AI touched, traces visible, docs updated, learning note, Understanding Gate). Every bug fix adds a regression test. Playwright E2E for UJ-1, UJ-2, UJ-3. CI enforces minimum coverage.
@@ -122,7 +122,7 @@ This document provides the complete epic and story breakdown for SevaDesk, decom
 - AR-23 Required tests: tenant-isolation suite every PR (read and write paths); agent-job concurrency test (two Messages 1 s apart → one reply covering both); one integration test per cross-module lock-order flow (phone-in booking, Customer delete); Chat Page bundle-size check (≤ 200 KB) in CI; coverage gate.
 
 **Decisions left to specific stories (fixed constants, set there)**
-- AR-24: Slot length and step (slot-math story). Open-request limit per visitor/IP, quote expiry, eval tolerance. Exact Claude and Groq model ids per environment (agent story). UI component kit choice (first frontend story; no data-fetching library). Oracle Pay-As-You-Go upgrade (decide before the demo-deploy story).
+- AR-24: Slot length and step (slot-math story). Open-request limit per visitor/IP, quote expiry, eval tolerance. Exact Claude, OpenAI and Groq model ids per environment (agent story). UI component kit choice (first frontend story; no data-fetching library). Oracle Pay-As-You-Go upgrade (decide before the demo-deploy story).
 
 ### UX Design Requirements
 

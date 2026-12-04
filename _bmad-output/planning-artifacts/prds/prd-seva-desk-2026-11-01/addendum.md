@@ -10,7 +10,8 @@ Technical notes for the architecture step. The PRD says *what*. These notes say 
 ## AI providers
 
 - Development: Groq API free tier (open-weight models, OpenAI-compatible API). Fake data only.
-- CI Evals and demo: Claude API (a cheap model such as Haiku by default; a larger model only where quality needs it).
+- CI Evals: Claude API (a cheap model such as Haiku by default; a larger model only where quality needs it).
+- Public demo: OpenAI API, `gpt-6-luna` (decision 2026-12-04, after Groq retired the demo's model).
 - Both sit behind one AI service adapter (NFR-9). Prompts are versioned in code. Each Eval run records the prompt version.
 - Rejected: Ollama on the builder's laptop (8 GB RAM, no GPU; it cannot run beside the Docker stack).
 

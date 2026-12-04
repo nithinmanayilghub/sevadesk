@@ -17,3 +17,8 @@ def test_sonnet_price():
 def test_unknown_model_costs_nothing():
     # Groq's free tier and the fake AI: no bill.
     assert cost_usd("fake", 10, 10) == 0.0
+
+
+def test_demo_openai_model_has_a_price():
+    # The demo runs OpenAI's gpt-6-luna: $0.10 in, $0.50 out per 1M tokens (Standard tier).
+    assert cost_usd("gpt-6-luna", 1_000_000, 1_000_000) == pytest.approx(0.60)

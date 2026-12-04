@@ -107,7 +107,7 @@ DEMO_DOMAIN=<ip-with-dashes>.sslip.io
 DATABASE_URL=
 OTLP_EXPORT_ENDPOINT=
 OTLP_EXPORT_AUTH=
-GROQ_API_KEY=
+OPENAI_API_KEY=
 LANGFUSE_PUBLIC_KEY=
 LANGFUSE_SECRET_KEY=
 LANGFUSE_BASE_URL=
@@ -131,17 +131,17 @@ sed -i "s|^OTLP_EXPORT_AUTH=.*|OTLP_EXPORT_AUTH=$AUTH|" /opt/sevadesk/.env
 unset TOK AUTH
 ```
 
-6b. The Agent's AI and Langfuse (story 6.3). Groq: console.groq.com → API Keys → a key made for the demo only. Langfuse: region **Europe** (`cloud.langfuse.com`), a project `sevadesk-demo`, Project settings → API Keys. The free Hobby plan has no Data retention setting (only a 30-day view window), which is accepted for test chats; before real customer data, move to a paid plan and set retention to **30 days**. Leave `LANGFUSE_BASE_URL` empty for Europe. Each key is typed in hidden:
+6b. The Agent's AI and Langfuse (story 6.3). OpenAI (decision 2026-12-04): platform.openai.com → a project for the demo → API keys → a key for that project only; in that project's Limits, set a monthly budget (for example $5). Langfuse: region **Europe** (`cloud.langfuse.com`), a project `sevadesk-demo`, Project settings → API Keys. The free Hobby plan has no Data retention setting (only a 30-day view window), which is accepted for test chats; before real customer data, move to a paid plan and set retention to **30 days**. Leave `LANGFUSE_BASE_URL` empty for Europe. Each key is typed in hidden:
 
 ```bash
-for KEY in GROQ_API_KEY LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY; do
+for KEY in OPENAI_API_KEY LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY; do
   read -rsp "Paste $KEY, then press Enter: " VAL; echo
   sed -i "s|^$KEY=.*|$KEY=$VAL|" /opt/sevadesk/.env
 done
 unset KEY VAL
 ```
 
-Without these three keys, `docker compose` refuses to start the stack (`${VAR:?}`). So a deploy fails loudly, instead of a worker that fails on every Customer Message. **A server set up before story 6.3 needs this step once, before the 6.3 deploy.** Add the four new lines first: `printf 'GROQ_API_KEY=\nLANGFUSE_PUBLIC_KEY=\nLANGFUSE_SECRET_KEY=\nLANGFUSE_BASE_URL=\n' >> /opt/sevadesk/.env`.
+Without these three keys, `docker compose` refuses to start the stack (`${VAR:?}`). So a deploy fails loudly, instead of a worker that fails on every Customer Message. **A server set up before story 6.3 needs this step once, before the 6.3 deploy.** Add the four new lines first: `printf 'OPENAI_API_KEY=\nLANGFUSE_PUBLIC_KEY=\nLANGFUSE_SECRET_KEY=\nLANGFUSE_BASE_URL=\n' >> /opt/sevadesk/.env`. **A server that ran Groq (December 2026)** only needs `echo 'OPENAI_API_KEY=' >> /opt/sevadesk/.env`, then the loop above for `OPENAI_API_KEY`; its old `GROQ_API_KEY` line can be deleted.
 
 7. Checks that show no secrets:
 

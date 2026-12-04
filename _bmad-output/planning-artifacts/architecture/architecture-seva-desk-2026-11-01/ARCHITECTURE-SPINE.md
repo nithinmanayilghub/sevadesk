@@ -29,7 +29,7 @@ companions: []
 | `accounts` | users, memberships (roles), sessions, invites | all (who is asking) |
 | `business` | businesses, services + prices, working hours, chat slug | agent, bookings, inbox |
 | `inbox` | customers, visitor tokens, conversations (+ state, seq), messages; **channel port** (webchat adapter) | agent, dashboard |
-| `agent` | prompts, tool definitions, agent loop, daily cap; **AI port** (Claude, Groq, Fake adapters) | worker |
+| `agent` | prompts, tool definitions, agent loop, daily cap; **AI port** (Claude, OpenAI, Groq, Fake adapters) | worker |
 | `bookings` | bookings (+ state, `expires_at`, technician), price quotes, capacity lock, slot math, expiry | agent, inbox, dashboard |
 | `dashboard` | no tables | — |
 | `demo` | seed + reset command only | — |
@@ -45,7 +45,7 @@ flowchart TD
     S -->|other module| S2[other module front door]
     S --> P[ports: AI, channel]
     Repo --> CoreRepo[core tenant-scoped base repo]
-    P --> A[adapters: Claude, Groq, Fake, webchat]
+    P --> A[adapters: Claude, OpenAI, Groq, Fake, webchat]
   end
   UI -->|/api/v1 same origin| R
   CoreRepo --> DB[(PostgreSQL)]
@@ -141,7 +141,7 @@ flowchart TD
 
 - **Binds:** NFR-7, NFR-9, `agent`, `inbox`, later payments
 - **Prevents:** provider SDK calls spreading into business logic; real data sent to Groq.
-- **Rule:** Only adapter files import a provider SDK (`anthropic`, `openai` for Groq, later WhatsApp/SMS/Razorpay). The provider is chosen by env var. The Groq adapter refuses to start outside `local`/`dev`/`demo`. Claude runs CI evals. The public demo runs Groq's free tier (decision 2026-12-02, story 6.3: $0 cost); it holds test chats only, and its Chat Page asks visitors not to type real personal details. Staging and production never run Groq. A deterministic `FakeAI` adapter serves unit, integration, and E2E tests.
+- **Rule:** Only adapter files import a provider SDK (`anthropic`, `openai` for OpenAI and Groq, later WhatsApp/SMS/Razorpay). The provider is chosen by env var. OpenAI and Groq share one chat-completions helper. The Groq adapter refuses to start outside `local`/`dev`. Claude runs CI evals. The public demo runs OpenAI (decision 2026-12-04; Groq retired the demo's model): paid, no training on API data, cost capped by the daily AI-call cap, the Grafana alert and the OpenAI project budget; its Chat Page still asks visitors not to type real personal details. Staging and production never run Groq. A deterministic `FakeAI` adapter serves unit, integration, and E2E tests.
 
 ### AD-12 — Every AI call is traced and capped
 
@@ -361,7 +361,7 @@ erDiagram
 - **Payments port and adapters** — P2 (mock) and P3 (Razorpay).
 - **WhatsApp and SMS adapters** — P3, official API only.
 - **UI component kit** — first frontend story; must not add a data-fetching library (AD-14).
-- **Exact Claude and Groq model ids** — set by env per environment in the agent story.
+- **Exact Claude, OpenAI and Groq model ids** — set by env per environment in the agent story.
 - **Slot length and step** — decided in the slot-math story; only `bookings` computes Slots (AD-9).
 - **Exact numbers** — open-request limit per visitor/IP (AD-9), quote expiry (AD-8), and eval tolerance (AD-17) are set in their stories, as fixed constants.
 - **OTP phone verification** — P3, with the SMS adapter; until then AD-16's view-only link applies.
