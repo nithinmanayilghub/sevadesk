@@ -9,7 +9,7 @@
 # 3. Transaction 1: read the chat. inbox says None if this job must not answer (a person has
 #    the chat, or a newer Customer Message exists, or it is already answered).
 # 4. Call the AI with NO transaction open (AR-4): a slow AI must not hold a database connection.
-#    The AI gets only the time left in the turn.
+#    metered.py makes the call: time left, daily cap, trace (AD-12).
 # 5. Transaction 2: save the reply. inbox checks again under the row lock, because things may
 #    have changed during step 4. If a newer Message came in, this reply is dropped: the newer
 #    job answers ALL the Messages (AR-12). So close Messages get ONE reply.
@@ -29,9 +29,8 @@ from sqlalchemy.orm import Session
 from app.core.db import get_engine
 from app.core.redis_client import get_redis
 from app.core.tenancy import tenant_scope
-from app.modules.agent import cap
-from app.modules.agent.ai import AIFailed, AIModel, Turn
-from app.modules.agent.llm_trace import traced_reply
+from app.modules.agent.ai import AIModel, Turn
+from app.modules.agent.metered import NoAIReply, metered_reply
 from app.modules.agent.prompts import REPLY_PROMPT
 from app.modules.business import service as business_service
 from app.modules.inbox import service as inbox_service
@@ -49,8 +48,6 @@ LOCK_TTL_SECONDS = 30
 LOCK_WAIT_SECONDS = 10.0
 # One agent turn's time budget (AR-12), counted from getting the lock.
 TURN_DEADLINE_SECONDS = 9.0
-# With less time left than this, the AI call is skipped: it could not finish, and it costs money.
-MIN_AI_SECONDS = 1.0
 
 
 def lock_key(business_id: uuid.UUID, conversation_id: uuid.UUID) -> str:
@@ -125,33 +122,12 @@ def _answer_locked(
             return None  # not owed any more: no AI call, no cost
         system = REPLY_PROMPT.render(business_service.business_name(session))
 
-    if turn_deadline - time.monotonic() < MIN_AI_SECONDS:
-        return "deadline"  # too little time for a real answer: skip the AI call and its cost
-
-    # The daily cap (story 6.3): count this call BEFORE making it. Checked after the deadline,
-    # so a call we skip anyway does not use up a slot.
+    # No transaction open here (AR-4). metered_reply checks the time and the daily cap first.
     try:
-        allowed = cap.take_ai_call(business_id)
-    except redis.exceptions.RedisError:
-        # We cannot count, so we do not spend (fail closed, NFR-7). The Customer still gets an
-        # answer at once: the FR-22 copy, and a person takes over.
-        return "cap_unavailable"
-    if not allowed:
-        return "daily_cap"
-
-    # Measured AFTER the cap check: talking to Redis can take up to 2 s.
-    time_left = turn_deadline - time.monotonic()
-    if time_left < MIN_AI_SECONDS:
-        return "deadline"
-
-    # No transaction open here (AR-4).
-    try:
-        # traced_reply raises AIFailed for blank text too, so text is never empty here.
-        text = traced_reply(ai, REPLY_PROMPT.version, system, _turns(history), time_left).text.strip()
-    except AIFailed as error:
-        # The error's class name only: a provider's text could quote the Customer (AD-13).
-        logger.warning("agent reply failed", extra={"error": str(error), "seq": seq})
-        return "ai_failed"
+        ai_reply = metered_reply(ai, business_id, REPLY_PROMPT.version, system, _turns(history), turn_deadline)
+    except NoAIReply as no_reply:
+        return no_reply.reason  # the Customer gets the FR-22 copy at once, and a person takes over
+    text = ai_reply.text.strip()  # never empty: blank replies raise inside metered_reply
 
     # Transaction 2: save, if still allowed. Checked again under the row lock.
     with Session(get_engine()) as session, session.begin():
