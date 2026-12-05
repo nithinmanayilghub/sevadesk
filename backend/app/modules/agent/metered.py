@@ -12,12 +12,13 @@
 import logging
 import time
 import uuid
+from collections.abc import Sequence
 from typing import Literal
 
 import redis
 
 from app.modules.agent import cap
-from app.modules.agent.ai import AIFailed, AIModel, AIReply, Turn
+from app.modules.agent.ai import AIFailed, AIModel, AIReply, ToolSpec, ToolStep, Turn
 from app.modules.agent.llm_trace import traced_reply
 
 logger = logging.getLogger(__name__)
@@ -45,10 +46,16 @@ def metered_reply(
     turns: list[Turn],
     turn_deadline: float,
     langfuse=None,  # a Langfuse client; only llm_trace.py imports langfuse (a test checks)
+    *,
+    tools: Sequence[ToolSpec] = (),
+    steps: Sequence[ToolStep] = (),
+    may_call_tools: bool = True,
 ) -> AIReply:
     """One AI call inside the turn (turn_deadline is a time.monotonic() value), counted against
     the Business's daily cap and traced. Raises NoAIReply when there is no reply.
-    langfuse: tests pass an in-memory one; None = the process's client."""
+    langfuse: tests pass an in-memory one; None = the process's client.
+    tools, steps, may_call_tools: passed to the AI as they are (story 6.4; see ai.AIModel). Each
+    round of a tool loop is one call here, so each one counts against the cap (NFR-7)."""
     if turn_deadline - time.monotonic() < MIN_AI_SECONDS:
         raise NoAIReply("deadline")
     try:
@@ -61,8 +68,18 @@ def metered_reply(
     if time_left < MIN_AI_SECONDS:
         raise NoAIReply("deadline")
     try:
-        # traced_reply raises AIFailed for blank text too, so a returned reply has text.
-        return traced_reply(ai, prompt_version, system, turns, time_left, langfuse)
+        # traced_reply raises AIFailed for blank text too, so a returned reply has text or a tool call.
+        return traced_reply(
+            ai,
+            prompt_version,
+            system,
+            turns,
+            time_left,
+            langfuse,
+            tools=tools,
+            steps=steps,
+            may_call_tools=may_call_tools,
+        )
     except AIFailed as error:
         # The error's short reason only: a provider's text could quote the Customer (AD-13).
         logger.warning("agent reply failed", extra={"error": str(error)})

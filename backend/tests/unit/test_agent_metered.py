@@ -11,7 +11,7 @@ import redis
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from app.modules.agent import cap, metered
-from app.modules.agent.ai import AIFailed, AIReply, Turn
+from app.modules.agent.ai import AIFailed, AIReply, ToolCall, ToolSpec, ToolStep, Turn
 from app.modules.agent.llm_trace import make_langfuse
 from app.modules.agent.metered import MIN_AI_SECONDS, NoAIReply, metered_reply
 
@@ -150,3 +150,24 @@ def test_metered_reply_is_the_only_caller_of_the_cap_and_the_trace():
         and ("take_ai_call(" in path.read_text(encoding="utf-8") or "traced_reply(" in path.read_text(encoding="utf-8"))
     }
     assert callers == set()
+
+
+# ---------------------------------------------------------------- tools (story 6.4)
+
+
+def test_metered_reply_passes_tools_and_steps(slots, langfuse):
+    seen = {}
+
+    class ToolAI(RecordingAI):
+        def reply(self, system, turns, timeout_seconds, **kwargs):
+            seen.update(kwargs)
+            return AIReply("Namaste!", 7, 2)
+
+    spec = ToolSpec("list_services", "List the Services.", {"type": "object", "properties": {}})
+    step = ToolStep(ToolCall("c1", "list_services", {}), "[]")
+    deadline = time.monotonic() + 5.0
+    metered_reply(
+        ToolAI(), BUSINESS, "reply.v2", "system", TURNS, deadline, langfuse,
+        tools=[spec], steps=[step], may_call_tools=False,
+    )  # fmt: skip
+    assert seen == {"tools": [spec], "steps": [step], "may_call_tools": False}

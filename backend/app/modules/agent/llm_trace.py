@@ -13,6 +13,7 @@
 # This is the only file that imports langfuse (a unit test checks this).
 import logging
 import time
+from collections.abc import Sequence
 from functools import lru_cache
 
 from langfuse import Langfuse
@@ -22,7 +23,7 @@ from opentelemetry.sdk.trace.export import SpanExporter
 
 from app.core.masking import mask
 from app.core.settings import get_settings
-from app.modules.agent.ai import AIFailed, AIModel, AIReply, Turn
+from app.modules.agent.ai import AIFailed, AIModel, AIReply, ToolSpec, ToolStep, Turn
 from app.modules.agent.pricing import cost_usd
 
 logger = logging.getLogger(__name__)
@@ -70,9 +71,17 @@ def traced_reply(
     turns: list[Turn],
     timeout_seconds: float,
     langfuse: Langfuse | None = None,
+    *,
+    tools: Sequence[ToolSpec] = (),
+    steps: Sequence[ToolStep] = (),
+    may_call_tools: bool = True,
 ) -> AIReply:
     """ai.reply(...), recorded in Langfuse and in one log line. Raises AIFailed like ai.reply.
-    Tracing itself never stops a reply: with Langfuse off, the calls below do nothing."""
+    Tracing itself never stops a reply: with Langfuse off, the calls below do nothing.
+
+    Tool arguments go into the trace as DICTS, never as JSON text (story 6.4): mask() then sees
+    each key, and hides the whole value of keys named like "address" or "phone". (The name stays
+    visible; NFR-8 allows it.) The adapter's replay copy never goes to the trace."""
     langfuse = langfuse or get_langfuse()
     started = time.monotonic()
     result: AIReply | None = None
@@ -82,17 +91,28 @@ def traced_reply(
         name="agent_reply",
         model=ai.model_id,
         version=prompt_version,
-        input={"system": system, "turns": [{"role": t.role, "text": t.text} for t in turns]},
+        input={
+            "system": system,
+            "turns": [{"role": t.role, "text": t.text} for t in turns],
+            "steps": [{"tool": s.call.name, "arguments": s.call.arguments, "result": s.result} for s in steps],
+        },
     ) as generation:
         try:
-            result = ai.reply(system, turns, timeout_seconds=timeout_seconds)
+            result = ai.reply(
+                system, turns, timeout_seconds=timeout_seconds, tools=tools, steps=steps, may_call_tools=may_call_tools
+            )
             tokens = (result.input_tokens, result.output_tokens)
             # Adapters already refuse blank text; this guards any AI that does not. Raised here,
             # INSIDE the block, so the except below records it as an ERROR that keeps its bill.
             # A tool call may come with no text (story 6.4).
             if result.tool_call is None and not result.text.strip():
                 raise AIFailed("blank reply", *tokens)
-            generation.update(output=result.text, **_usage(ai.model_id, *tokens))
+            output = (
+                result.text
+                if result.tool_call is None
+                else {"tool_call": result.tool_call.name, "arguments": result.tool_call.arguments}
+            )
+            generation.update(output=output, **_usage(ai.model_id, *tokens))
         except AIFailed as error:
             # Caught INSIDE the block on purpose. If the error left the block, OpenTelemetry would
             # store it as a span event with its full chain: the provider's own text, which can
@@ -113,6 +133,8 @@ def traced_reply(
             "cost_usd": cost_usd(ai.model_id, *tokens),
             "latency_ms": round((time.monotonic() - started) * 1000),
             "outcome": "failed" if failure else "ok",
+            # The tool's NAME only, never its arguments (AD-13).
+            "tool_call": result.tool_call.name if result is not None and result.tool_call else None,
         },
     )
     if failure is not None:
