@@ -361,13 +361,17 @@ def _save_phone(session: Session, conversation: Conversation, raw: str) -> str |
                 error.append(PHONE_ALREADY_SET)
             return None  # the same phone again: nothing to do (idempotent)
         known = customers.find_by_phone(phone)
+        if known is not None:
+            known = customers.lock(known.id)  # we write its name below
+        # Like delete_customer: visitor tokens, then Conversations, BEFORE any write, so a send
+        # queues behind us at its token. Both writes below need this: a new phone changes a
+        # unique key, and that blocks a send's foreign-key check on this Customer. A send that
+        # held its Conversation while it waited for that check would deadlock with us.
+        VisitorTokenRepository(session).lock_ids(conversations.visitor_token_ids_of(chat_customer.id))
+        conversations.lock_for_customer(chat_customer.id)
         if known is None:
             chat_customer.phone = phone
             return None
-        known = customers.lock(known.id)  # we write its name below
-        # Like delete_customer: visitor tokens, then Conversations, so a send queues behind us.
-        VisitorTokenRepository(session).lock_ids(conversations.visitor_token_ids_of(chat_customer.id))
-        conversations.lock_for_customer(chat_customer.id)
         conversations.move_to_customer(chat_customer.id, known.id)
         known.name = known.name or chat_customer.name  # never overwrite a stored name
         moves.append(CustomerMove(from_customer_id=chat_customer.id, to_customer_id=known.id))

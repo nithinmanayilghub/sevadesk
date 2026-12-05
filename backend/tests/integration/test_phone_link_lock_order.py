@@ -45,6 +45,28 @@ def test_phone_link_takes_the_capacity_lock_before_touching_customers(sign_up_ow
     assert lock < customers, "the phone link touched customers before it took the capacity lock"
 
 
+def test_new_phone_locks_the_chat_before_writing_the_phone(sign_up_owner):
+    # Behaviour: setting a phone changes a unique key, which blocks a send's foreign-key check.
+    # So the link must lock this chat's visitor token and Conversations BEFORE it writes the
+    # phone, like the move does. Then a send queues behind the link instead of deadlocking.
+    owner, business_id, _ = make_shop(sign_up_owner)
+    chat = new_chat(business_id)
+    statements: list[str] = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    engine = get_engine()
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        assert save(business_id, chat, phone=PHONE).saved == ["phone"]
+    finally:
+        event.remove(engine, "before_cursor_execute", record)  # never leak into other tests
+    chat_lock = next(i for i, sql in enumerate(statements) if "FROM conversations" in sql and "FOR UPDATE" in sql)
+    phone_write = next(i for i, sql in enumerate(statements) if sql.startswith("UPDATE customers"))
+    assert chat_lock < phone_write, "the link wrote the phone before it locked the chat"
+
+
 def test_phone_link_races_send_and_delete(sign_up_owner):
     # Behaviour: link + send + delete at once -> no deadlock, no foreign-key error, a clean end.
     owner, business_id, service_id = make_shop(sign_up_owner)

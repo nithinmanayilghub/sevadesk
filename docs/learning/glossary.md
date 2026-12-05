@@ -270,3 +270,4 @@ Plain-word meanings. Newest terms at the bottom.
 - **FOR NO KEY UPDATE** - A row lock that blocks other writers but still lets Postgres check foreign keys that point at the row. We lock Customers this way, so a send to a chat does not deadlock with a phone link.
 - **Lock timeout** - The longest a statement waits for a row lock before it fails. Each tool call waits at most 2 s, so one turn cannot hang.
 - **Quick replies (chips)** - Buttons under the Agent's last reply, one per Service. A tap sends the button's text as a normal Message; typing still works.
+- **Key update (Postgres)** - An UPDATE that changes a column in a primary key or unique index. It takes the strongest row lock, so it blocks other transactions' foreign-key checks on that row (FOR KEY SHARE). Setting a Customer's phone is one.
