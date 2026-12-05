@@ -263,3 +263,10 @@ Plain-word meanings. Newest terms at the bottom.
 - **Daily cap** - The most AI calls one Business may make in one UTC day (200 on the demo). Over it, a person takes the chat. A Redis counter per Business per day keeps the count.
 - **INCR (Redis)** - Add 1 to a number in Redis and return the new value, as one step that nothing can interrupt. Two jobs at once always get two different numbers.
 - **Fail closed** - When a safety check cannot run, act as if it said "no". If Redis cannot count the cap, the Agent makes no AI call.
+- **Tool (AI)** - A function the AI may ASK us to run. The AI sends a tool call (a name and arguments); our code runs it and sends back the result. The AI never runs code itself (story 6.4).
+- **Tool call / tool result** - The AI's request to run one tool, and the text our code sends back. For OpenAI, the request is in `tool_calls` and the result goes back as a `{"role": "tool"}` message.
+- **Turn (Agent)** - Everything the Agent does to answer the newest Customer Messages: one or more AI calls, and the tool calls between them. At most 4 tool calls, so at most 5 AI calls.
+- **Savepoint** - A mark inside a transaction. You can undo everything after the mark and keep what came before it. Used to undo a phone save when a person took the chat during the save.
+- **FOR NO KEY UPDATE** - A row lock that blocks other writers but still lets Postgres check foreign keys that point at the row. We lock Customers this way, so a send to a chat does not deadlock with a phone link.
+- **Lock timeout** - The longest a statement waits for a row lock before it fails. Each tool call waits at most 2 s, so one turn cannot hang.
+- **Quick replies (chips)** - Buttons under the Agent's last reply, one per Service. A tap sends the button's text as a normal Message; typing still works.
