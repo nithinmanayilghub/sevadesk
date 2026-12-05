@@ -32,12 +32,10 @@ FINAL_RESERVE_SECONDS = 3.0
 
 @dataclass(frozen=True)
 class TurnResult:
-    """The turn's answer. text: never blank. actions: chips for the reply.
-    steps: every tool step, so a later story (6.7) can ask again with tools off."""
+    """The turn's answer. text: never blank. actions: chips for the reply."""
 
     text: str
     actions: list[dict[str, str]]
-    steps: list[ToolStep]
 
 
 def run_turn(
@@ -70,7 +68,7 @@ def run_turn(
         )
         if ai_reply.tool_call is None:
             # Never blank: metered_reply raises for a reply with no text and no tool call.
-            return TurnResult(ai_reply.text.strip(), state.actions, steps)
+            return TurnResult(ai_reply.text.strip(), state.actions)
         try:
             steps.append(run_tool(conversation_id, ai_reply.tool_call, state))
         except SQLAlchemyError:

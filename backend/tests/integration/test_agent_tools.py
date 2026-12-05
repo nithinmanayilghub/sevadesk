@@ -12,7 +12,7 @@ from tests.integration.test_tenant_isolation import SERVICE
 
 from app.core.tenancy import tenant_scope
 from app.modules.agent.ai import ToolCall
-from app.modules.agent.tools import TOOLS, TurnState, run_tool
+from app.modules.agent.tools import SERVICE_SAVED_RESULT, TOOLS, TurnState, run_tool
 
 pytestmark = pytest.mark.usefixtures("fixed_clock")
 __all__ = ["fixed_clock"]  # imported so pytest can find the fixture by name
@@ -109,3 +109,27 @@ def test_tool_call_leaves_no_pii_in_logs_or_spans(sign_up_owner, spans, caplog):
         assert secret not in logged
         assert secret not in traced
     assert any(getattr(record, "tool", None) == "save_booking_details" for record in caplog.records)
+
+
+def test_no_chips_once_the_service_is_saved(sign_up_owner):
+    # Behaviour: the chips belong to the question "which Service?". Once the Service is saved,
+    # show_service_choices adds no chips, and says why (smoke test, story 6.4).
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    chat = new_chat(business_id)
+    call(business_id, chat, "save_booking_details", service_id=str(service_id))
+    state = TurnState(actions=[])
+    step = call(business_id, chat, "show_service_choices", state)
+    assert not step.is_error
+    assert step.result == SERVICE_SAVED_RESULT
+    assert state.actions == []
+
+
+def test_saving_the_service_removes_chips_from_this_turn(sign_up_owner):
+    # Behaviour: chips first, then the Service is saved in the same turn: no chips go out.
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    chat = new_chat(business_id)
+    state = TurnState(actions=[])
+    call(business_id, chat, "show_service_choices", state)
+    assert state.actions  # the chips were added
+    call(business_id, chat, "save_booking_details", state, service_id=str(service_id))
+    assert state.actions == []

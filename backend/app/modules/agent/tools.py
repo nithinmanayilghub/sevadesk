@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 NO_ARGUMENTS = {"type": "object", "properties": {}, "additionalProperties": False}
 _DETAIL = {"type": "string"}
 CHIPS_RESULT = "The Service buttons will show under your reply."
+SERVICE_SAVED_RESULT = "The Service is already saved, so no buttons. Do not ask which Service."
 # Fixed English names: strftime("%a") would follow the server's language setting.
 _WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -67,7 +68,10 @@ TOOLS: tuple[ToolSpec, ...] = (
     ),
     ToolSpec(
         name="show_service_choices",
-        description="Show the Customer one button per Service under your reply. Use it when you ask which Service.",
+        description=(
+            "Show the Customer one button per Service under your reply. "
+            "Use it only while service_id is still missing, when you ask which Service."
+        ),
         parameters=NO_ARGUMENTS,
     ),
 )
@@ -114,8 +118,14 @@ def _dispatch(session: Session, conversation_id: uuid.UUID, call: ToolCall, stat
         except ValidationError:
             return _json({"error": "bad arguments"}), True
         status = inbox_service.save_booking_details(session, conversation_id, details)
+        if "service_id" not in status.missing:
+            # The chips ask "which Service?". That is answered now, so none go out this turn.
+            state.actions = []
         return status.model_dump_json(), False
     if call.name == "show_service_choices":
+        # Chips only while the Service is still missing: the AI does not always follow the prompt.
+        if "service_id" not in inbox_service.missing_booking_details(session, conversation_id):
+            return SERVICE_SAVED_RESULT, False
         services = business_service.list_active_services(session)
         state.actions = [{"type": "service", "service_id": str(s.service_id), "label": s.name} for s in services]
         return CHIPS_RESULT, False
