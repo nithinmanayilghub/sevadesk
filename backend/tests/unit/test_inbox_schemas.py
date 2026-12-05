@@ -50,7 +50,18 @@ def test_detect_lang(body, lang):
 # ---------------------------------------------------------------- phone-in Booking (story 5.2)
 
 
-@pytest.mark.parametrize("raw", ["98765 43210", "+91-98765-43210", "09876543210", "919876543210", "(98765) 43210"])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "98765 43210",
+        "+91-98765-43210",
+        "09876543210",
+        "919876543210",
+        "(98765) 43210",
+        # Story 6.4: Hindi (Devanagari) digits become 0-9 first, so they too give the ONE form.
+        "९८७६५४३२१०",
+    ],
+)
 def test_normalize_phone(raw):
     # Behaviour: every usual way to write one Indian mobile number gives ONE stored form.
     assert normalize_phone(raw) == "+919876543210"
@@ -63,7 +74,7 @@ def test_normalize_phone(raw):
         "5876543210",  # Indian mobiles start with 6, 7, 8 or 9
         "+1 9876543210",  # not India
         "98765432101",  # 11 digits
-        "९८७६५४३२१०",  # Devanagari digits: one phone must never be stored two ways
+        "٩٨٧٦٥٤٣٢١٠",  # Arabic-Indic digits: only 0-9 and Devanagari are read as digits
     ],
 )
 def test_bad_phone_is_refused(raw):

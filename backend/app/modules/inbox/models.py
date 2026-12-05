@@ -78,6 +78,8 @@ class Conversation(TenantModel):
         UniqueConstraint("business_id", "id"),
         ForeignKeyConstraint(["business_id", "customer_id"], ["customers.business_id", "customers.id"]),
         ForeignKeyConstraint(["business_id", "visitor_token_id"], ["visitor_tokens.business_id", "visitor_tokens.id"]),
+        # The chosen Service (story 6.4) must be this Business's (AD-3 second guard).
+        ForeignKeyConstraint(["business_id", "service_id"], ["services.business_id", "services.id"]),
         CheckConstraint(_in("state", CONVERSATION_STATES), name="state_valid"),
         CheckConstraint("last_seq >= 0", name="last_seq_valid"),
         # "This browser's newest chat" is looked up on every Chat Page load.
@@ -97,6 +99,13 @@ class Conversation(TenantModel):
     # Set by every new Message: the customer now; user and agent replies (4.4, Epic 6) must too.
     last_message_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Booking details the Agent collects in this chat (story 6.4, FR-16). Personal data (AD-13):
+    # never in logs or traces. All NULL until collected; the phone lives on the Customer.
+    # The name is kept per chat, so a known phone never reveals a stored name (AR-10).
+    name: Mapped[str | None] = mapped_column(Text)
+    address: Mapped[str | None] = mapped_column(Text)
+    problem: Mapped[str | None] = mapped_column(Text)
+    service_id: Mapped[uuid.UUID | None]
 
 
 # "Needs Human first" (story 4.3): true for a handoff Conversation. One expression for the

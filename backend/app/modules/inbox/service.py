@@ -9,6 +9,7 @@
 # - reply_pending / ReplyJob / agent_history / save_agent_reply: the Agent's side (story 6.1).
 #   The agent module calls only these; the rules for "may the Agent answer now?" live HERE.
 # - save_fallback_reply: the FR-22 message plus a Handoff when the Agent cannot answer (story 6.2).
+# - missing_booking_details / save_booking_details: the details the Agent collects (story 6.4).
 #
 # This file is channel-neutral (NFR-9): it gets a Channel (channel.py) and never sees a
 # cookie or a phone number. No commit here: the request owns the transaction (AD-15).
@@ -21,6 +22,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from opentelemetry import trace
+from pydantic_core import PydanticCustomError
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, NotFound
@@ -43,6 +45,9 @@ from app.modules.inbox.repository import (
     VisitorTokenRepository,
 )
 from app.modules.inbox.schemas import (
+    DETAIL_FIELDS,
+    BookingDetailsIn,
+    BookingDetailsStatus,
     ConversationBookingIn,
     ConversationStateOut,
     CustomerOut,
@@ -53,7 +58,10 @@ from app.modules.inbox.schemas import (
     NeedsHumanCount,
     PhoneBookingIn,
     SendMessageIn,
+    clean_detail,
+    clean_name,
     detect_lang,
+    normalize_phone,
     preview,
 )
 
@@ -197,6 +205,132 @@ def save_fallback_reply(session: Session, conversation_id: uuid.UUID, upto_seq: 
     logger.warning("agent fallback saved", extra={"seq": upto_seq, "reason": reason})
     trace.get_current_span().add_event("agent.fallback", {"reason": reason})
     return saved
+
+
+# ---------------------------------------------------------------- booking details (story 6.4, FR-16)
+# The Agent collects five details before a booking. The phone lives on the Customer (it links
+# chats to one Customer, AR-10); the name, address, problem, and Service live on the Conversation.
+# The Agent's save tool calls save_booking_details; its prompt shows missing_booking_details.
+# No value is ever logged or traced (AD-13).
+
+STOP_ERROR = {"stop": "A person has this chat now. Do not save."}
+PHONE_ERROR = "Not a valid Indian mobile number. Ask the Customer again."
+PHONE_ALREADY_SET = "A phone is already saved for this chat. The team can change it."
+SERVICE_ERROR = "Not one of this Business's Services. Call list_services."
+DETAIL_ERROR = "Too long or has characters we cannot save. Ask again."
+
+
+def missing_booking_details(session: Session, conversation_id: uuid.UUID) -> list[str]:
+    """The details this chat still needs, in DETAIL_FIELDS order. Names only, never values.
+
+    The name counts only when given in THIS chat (conversation.name), never the Customer's
+    stored name: a phone that matches a known Customer must not tell the visitor anything (AR-10).
+    A Service that was turned off after it was chosen is missing again."""
+    conversation = ConversationRepository(session).get_or_raise(conversation_id)
+    customer = CustomerRepository(session).get_or_raise(conversation.customer_id)
+    have = {
+        "name": conversation.name is not None,
+        "phone": customer.phone is not None,
+        "address": conversation.address is not None,
+        "problem": conversation.problem is not None,
+        "service_id": conversation.service_id is not None and _is_active_service(session, conversation.service_id),
+    }
+    return [field for field in DETAIL_FIELDS if not have[field]]
+
+
+def _is_active_service(session: Session, service_id: uuid.UUID) -> bool:
+    try:
+        business_service.get_active_service(session, service_id)
+    except NotFound:
+        return False
+    return True
+
+
+def save_booking_details(
+    session: Session, conversation_id: uuid.UUID, details: BookingDetailsIn
+) -> BookingDetailsStatus:
+    """Save what the Customer told the Agent. Each field is checked alone: good ones are saved,
+    bad ones go to errors with what the Agent should do. None or blank = not given.
+
+    Only while the Agent has the chat (FR-21): otherwise errors == STOP_ERROR and nothing is
+    saved. Saving the same values twice changes nothing (a retried tool call is harmless).
+
+    Lock order (AD-15): the phone FIRST (it may take the capacity lock, then Customer, visitor
+    token, and Conversation rows, like a Customer delete), and only THEN this Conversation's row.
+    Taking the Conversation row first would invert that order and could deadlock."""
+    conversations = ConversationRepository(session)
+    # A first check without a lock: stop early when a person has the chat. Checked again under
+    # the row lock below, before the other fields are written.
+    conversation = conversations.get(conversation_id)
+    if conversation is None or conversation.state != "agent":
+        return BookingDetailsStatus(saved=[], errors=STOP_ERROR, missing=[])
+    given = {field: value.strip() for field, value in details.model_dump().items() if value and value.strip()}
+    saved: list[str] = []
+    errors: dict[str, str] = {}
+
+    if "phone" in given:
+        error = _save_phone(session, conversation, given["phone"])
+        if error is None:
+            saved.append("phone")
+        else:
+            errors["phone"] = error
+
+    conversation = conversations.lock(conversation_id)
+    if conversation is None or conversation.state != "agent":
+        return BookingDetailsStatus(saved=[], errors=STOP_ERROR, missing=[])
+    customer = CustomerRepository(session).get_or_raise(conversation.customer_id)
+
+    if "name" in given:
+        try:
+            conversation.name = clean_name(given["name"])
+            # The Customer takes the name too, while this chat owns it alone (no phone yet), or
+            # when it has none. A known Customer's stored name is never changed by a visitor.
+            if customer.phone is None or customer.name is None:
+                customer.name = conversation.name
+            saved.append("name")
+        except PydanticCustomError:
+            errors["name"] = DETAIL_ERROR
+    for field in ("address", "problem"):
+        if field in given:
+            try:
+                setattr(conversation, field, clean_detail(given[field]))
+                saved.append(field)
+            except ValueError:
+                errors[field] = DETAIL_ERROR
+    if "service_id" in given:
+        try:
+            conversation.service_id = business_service.get_active_service(
+                session, uuid.UUID(given["service_id"])
+            ).service_id
+            saved.append("service_id")
+        except ValueError, NotFound:
+            errors["service_id"] = SERVICE_ERROR
+
+    session.flush()  # write now, so a database error shows inside this tool call
+    # In DETAIL_FIELDS order, whatever order the fields were handled in.
+    saved = [field for field in DETAIL_FIELDS if field in saved]
+    return BookingDetailsStatus(saved=saved, errors=errors, missing=missing_booking_details(session, conversation_id))
+
+
+def _save_phone(session: Session, conversation: Conversation, raw: str) -> str | None:
+    """Save the chat's phone on its Customer. Returns None when saved, or the error for the Agent.
+
+    A chat sets its phone ONCE: only while its Customer has no phone. A Customer that already has
+    a phone is never changed by a chat (it may be a known Customer from a phone-in)."""
+    try:
+        phone = normalize_phone(raw)
+    except PydanticCustomError:
+        return PHONE_ERROR
+    customers = CustomerRepository(session)
+    customer = customers.lock(conversation.customer_id)
+    if customer is None:
+        return STOP_ERROR["stop"]  # the Customer was deleted during this turn
+    if customer.phone is not None:
+        return None if customer.phone == phone else PHONE_ALREADY_SET
+    if customers.find_by_phone(phone) is not None:
+        return PHONE_ALREADY_SET  # story 6.4 Task 6 links the chat to that Customer instead
+    customer.phone = phone
+    return None
 
 
 def receive_message(session: Session, channel: Channel, data: SendMessageIn) -> tuple[MessageOut, ReplyJob | None]:
