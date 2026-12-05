@@ -5,17 +5,23 @@ import asyncio
 import logging
 import threading
 import time
+import uuid
 from types import SimpleNamespace
 
 import pytest
 from opentelemetry import trace
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 from tests.integration.test_inbox_reply import messages, row, take_over
 
+from app.core.db import get_engine
+from app.core.errors import NotFound
 from app.core.jobs import job_context
 from app.core.redis_client import get_redis
-from app.modules.agent import metered, reply
+from app.modules.agent import cap, metered, reply, turn
 from app.modules.agent.adapters.fake import FakeAI
-from app.modules.agent.ai import AIFailed, AIReply
+from app.modules.agent.ai import AIFailed, AIReply, ToolCall
+from app.modules.business.models import Service
 
 
 class StubAI:
@@ -26,7 +32,7 @@ class StubAI:
     def __init__(self, text: str | None = None):
         self.text = text
 
-    def reply(self, system, turns, timeout_seconds):
+    def reply(self, system, turns, timeout_seconds, **_):
         if self.text is None:
             raise AIFailed("APITimeoutError")
         return AIReply(self.text, 0, 0)
@@ -134,7 +140,7 @@ def test_ai_fails_but_newer_message_saves_no_fallback(chat):
     class SendThenFail:
         model_id = "stub"
 
-        def reply(self, system, turns, timeout_seconds):
+        def reply(self, system, turns, timeout_seconds, **_):
             chat.send("two")
             raise AIFailed("APITimeoutError")
 
@@ -188,7 +194,7 @@ def test_no_time_left_skips_the_ai_call(chat, monkeypatch, caplog):
     class Recording:
         model_id = "stub"
 
-        def reply(self, system, turns, timeout_seconds):
+        def reply(self, system, turns, timeout_seconds, **_):
             calls.append(timeout_seconds)
             return AIReply("never", 0, 0)
 
@@ -250,3 +256,132 @@ def test_worker_logs_queue_wait(chat, monkeypatch, caplog):
         )
     [record] = [r for r in caplog.records if r.getMessage() == "agent job started"]
     assert (record.queue_wait_ms, record.seq) == (250, 1)
+
+
+# ---------------------------------------------------------------- the tool loop (story 6.4)
+# FakeAI(script=[...]) asks for those tool calls in order, then answers with text.
+
+
+class RecordingAI(FakeAI):
+    """A FakeAI that remembers, for each call, whether tools were allowed."""
+
+    def __init__(self, script=()):
+        super().__init__(script=script)
+        self.may_call_tools: list[bool] = []
+
+    def reply(self, system, turns, timeout_seconds, tools=(), steps=(), may_call_tools=True):
+        self.may_call_tools.append(may_call_tools)
+        return super().reply(system, turns, timeout_seconds, tools, steps, may_call_tools)
+
+
+def add_service(business_id, name: str = "AC repair") -> str:
+    """One active Service, written straight to the database. Returns its id as text."""
+    service_id = uuid.uuid7()
+    service = Service(
+        id=service_id, business_id=business_id, name=name, duration_minutes=60, price_paise=49900, is_active=True
+    )
+    with Session(get_engine()) as session, session.begin():
+        session.add(service)
+    return str(service_id)
+
+
+def test_agent_saves_details_through_a_tool(chat):
+    # Behaviour: the AI asks for save_booking_details; the details are stored; then it replies.
+    chat.send("I am Asha, 98765 43210")
+    ai = FakeAI(script=[ToolCall("c1", "save_booking_details", {"name": "Asha", "phone": "98765 43210"})])
+    chat.answer(1, ai)
+    assert chat.agent_bodies() == ["Fake reply: I am Asha, 98765 43210"]
+    assert row(chat.conversation_id).name == "Asha"
+
+
+def test_service_question_carries_chips(chat):
+    # Behaviour: show_service_choices puts one Service button on the saved reply.
+    service_id = add_service(chat.business_id)
+    chat.send("Need a repair")
+    chat.answer(1, FakeAI(script=[ToolCall("c1", "show_service_choices", {})]))
+    reply_row = messages(chat.conversation_id)[-1]
+    assert reply_row.author_type == "agent"
+    assert reply_row.actions == [{"type": "service", "service_id": service_id, "label": "AC repair"}]
+
+
+def test_fifth_call_has_tools_off(chat):
+    # Behaviour: at most 4 tool calls; the 5th AI call must answer with text (MAX_TOOL_CALLS).
+    chat.send("Hi")
+    ai = RecordingAI(script=[ToolCall(f"c{n}", "list_services", {}) for n in range(6)])
+    chat.answer(1, ai)
+    assert ai.may_call_tools == [True, True, True, True, False]
+    assert chat.agent_bodies() == ["Fake reply: Hi"]
+
+
+def test_low_time_forces_final_call_without_tools(chat, monkeypatch):
+    # Behaviour: with too little time left for a tool round, the first call has tools off (R4).
+    monkeypatch.setattr(turn, "FINAL_RESERVE_SECONDS", reply.TURN_DEADLINE_SECONDS + 1)
+    chat.send("Hi")
+    ai = RecordingAI(script=[ToolCall("c1", "list_services", {})])
+    chat.answer(1, ai)
+    assert ai.may_call_tools == [False]
+    assert chat.agent_bodies() == ["Fake reply: Hi"]
+
+
+def test_tool_call_when_tools_off_falls_back(chat, monkeypatch):
+    # Behaviour: an AI that asks for a tool when tools are off gets no reply saved: FR-22 + Handoff.
+    class AlwaysTool(FakeAI):
+        def reply(self, system, turns, timeout_seconds, tools=(), steps=(), may_call_tools=True):
+            if not may_call_tools:
+                raise AIFailed("tool call not allowed")
+            return AIReply("", 1, 0, tool_call=ToolCall("c1", "list_services", {}))
+
+    chat.send("Hi")
+    saved = chat.answer(1, AlwaysTool())
+    assert saved is not None and saved.author_type == "system"
+    assert row(chat.conversation_id).state == "handoff"
+
+
+def test_tool_database_error_falls_back(chat, monkeypatch, caplog):
+    # Behaviour: a database error in a tool (e.g. a lock wait over 2 s) gives FR-22 at once (R4).
+    def broken(*_):
+        raise OperationalError("SET LOCAL", {}, Exception("lock timeout"))
+
+    monkeypatch.setattr(turn, "run_tool", broken)
+    chat.send("Hi")
+    with caplog.at_level(logging.WARNING):
+        saved = chat.answer(1, FakeAI(script=[ToolCall("c1", "list_services", {})]))
+    assert saved is not None and saved.author_type == "system"
+    assert fallback_reasons(caplog) == ["tool_failed"]
+
+
+def test_each_ai_call_in_the_loop_counts_against_the_cap(chat):
+    # Behaviour: 2 tool calls + 1 final answer = 3 AI calls = 3 slots of the daily cap (NFR-7).
+    chat.send("Hi")
+    chat.answer(1, FakeAI(script=[ToolCall("c1", "list_services", {}), ToolCall("c2", "get_working_hours", {})]))
+    assert int(get_redis().get(cap.cap_key(chat.business_id, cap.utc_today()))) == 3
+
+
+def test_tool_not_found_falls_back(chat, monkeypatch, caplog):
+    # Behaviour: a tool that finds the chat gone (the Owner deleted the Customer mid-turn) ends the
+    # turn cleanly with the FR-22 path, not an unhandled error.
+    def gone(*_):
+        raise NotFound()
+
+    monkeypatch.setattr(turn, "run_tool", gone)
+    chat.send("Hi")
+    with caplog.at_level(logging.WARNING):
+        chat.answer(1, FakeAI(script=[ToolCall("c1", "list_services", {})]))
+    assert fallback_reasons(caplog) == ["tool_failed"]
+
+
+def test_turn_stops_a_tool_call_when_tools_are_off(chat, monkeypatch):
+    # Behaviour: the 4-tool-call limit holds in the turn itself, even with an adapter that does
+    # not refuse a tool call when tools are off.
+    ran: list[str] = []
+
+    class NoGuard(FakeAI):
+        def reply(self, system, turns, timeout_seconds, tools=(), steps=(), may_call_tools=True):
+            return AIReply("", 1, 0, tool_call=ToolCall(f"c{len(steps)}", "list_services", {}))
+
+    real_run_tool = turn.run_tool
+    monkeypatch.setattr(turn, "run_tool", lambda *a: ran.append("tool") or real_run_tool(*a))
+    chat.send("Hi")
+    saved = chat.answer(1, NoGuard())
+    assert saved is not None and saved.author_type == "system"
+    assert len(ran) == turn.MAX_TOOL_CALLS

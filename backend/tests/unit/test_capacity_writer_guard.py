@@ -1,19 +1,20 @@
-# Code guard (AD-9, AD-15): every capacity write gets its repository from ONE place,
-# bookings._capacity_writer, which runs the Role check and THEN takes the capacity lock.
+# Code guard (AD-9, AD-15): the capacity lock is taken in ONE place, bookings._locked_repository.
+# Only two functions may call it:
+# - _capacity_writer: every User's capacity write (Role check, THEN the lock).
+# - link_customer_phone: the Agent's phone link (story 6.4). No User, so no Role check.
 # So the lock order is written once, and a new write (Epic 6: confirm, decline, expire, ...)
 # cannot skip it or take the steps in the wrong order.
 #
-# This test reads the source code (it does not run it): the only call of take_capacity_lock()
-# in the app must sit inside _capacity_writer. Tests are not scanned.
+# These tests read the source code (they do not run it). Tests are not scanned.
 import ast
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[2] / "app"
-ALLOWED = {("app/modules/bookings/service.py", "_capacity_writer")}
+SERVICE = "app/modules/bookings/service.py"
 
 
-def _lock_callers(path: Path) -> set[tuple[str, str]]:
-    """(file, enclosing function) for every call of .take_capacity_lock() in one file."""
+def _callers(path: Path, called: str) -> set[tuple[str, str]]:
+    """(file, enclosing function) for every call of `called` (a method or a plain function)."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
     relative = path.relative_to(APP.parent).as_posix()
     found = set()
@@ -21,12 +22,11 @@ def _lock_callers(path: Path) -> set[tuple[str, str]]:
     def visit(node: ast.AST, function: str) -> None:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             function = node.name
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "take_capacity_lock"
-        ):
-            found.add((relative, function))
+        if isinstance(node, ast.Call):
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+            if name == called:
+                found.add((relative, function))
         for child in ast.iter_child_nodes(node):
             visit(child, function)
 
@@ -34,6 +34,13 @@ def _lock_callers(path: Path) -> set[tuple[str, str]]:
     return found
 
 
-def test_only_the_capacity_writer_takes_the_lock():
-    callers = set().union(*(_lock_callers(path) for path in sorted(APP.rglob("*.py"))))
-    assert callers == ALLOWED
+def _all_callers(called: str) -> set[tuple[str, str]]:
+    return set().union(*(_callers(path, called) for path in sorted(APP.rglob("*.py"))))
+
+
+def test_only_locked_repository_takes_the_lock():
+    assert _all_callers("take_capacity_lock") == {(SERVICE, "_locked_repository")}
+
+
+def test_locked_repository_has_only_the_allowed_callers():
+    assert _all_callers("_locked_repository") == {(SERVICE, "_capacity_writer"), (SERVICE, "link_customer_phone")}

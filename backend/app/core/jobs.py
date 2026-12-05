@@ -17,7 +17,10 @@ TRACE_PING_JOB = "trace_ping"
 # The Agent's reply to a Customer Message (story 6.1, AR-12). The name must match worker.agent_reply.
 AGENT_REPLY_JOB = "agent_reply"
 # SAQ stops a job after this many seconds: 10 s lock wait + 9 s turn + the two short
-# transactions + a margin (story 6.2). It ends before the guard below fires.
+# transactions + a margin (story 6.2). Story 6.4: the turn also runs up to 4 tool calls, each its
+# own transaction with at most a 2 s lock wait. A tool starts only with over 3 s left, so the
+# last one can end at most 2 s after the turn deadline: still inside 22 s.
+# It ends before the guard below fires.
 AGENT_REPLY_TIMEOUT_SECONDS = 22
 
 # The guard (story 6.2): enqueued with every agent_reply, it runs 25 s later. If no reply was

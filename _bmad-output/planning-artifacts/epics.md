@@ -81,7 +81,7 @@ This document provides the complete epic and story breakdown for SevaDesk, decom
 - NFR-4 Observability: every Agent call records prompt version, model, tokens, cost, and latency in the LLM tracing tool, linked to the request trace. Error tracking, basic dashboards, and alerts for errors and Agent cost.
 - NFR-5 Security: input validation on every endpoint. Rate limits on log-in and the public Chat Page (per IP and per Conversation). No secrets in code. Passwords stored only as strong hashes.
 - NFR-6 Mobile-first, low bandwidth: all screens work from 360 px. Chat Page first load < 200 KB compressed.
-- NFR-7 Cost: total < $10/month. Daily Agent reply cap per Business (200 on demo); after the cap, Handoff. Dev uses Groq free tier with fake data only. Claude runs CI Evals. The public demo runs OpenAI (decision 2026-12-04; its Chat Page asks visitors not to type real personal details). The cap counts AI calls: one call per reply until Story 6.4 adds tools, which must decide how tool calls count. Spending limits set in the AWS, Anthropic and OpenAI consoles.
+- NFR-7 Cost: total < $10/month. Daily Agent reply cap per Business (200 on demo); after the cap, Handoff. Dev uses Groq free tier with fake data only. Claude runs CI Evals. The public demo runs OpenAI (decision 2026-12-04; its Chat Page asks visitors not to type real personal details). The cap counts AI calls. Story 6.4 decision: every AI call counts, tool rounds included; a turn makes at most 5 AI calls (4 tool calls + 1 final answer). A typical reply uses 2–3, so the demo cap of 200 is about 70 replies a day. One visitor at the send limit (30 Messages / 10 min) can use up to 150 calls in 10 minutes. Spending limits set in the AWS, Anthropic and OpenAI consoles.
 - NFR-8 Personal data (DPDP): notice on the Chat Page before the first Message (what, why, deletable). An Owner deletes a Customer with all Conversations and Bookings. Logs and traces never hold phone numbers or addresses in plain text.
 - NFR-9 Swappable providers: AI, Channels, and payments sit behind adapters. A new provider needs no booking-logic change.
 - NFR-10 Testing: every story meets the Definition of Done (tests pass, evals pass if AI touched, traces visible, docs updated, learning note, Understanding Gate). Every bug fix adds a regression test. Playwright E2E for UJ-1, UJ-2, UJ-3. CI enforces minimum coverage.
@@ -1143,6 +1143,8 @@ So that booking is quick and I do not repeat myself.
 **Given** the Agent asks which Service
 **When** it sends the question
 **Then** it attaches Service choice chips that are real buttons; chips show on the last Agent Message only, and typing also works (UX-DR9)
+
+**Notes for later stories (from Story 6.4):** the details are stored per Conversation (name, phone, address, problem, Service). Story 6.8 shows them to the team. Story 6.6 copies the address onto the Booking Request.
 
 ### Story 6.5: The Customer sees and accepts the Price
 

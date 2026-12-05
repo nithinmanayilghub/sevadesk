@@ -1029,9 +1029,7 @@ export interface components {
             /** Client Message Id */
             client_message_id: string | null;
             /** Actions */
-            actions: {
-                [key: string]: unknown;
-            }[];
+            actions: components["schemas"]["ServiceChip"][];
             /**
              * Created At
              * Format: date-time
@@ -1106,6 +1104,24 @@ export interface components {
              * Format: uuid
              */
             client_message_id: string;
+        };
+        /**
+         * ServiceChip
+         * @description A button under an Agent reply (story 6.4, UX-DR9). Tap = send its label as a Message.
+         */
+        ServiceChip: {
+            /**
+             * Type
+             * @constant
+             */
+            type: "service";
+            /**
+             * Service Id
+             * Format: uuid
+             */
+            service_id: string;
+            /** Label */
+            label: string;
         };
         /**
          * ServiceIn

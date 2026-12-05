@@ -9,15 +9,29 @@ import anthropic
 import httpx
 import openai
 import pytest
+from anthropic.types import ThinkingBlock, ToolUseBlock
 
 from app.core.settings import get_settings
 from app.modules.agent.adapters.claude import ClaudeAI
 from app.modules.agent.adapters.fake import FakeAI
 from app.modules.agent.adapters.groq import GroqAI
 from app.modules.agent.adapters.openai_api import OpenAIAI
-from app.modules.agent.ai import AI_MAX_TOKENS, AIConfigError, AIFailed, AIReply, Turn, as_chat, get_ai
+from app.modules.agent.ai import (
+    AI_MAX_TOKENS,
+    AIConfigError,
+    AIFailed,
+    AIReply,
+    ToolCall,
+    ToolSpec,
+    ToolStep,
+    Turn,
+    as_chat,
+    get_ai,
+)
 
 APP_DIR = Path(__file__).resolve().parents[2] / "app"
+# One tool definition for the tool tests (story 6.4).
+SPEC = ToolSpec("list_services", "List the Services.", {"type": "object", "properties": {}})
 # A time limit for calls whose limit the test does not check.
 T = 5.0
 
@@ -62,6 +76,29 @@ def test_fake_ai_times_out_like_a_real_client():
     with pytest.raises(AIFailed):
         FakeAI(delay_seconds=1).reply("system", [Turn("customer", "hi")], timeout_seconds=0.1)
     assert time.monotonic() - started < 0.5
+
+
+# Story 6.4: a FakeAI with a script asks for those tools, in order, then answers with text.
+LIST_SERVICES = ToolCall("c1", "list_services", {})
+
+
+def test_fake_ai_follows_its_script_then_answers():
+    fake = FakeAI(script=[LIST_SERVICES])
+    turns = [Turn("customer", "hi")]
+    first = fake.reply("system", turns, timeout_seconds=T, tools=[SPEC])
+    assert first.tool_call == LIST_SERVICES
+    assert first.text == ""
+    second = fake.reply("system", turns, timeout_seconds=T, tools=[SPEC], steps=[ToolStep(LIST_SERVICES, "[]")])
+    assert second.tool_call is None
+    assert second.text.startswith("Fake reply:")
+
+
+def test_fake_ai_never_calls_a_tool_when_not_allowed():
+    reply = FakeAI(script=[LIST_SERVICES]).reply(
+        "system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC], may_call_tools=False
+    )
+    assert reply.tool_call is None
+    assert reply.text.startswith("Fake reply:")
 
 
 def test_as_chat_drops_leading_business_and_merges_neighbours():
@@ -194,6 +231,88 @@ def test_claude_refusal_blank_or_api_error_fails(messages):
         ai.reply("system", [Turn("customer", "hi")], timeout_seconds=T)
 
 
+# ---------------------------------------------------------------- tools over Claude (story 6.4)
+# Real SDK block types, so the adapter's replay copy is built the way it is in production.
+THINKING = ThinkingBlock(type="thinking", thinking="", signature="sig-1")
+TOOL_USE = ToolUseBlock(type="tool_use", id="toolu_1", name="list_services", input={})
+
+
+def _tool_response(*blocks, stop_reason="tool_use"):
+    usage = SimpleNamespace(input_tokens=12, output_tokens=3)
+    return SimpleNamespace(stop_reason=stop_reason, content=list(blocks), usage=usage)
+
+
+def _claude(messages):
+    return ClaudeAI("claude-test", client=SimpleNamespace(messages=messages))
+
+
+def test_claude_sends_tools_once_and_one_at_a_time():
+    messages = StubMessages(_response("Namaste!"))
+    _claude(messages).reply("system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC])
+    call = messages.calls[0]
+    assert call["tools"] == [{"name": SPEC.name, "description": SPEC.description, "input_schema": SPEC.parameters}]
+    assert call["tool_choice"] == {"type": "auto", "disable_parallel_tool_use": True}  # one at a time (AR-13)
+
+
+def test_claude_without_tools_sends_no_tool_fields():
+    messages = StubMessages(_response("Namaste!"))
+    _claude(messages).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert not {"tools", "tool_choice"} & messages.calls[0].keys()
+
+
+def test_claude_tools_off_sets_tool_choice_none():
+    messages = StubMessages(_response("Namaste!"))
+    _claude(messages).reply("system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC], may_call_tools=False)
+    assert messages.calls[0]["tool_choice"] == {"type": "none"}
+
+
+def test_claude_returns_the_tool_call_with_its_original_blocks():
+    messages = StubMessages(_tool_response(THINKING, TOOL_USE))
+    reply = _claude(messages).reply("system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC])
+    assert reply.tool_call == ToolCall("toolu_1", "list_services", {})
+    assert reply.text == ""
+    assert (reply.input_tokens, reply.output_tokens) == (12, 3)
+    # The thinking block is kept: Claude needs it back unchanged in the next call.
+    assert reply.tool_call.replay == [THINKING.model_dump(exclude_none=True), TOOL_USE.model_dump(exclude_none=True)]
+
+
+def test_claude_finds_a_tool_call_whatever_the_stop_reason():
+    messages = StubMessages(_tool_response(TOOL_USE, stop_reason="end_turn"))
+    reply = _claude(messages).reply("system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC])
+    assert reply.tool_call.name == "list_services"
+
+
+def test_claude_replays_the_original_blocks_and_the_tool_result():
+    first = _claude(StubMessages(_tool_response(THINKING, TOOL_USE))).reply(
+        "system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC]
+    )
+    messages = StubMessages(_response("Thanks!"))
+    _claude(messages).reply(
+        "system",
+        [Turn("customer", "hi")],
+        timeout_seconds=T,
+        tools=[SPEC],
+        steps=[ToolStep(first.tool_call, '{"error": "unknown tool"}', is_error=True)],
+    )
+    assistant, result = messages.calls[0]["messages"][-2:]
+    assert assistant == {"role": "assistant", "content": first.tool_call.replay}  # thinking unchanged
+    assert result == {
+        "role": "user",
+        "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_1", "content": '{"error": "unknown tool"}', "is_error": True}
+        ],
+    }
+
+
+def test_claude_tool_call_when_not_allowed_fails():
+    messages = StubMessages(_tool_response(TOOL_USE))
+    with pytest.raises(AIFailed, match="tool call not allowed") as caught:
+        _claude(messages).reply(
+            "system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC], may_call_tools=False
+        )
+    assert caught.value.input_tokens == 12  # still billed
+
+
 # ---------------------------------------------------------------- the Groq adapter
 
 
@@ -204,13 +323,20 @@ GROQ_USAGE = SimpleNamespace(prompt_tokens=7, completion_tokens=2)
 class StubCompletions:
     """Records the call and returns a fixed answer, like client.chat.completions."""
 
-    def __init__(self, text, finish_reason="stop", usage=GROQ_USAGE):
+    def __init__(self, text, finish_reason="stop", usage=GROQ_USAGE, tool_calls=None):
         self.calls, self.text, self.finish_reason, self.usage = [], text, finish_reason, usage
+        self.tool_calls = tool_calls
 
     def create(self, **kwargs):
         self.calls.append(kwargs)
-        choice = SimpleNamespace(finish_reason=self.finish_reason, message=SimpleNamespace(content=self.text))
+        message = SimpleNamespace(content=self.text, tool_calls=self.tool_calls)
+        choice = SimpleNamespace(finish_reason=self.finish_reason, message=message)
         return SimpleNamespace(choices=[choice], usage=self.usage)
+
+
+def _function_call(call_id, name, arguments):
+    """One tool call the way the openai SDK returns it (arguments are a JSON string)."""
+    return SimpleNamespace(id=call_id, type="function", function=SimpleNamespace(name=name, arguments=arguments))
 
 
 def _groq(env, completions):
@@ -317,6 +443,103 @@ def test_openai_cut_off_keeps_usage(env):
 def test_openai_blank_cut_off_or_api_error_fails(env, completions):
     with pytest.raises(AIFailed):
         _openai(completions).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+
+
+# ---------------------------------------------------------------- tools over chat completions (story 6.4)
+SAVE = ToolCall("call_1", "save_booking_details", {"address": "Flat 4"})
+
+
+def test_chat_completions_sends_function_tools_one_at_a_time(env):
+    completions = StubCompletions("Namaste!")
+    _openai(completions).reply("system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC])
+    call = completions.calls[0]
+    assert call["tools"] == [
+        {
+            "type": "function",
+            "function": {"name": SPEC.name, "description": SPEC.description, "parameters": SPEC.parameters},
+        }
+    ]
+    assert call["parallel_tool_calls"] is False  # one tool call at a time (AR-13)
+    assert call["tool_choice"] == "auto"
+
+
+def test_chat_completions_without_tools_sends_no_tool_fields(env):
+    completions = StubCompletions("Namaste!")
+    _openai(completions).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert not {"tools", "tool_choice", "parallel_tool_calls"} & completions.calls[0].keys()
+
+
+def test_chat_completions_tools_off_sets_tool_choice_none(env):
+    completions = StubCompletions("Namaste!")
+    _openai(completions).reply(
+        "system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC], may_call_tools=False
+    )
+    assert completions.calls[0]["tool_choice"] == "none"
+
+
+def test_chat_completions_sends_steps_as_tool_messages(env):
+    completions = StubCompletions("Thanks!")
+    _openai(completions).reply(
+        "system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC], steps=[ToolStep(SAVE, '{"saved": []}')]
+    )
+    assistant, tool = completions.calls[0]["messages"][-2:]
+    assert assistant == {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [
+            {"id": "call_1", "type": "function", "function": {"name": SAVE.name, "arguments": '{"address": "Flat 4"}'}}
+        ],
+    }
+    assert tool == {"role": "tool", "tool_call_id": "call_1", "content": '{"saved": []}'}
+
+
+def test_chat_completions_returns_the_first_tool_call(env):
+    # Even if the provider ignores parallel_tool_calls and sends two, we take the first only.
+    calls = [_function_call("call_1", "list_services", "{}"), _function_call("call_2", "get_working_hours", "{}")]
+    completions = StubCompletions(None, finish_reason="tool_calls", tool_calls=calls)
+    reply = _openai(completions).reply("system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC])
+    assert reply.tool_call == ToolCall("call_1", "list_services", {})
+    assert reply.text == ""
+    assert (reply.input_tokens, reply.output_tokens) == (7, 2)
+
+
+def test_chat_completions_finds_a_tool_call_whatever_the_finish_reason(env):
+    calls = [_function_call("call_1", "list_services", "{}")]
+    completions = StubCompletions(None, finish_reason="stop", tool_calls=calls)
+    reply = _openai(completions).reply("system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC])
+    assert reply.tool_call.name == "list_services"
+
+
+@pytest.mark.parametrize("arguments", ["not json", "[1, 2]"], ids=["not_json", "not_an_object"])
+def test_chat_completions_bad_tool_arguments_fail(env, arguments):
+    calls = [_function_call("call_1", "save_booking_details", arguments)]
+    completions = StubCompletions(None, finish_reason="tool_calls", tool_calls=calls)
+    with pytest.raises(AIFailed, match="bad tool arguments") as caught:
+        _openai(completions).reply("system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC])
+    assert caught.value.input_tokens == 7  # still billed
+
+
+def test_chat_completions_tool_call_when_not_allowed_fails(env):
+    calls = [_function_call("call_1", "list_services", "{}")]
+    completions = StubCompletions(None, finish_reason="tool_calls", tool_calls=calls)
+    with pytest.raises(AIFailed, match="tool call not allowed"):
+        _openai(completions).reply(
+            "system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC], may_call_tools=False
+        )
+
+
+def test_openai_tool_call_keeps_reasoning_effort_none(env):
+    # gpt-6-luna takes tools on chat completions only with reasoning_effort "none".
+    completions = StubCompletions("Namaste!")
+    _openai(completions).reply("system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC])
+    assert completions.calls[0]["reasoning_effort"] == "none"
+
+
+def test_groq_passes_tools_through(env):
+    completions = StubCompletions("Namaste!")
+    _groq(env, completions).reply("system", [Turn("customer", "hi")], timeout_seconds=T, tools=[SPEC])
+    assert completions.calls[0]["tools"][0]["function"]["name"] == SPEC.name
+    assert "reasoning_effort" not in completions.calls[0]
 
 
 @pytest.mark.parametrize("app_env", [None, "demo", "staging", "production"])

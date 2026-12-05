@@ -37,12 +37,13 @@ function message(
 function answer(
   messages: MessageOut[],
   cursor: string | null = messages.length ? "c1" : null,
+  state = "agent",
 ) {
   return {
     data: {
       changed: true,
       messages,
-      snapshot: cursor ? { conversation_state: "agent" } : null,
+      snapshot: cursor ? { conversation_state: state } : null,
       cursor,
     },
     response: new Response(null, { status: 200 }),
@@ -547,4 +548,64 @@ test("off the demo, no demo warning", async () => {
   panel();
   await screen.findByText(NOTICE);
   expect(screen.queryByText(DEMO_NOTICE)).not.toBeInTheDocument();
+});
+
+describe("Service chips (story 6.4)", () => {
+  const FAN = { type: "service" as const, service_id: "11111111-1111-7111-8111-111111111111", label: "Fan repair" };
+  const AC = { type: "service" as const, service_id: "22222222-2222-7222-8222-222222222222", label: "AC repair" };
+  const ask = (seq: number) =>
+    message(seq, "Which Service do you need?", { author_type: "agent", client_message_id: null, actions: [FAN, AC] });
+
+  test("shows Service chips under the last Agent Message", async () => {
+    // Behaviour: real buttons, in a group, outside the message log (UX-DR9).
+    loads([message(1, "Hi"), ask(2)]);
+    panel();
+    const group = await screen.findByRole("group", { name: "Quick replies" });
+    expect(screen.getByRole("button", { name: "Fan repair" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "AC repair" })).toBeInTheDocument();
+    expect(screen.getByRole("log")).not.toContainElement(group);
+  });
+
+  test("chips on an older Agent Message are not shown", async () => {
+    loads([message(1, "Hi"), ask(2), message(3, "Fan repair")]);
+    panel();
+    await screen.findByText("Which Service do you need?");
+    expect(screen.queryByRole("group", { name: "Quick replies" })).not.toBeInTheDocument();
+  });
+
+  test("hides chips once the Customer writes again", async () => {
+    loads([message(1, "Hi"), ask(2)]);
+    // The server saves the new Message as seq 3: after the Agent's question.
+    POST.mockImplementation((async (
+      _path: string,
+      { body }: { body: { body: string; client_message_id: string } },
+    ) => ({
+      data: message(3, body.body, { client_message_id: body.client_message_id }),
+      response: new Response(null, { status: 201 }),
+    })) as never);
+    panel();
+    await screen.findByRole("group", { name: "Quick replies" });
+    type("The fan");
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByText("The fan");
+    expect(screen.queryByRole("group", { name: "Quick replies" })).not.toBeInTheDocument();
+  });
+
+  test("hides chips after a Take over", async () => {
+    // Behaviour: a person has the chat now, so the Agent's choices no longer apply.
+    GET.mockResolvedValue(answer([message(1, "Hi"), ask(2)], "c1", "handoff"));
+    panel();
+    await screen.findByText("Which Service do you need?");
+    expect(screen.queryByRole("group", { name: "Quick replies" })).not.toBeInTheDocument();
+  });
+
+  test("tapping a chip sends its label and focuses the composer", async () => {
+    loads([message(1, "Hi"), ask(2)]);
+    saves();
+    panel();
+    fireEvent.click(await screen.findByRole("button", { name: "AC repair" }));
+    const [, options] = POST.mock.calls[0] as unknown as [string, { body: { body: string } }];
+    expect(options.body.body).toBe("AC repair");
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+  });
 });

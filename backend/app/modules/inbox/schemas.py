@@ -8,9 +8,9 @@ import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Literal
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 from pydantic_core import PydanticCustomError
 
 from app.modules.bookings.schemas import BookingChoice
@@ -60,6 +60,19 @@ class SendMessageIn(BaseModel):
         return value
 
 
+class ServiceChip(BaseModel):
+    """A button under an Agent reply (story 6.4, UX-DR9). Tap = send its label as a Message."""
+
+    type: Literal["service"]
+    service_id: uuid.UUID
+    label: str
+
+
+# One chip. Story 6.5 adds PriceChip and turns this into
+# Annotated[ServiceChip | PriceChip, Field(discriminator="type")] (a union picked by "type").
+ChatAction = ServiceChip
+
+
 class MessageOut(BaseModel):
     """One Message as the Chat Page sees it. No ids except the browser's own client_message_id."""
 
@@ -68,7 +81,7 @@ class MessageOut(BaseModel):
     body: str
     lang: str  # en | hi
     client_message_id: uuid.UUID | None
-    actions: list[dict[str, Any]]  # UI chips; empty until the Agent stories
+    actions: list[ChatAction]  # chips under an Agent reply (story 6.4); [] for other Messages
     created_at: datetime
 
 
@@ -229,13 +242,31 @@ _PHONE_SEPARATORS = re.compile(r"[\s\-()]")
 _INDIAN_MOBILE = re.compile(r"(?:\+91|91|0)?([6-9][0-9]{9})")
 
 
+# Hindi (Devanagari) digits ० to ९ -> 0 to 9 (story 6.4). A Customer chatting in Hindi may type
+# their phone that way. We change them to Latin digits FIRST, so the number has one stored form.
+_DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+
+
 def normalize_phone(raw: str) -> str:
     """One stored form for every way of writing one number: "+91" + 10 digits."""
-    match = _INDIAN_MOBILE.fullmatch(_PHONE_SEPARATORS.sub("", raw))
+    match = _INDIAN_MOBILE.fullmatch(_PHONE_SEPARATORS.sub("", raw.translate(_DEVANAGARI_DIGITS)))
     if match is None:
         # PydanticCustomError, not ValueError: Pydantic would put "Value error, " in front.
         raise PydanticCustomError("phone_invalid", "Enter a valid Indian mobile number.")
     return "+91" + match.group(1)
+
+
+def clean_name(value: str) -> str:
+    """A Customer's name, trimmed. One rule for the team's phone-ins and the Agent (story 6.4)."""
+    # A name is one line: no control character at all, not even a line break.
+    if _has_refused_characters(value, allowed=set()):
+        raise PydanticCustomError("name_bad_characters", "This name has characters we cannot save.")
+    value = value.strip()
+    if not value:
+        raise PydanticCustomError("name_empty", "Enter the customer's name.")
+    if len(value) > MAX_NAME:
+        raise PydanticCustomError("name_too_long", "A name can be at most 100 characters.")
+    return value
 
 
 class ConversationBookingIn(BookingChoice):
@@ -253,18 +284,53 @@ class PhoneBookingIn(ConversationBookingIn):
 
     @field_validator("customer_name")
     @classmethod
-    def clean_name(cls, value: str) -> str:
-        # A name is one line: no control character at all, not even a line break.
-        if _has_refused_characters(value, allowed=set()):
-            raise PydanticCustomError("name_bad_characters", "This name has characters we cannot save.")
-        value = value.strip()
-        if not value:
-            raise PydanticCustomError("name_empty", "Enter the customer's name.")
-        if len(value) > MAX_NAME:
-            raise PydanticCustomError("name_too_long", "A name can be at most 100 characters.")
-        return value
+    def clean_customer_name(cls, value: str) -> str:
+        return clean_name(value)
 
     @field_validator("customer_phone")
     @classmethod
     def clean_phone(cls, value: str) -> str:
         return normalize_phone(value)
+
+
+# ---------------------------------------------------------------- booking details from the Agent (story 6.4)
+# What the Agent must collect before a booking (FR-16). ONE name per field, used in the tool's
+# arguments AND in saved / errors / missing, so the model never has to translate.
+DETAIL_FIELDS = ("name", "phone", "address", "problem", "service_id")
+MAX_DETAIL = 500  # characters: an address or a problem description
+
+
+class BookingDetailsIn(BaseModel):
+    """The details the Agent's save tool got from the model. All raw text: the service checks
+    each field alone, so one bad field never blocks the good ones. Personal data (AD-13)."""
+
+    # extra="forbid": a key the tool does not define is refused ("bad arguments"), never ignored.
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = None
+    phone: str | None = None
+    address: str | None = None
+    problem: str | None = None
+    service_id: str | None = None
+
+
+class BookingDetailsStatus(BaseModel):
+    """What one save did, for the model to read: never the values themselves (AD-13).
+
+    errors: field -> what the Agent should do (e.g. ask again). The key "stop" means the Agent
+    may not save anything now (a person has the chat)."""
+
+    saved: list[str]
+    errors: dict[str, str]
+    missing: list[str]
+
+
+def clean_detail(value: str) -> str:
+    """An address or a problem description, trimmed. Line breaks are fine; other control
+    characters and very long text are refused (ValueError)."""
+    if _has_refused_characters(value, allowed=_ALLOWED_CONTROL):
+        raise ValueError("bad characters")
+    value = value.strip()
+    if len(value) > MAX_DETAIL:
+        raise ValueError("too long")
+    return value

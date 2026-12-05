@@ -46,6 +46,7 @@ from app.modules.bookings.schemas import (
     CalendarOut,
     CalendarView,
     CustomerFacts,
+    CustomerMove,
     FreeSlotsOut,
     SlotOut,
 )
@@ -179,9 +180,34 @@ def _capacity_writer(session: Session, actor: Actor, permission: Permission) -> 
     written once. A code guard (tests/unit/test_capacity_writer_guard.py) keeps it that way.
     """
     accounts_service.require_roles(actor, permission)
+    return _locked_repository(session)
+
+
+def _locked_repository(session: Session) -> BookingRepository:
+    """A BookingRepository that holds the capacity lock. The ONLY place that takes it.
+
+    Callers (a code guard checks this list): _capacity_writer, after the Role check, and
+    link_customer_phone, which has no User to check."""
     bookings = BookingRepository(session)
     bookings.take_capacity_lock()
     return bookings
+
+
+def link_customer_phone(session: Session, link: Callable[[], CustomerMove | None]) -> None:
+    """The Agent saves a chat's phone (story 6.4). Same seam as book_for_customer (AD-15).
+
+    For the Agent only: there is no User, so there is no Role check. The tenant comes from the
+    Agent's job, which runs inside tenant_scope for the chat's Business.
+    1. The capacity lock FIRST, like every flow that changes which Customer owns what. So a
+       Customer delete, a phone-in, and this link take their locks in one order: no deadlock.
+    2. link(): inbox saves the phone, or moves the chat to the Customer who has it already.
+    3. On a move, the old Customer's Bookings move too (else they point at a deleted row).
+    No commit here: the Agent's tool call owns the transaction (AR-4).
+    No version bump: a Booking's slot, state, and Technician do not change (plan R12)."""
+    bookings = _locked_repository(session)  # step 1
+    move = link()  # step 2
+    if move is not None:
+        bookings.move_customer(move.from_customer_id, move.to_customer_id)  # step 3
 
 
 def _record_write(session: Session, row: Booking, event: str, attributes: dict[str, str | bool]) -> None:

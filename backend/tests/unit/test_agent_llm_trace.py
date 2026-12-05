@@ -9,7 +9,7 @@ import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from app.modules.agent.ai import AIFailed, AIReply, Turn
+from app.modules.agent.ai import AIFailed, AIReply, ToolCall, ToolStep, Turn
 from app.modules.agent.llm_trace import make_langfuse, traced_reply
 
 T = 5.0
@@ -22,7 +22,7 @@ class StubAI:
     def __init__(self, reply=None, error=None, model_id="claude-haiku-5-5"):
         self.result, self.error, self.model_id = reply, error, model_id
 
-    def reply(self, system, turns, timeout_seconds):
+    def reply(self, system, turns, timeout_seconds, **_):
         if self.error is not None:
             raise self.error
         return self.result
@@ -35,10 +35,10 @@ def traced():
     exporter = InMemorySpanExporter()
     langfuse = make_langfuse(public_key=f"pk-test-{uuid.uuid4()}", secret_key="sk-test", span_exporter=exporter)
 
-    def call(ai, turns=None):
+    def call(ai, turns=None, **tool_args):
         try:
             turns_ = turns or [Turn("customer", "hi")]
-            return traced_reply(ai, "reply.v1", "You are the assistant.", turns_, T, langfuse)
+            return traced_reply(ai, "reply.v1", "You are the assistant.", turns_, T, langfuse, **tool_args)
         finally:
             langfuse.flush()
 
@@ -150,3 +150,30 @@ def test_blank_reply_is_recorded_as_error_with_tokens(traced):
     span = generation(traced.exporter)
     assert span.attributes["langfuse.observation.level"] == "ERROR"
     assert json.loads(span.attributes["langfuse.observation.usage_details"]) == {"input": 7, "output": 4}
+
+
+# ---------------------------------------------------------------- tools (story 6.4, AD-13)
+SAVE = ToolCall(
+    "c1", "save_booking_details", {"address": "Flat 4, MG Road", "phone": "9876543210", "problem": "AC leaks"}
+)
+
+
+def test_tool_arguments_named_address_and_phone_are_masked(traced):
+    # The arguments stay a dict in the trace, so mask() hides keys named like address/phone.
+    traced(StubAI(AIReply("Thanks!", 1, 1)), steps=[ToolStep(SAVE, '{"saved": ["address"]}')])
+    text = all_text(generation(traced.exporter))
+    assert "MG Road" not in text
+    assert "9876543210" not in text
+    assert "AC leaks" in text  # the problem text is not personal data (NFR-8)
+    assert "save_booking_details" in text
+
+
+def test_tool_call_output_is_recorded(traced):
+    traced(StubAI(AIReply("", 1, 1, tool_call=SAVE)))
+    output = generation(traced.exporter).attributes["langfuse.observation.output"]
+    assert "save_booking_details" in output
+    assert "MG Road" not in output
+
+
+def test_tool_call_with_no_text_is_not_a_blank_reply(traced):
+    assert traced(StubAI(AIReply("", 1, 1, tool_call=SAVE))).tool_call == SAVE

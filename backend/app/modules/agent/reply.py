@@ -9,7 +9,8 @@
 # 3. Transaction 1: read the chat. inbox says None if this job must not answer (a person has
 #    the chat, or a newer Customer Message exists, or it is already answered).
 # 4. Call the AI with NO transaction open (AR-4): a slow AI must not hold a database connection.
-#    metered.py makes the call: time left, daily cap, trace (AD-12).
+#    turn.py runs the turn: AI calls (each metered: time left, daily cap, trace, AD-12) and the
+#    tool calls the AI asks for (story 6.4), each in its own short transaction.
 # 5. Transaction 2: save the reply. inbox checks again under the row lock, because things may
 #    have changed during step 4. If a newer Message came in, this reply is dropped: the newer
 #    job answers ALL the Messages (AR-12). So close Messages get ONE reply.
@@ -30,8 +31,9 @@ from app.core.db import get_engine
 from app.core.redis_client import get_redis
 from app.core.tenancy import tenant_scope
 from app.modules.agent.ai import AIModel, Turn
-from app.modules.agent.metered import NoAIReply, metered_reply
+from app.modules.agent.metered import NoAIReply
 from app.modules.agent.prompts import REPLY_PROMPT
+from app.modules.agent.turn import run_turn
 from app.modules.business import service as business_service
 from app.modules.inbox import service as inbox_service
 from app.modules.inbox.schemas import MessageOut
@@ -98,7 +100,7 @@ def fallback_if_still_owed(
     business_id: uuid.UUID, conversation_id: uuid.UUID, seq: int, reason: str
 ) -> MessageOut | None:
     """Save the FR-22 fallback and start a Handoff, if a reply for seq is still owed.
-    reason says why the Agent could not answer: ai_failed, deadline, lock_busy, guard,
+    reason says why the Agent could not answer: ai_failed, tool_failed, deadline, lock_busy, guard,
     enqueue_lost, daily_cap, or cap_unavailable (inbox picks the copy for each). Safe to call
     twice: the second call saves nothing. inbox writes the log line and the trace event. This
     function only owns the transaction (AD-15)."""
@@ -120,18 +122,20 @@ def _answer_locked(
         history = inbox_service.agent_history(session, conversation_id, seq)
         if history is None:
             return None  # not owed any more: no AI call, no cost
-        system = REPLY_PROMPT.render(business_service.business_name(session))
+        # The details the Agent must still collect (story 6.4): names only, never values.
+        missing = inbox_service.missing_booking_details(session, conversation_id)
+        system = REPLY_PROMPT.render(business_service.business_name(session), missing)
 
-    # No transaction open here (AR-4). metered_reply checks the time and the daily cap first.
+    # No transaction open here (AR-4). The turn may make several AI calls (each one metered:
+    # time left, daily cap, trace) and tool calls (each one its own short transaction).
     try:
-        ai_reply = metered_reply(ai, business_id, REPLY_PROMPT.version, system, _turns(history), turn_deadline)
+        result = run_turn(ai, business_id, conversation_id, system, _turns(history), turn_deadline)
     except NoAIReply as no_reply:
         return no_reply.reason  # the Customer gets the FR-22 copy at once, and a person takes over
-    text = ai_reply.text.strip()  # never empty: blank replies raise inside metered_reply
 
     # Transaction 2: save, if still allowed. Checked again under the row lock.
     with Session(get_engine()) as session, session.begin():
-        saved = inbox_service.save_agent_reply(session, conversation_id, seq, text)
+        saved = inbox_service.save_agent_reply(session, conversation_id, seq, result.text, result.actions)
     if saved is None:
         logger.info("agent reply dropped", extra={"seq": seq})
     return saved
