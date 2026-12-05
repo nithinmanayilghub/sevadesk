@@ -277,6 +277,9 @@ def save_booking_details(
     saved: list[str] = []
     errors: dict[str, str] = {}
 
+    # The phone is saved inside a savepoint (a mark inside this transaction we can go back to).
+    # A person may take the chat while the phone saves; then the phone (or the move) is undone.
+    phone_save = session.begin_nested()
     if "phone" in given:
         error = _save_phone(session, conversation, given["phone"])
         if error is None:
@@ -286,7 +289,9 @@ def save_booking_details(
 
     conversation = conversations.lock(conversation_id)
     if conversation is None or conversation.state != "agent":
+        phone_save.rollback()
         return BookingDetailsStatus(saved=[], errors=STOP_ERROR, missing=[])
+    phone_save.commit()  # keep the phone: the Agent still has the chat, and we hold its row lock
     customer = CustomerRepository(session).get_or_raise(conversation.customer_id)
 
     if "name" in given:
@@ -344,6 +349,9 @@ def _save_phone(session: Session, conversation: Conversation, raw: str) -> str |
     moves: list[CustomerMove] = []
 
     def link() -> CustomerMove | None:
+        # Read the chat's Customer again, now that we hold the capacity lock: an overlapping job
+        # for this chat may have moved it to a known Customer while we waited.
+        session.refresh(conversation, ["customer_id"])
         chat_customer = customers.lock(conversation.customer_id)
         if chat_customer is None:
             error.append(STOP_ERROR["stop"])  # the Customer was deleted during this turn

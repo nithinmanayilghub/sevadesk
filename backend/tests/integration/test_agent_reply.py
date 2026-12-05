@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from tests.integration.test_inbox_reply import messages, row, take_over
 
 from app.core.db import get_engine
+from app.core.errors import NotFound
 from app.core.jobs import job_context
 from app.core.redis_client import get_redis
 from app.modules.agent import cap, metered, reply, turn
@@ -354,3 +355,33 @@ def test_each_ai_call_in_the_loop_counts_against_the_cap(chat):
     chat.send("Hi")
     chat.answer(1, FakeAI(script=[ToolCall("c1", "list_services", {}), ToolCall("c2", "get_working_hours", {})]))
     assert int(get_redis().get(cap.cap_key(chat.business_id, cap.utc_today()))) == 3
+
+
+def test_tool_not_found_falls_back(chat, monkeypatch, caplog):
+    # Behaviour: a tool that finds the chat gone (the Owner deleted the Customer mid-turn) ends the
+    # turn cleanly with the FR-22 path, not an unhandled error.
+    def gone(*_):
+        raise NotFound()
+
+    monkeypatch.setattr(turn, "run_tool", gone)
+    chat.send("Hi")
+    with caplog.at_level(logging.WARNING):
+        chat.answer(1, FakeAI(script=[ToolCall("c1", "list_services", {})]))
+    assert fallback_reasons(caplog) == ["tool_failed"]
+
+
+def test_turn_stops_a_tool_call_when_tools_are_off(chat, monkeypatch):
+    # Behaviour: the 4-tool-call limit holds in the turn itself, even with an adapter that does
+    # not refuse a tool call when tools are off.
+    ran: list[str] = []
+
+    class NoGuard(FakeAI):
+        def reply(self, system, turns, timeout_seconds, tools=(), steps=(), may_call_tools=True):
+            return AIReply("", 1, 0, tool_call=ToolCall(f"c{len(steps)}", "list_services", {}))
+
+    real_run_tool = turn.run_tool
+    monkeypatch.setattr(turn, "run_tool", lambda *a: ran.append("tool") or real_run_tool(*a))
+    chat.send("Hi")
+    saved = chat.answer(1, NoGuard())
+    assert saved is not None and saved.author_type == "system"
+    assert len(ran) == turn.MAX_TOOL_CALLS

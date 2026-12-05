@@ -20,6 +20,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.core.errors import NotFound
 from app.modules.agent.ai import AIModel, ToolStep, Turn
 from app.modules.agent.metered import NoAIReply, metered_reply
 from app.modules.agent.prompts import REPLY_PROMPT
@@ -69,8 +70,13 @@ def run_turn(
         if ai_reply.tool_call is None:
             # Never blank: metered_reply raises for a reply with no text and no tool call.
             return TurnResult(ai_reply.text.strip(), state.actions)
+        if not may_call_tools:
+            # The adapters refuse this too. Checked here as well, so the limits never depend on
+            # every adapter getting it right.
+            raise NoAIReply("ai_failed")
         try:
             steps.append(run_tool(conversation_id, ai_reply.tool_call, state))
-        except SQLAlchemyError:
-            # The tool's transaction already rolled back. No details: they could hold data (AD-13).
+        except SQLAlchemyError, NotFound:
+            # The tool's transaction already rolled back. NotFound: the chat was deleted mid-turn.
+            # No details: they could hold data (AD-13).
             raise NoAIReply("tool_failed") from None

@@ -254,3 +254,53 @@ def test_owner_delete_after_move_deletes_both_chats(sign_up_owner):
     with Session(get_engine()) as session:
         assert session.get(Conversation, chat_a) is None
         assert session.get(Conversation, chat_b) is None
+
+
+@pytest.mark.usefixtures("fixed_clock")
+@pytest.mark.parametrize("phone_is_known", [False, True])
+def test_take_over_during_phone_save_undoes_the_phone(sign_up_owner, monkeypatch, phone_is_known):
+    # Behaviour: a person takes the chat AFTER the first state check but before the locked one.
+    # The phone (or the move to the known Customer) is undone, and nothing is saved (FR-21).
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    if phone_is_known:
+        known_customer(owner, service_id)
+    chat = new_chat(business_id)
+    before = customer_ids(business_id)
+    real_save_phone = inbox_service._save_phone
+
+    def take_over_first(*arguments):
+        set_state(chat, "handoff")  # the Take over, committed in its own transaction
+        return real_save_phone(*arguments)
+
+    monkeypatch.setattr(inbox_service, "_save_phone", take_over_first)
+    status = save(business_id, chat, phone=PHONE, address="Flat 4")
+    assert status.saved == []
+    assert status.errors == {"stop": "A person has this chat now. Do not save."}
+    conversation, customer = chat_rows(chat)
+    assert customer.phone is None
+    assert conversation.address is None
+    assert customer_ids(business_id) == before  # no move, no delete
+
+
+@pytest.mark.usefixtures("fixed_clock")
+def test_phone_saved_by_an_overlapping_job_is_not_an_error(sign_up_owner, monkeypatch):
+    # Behaviour: two jobs for one chat save the same known phone. The first moves the chat to the
+    # known Customer. The second reads the chat's Customer again under the lock, so it sees the
+    # move and reports "saved", not "a person has this chat".
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    known_id = known_customer(owner, service_id)
+    chat = new_chat(business_id)
+    real_link = inbox_service.bookings_service.link_customer_phone
+    other_job_ran: list[bool] = []
+
+    def other_job_first(session, link):
+        if not other_job_ran:
+            other_job_ran.append(True)
+            assert save(business_id, chat, phone=PHONE).saved == ["phone"]  # the other job, committed
+        return real_link(session, link)
+
+    monkeypatch.setattr(inbox_service.bookings_service, "link_customer_phone", other_job_first)
+    status = save(business_id, chat, phone=PHONE)
+    assert status.saved == ["phone"]
+    assert status.errors == {}
+    assert chat_rows(chat)[1].id == known_id
