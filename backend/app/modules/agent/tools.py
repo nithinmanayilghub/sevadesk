@@ -33,9 +33,11 @@ logger = logging.getLogger(__name__)
 NO_ARGUMENTS = {"type": "object", "properties": {}, "additionalProperties": False}
 _DETAIL = {"type": "string"}
 CHIPS_RESULT = "The Service buttons will show under your reply."
+NO_SERVICE_RESULT = "This Business has no Services to show, so no buttons. Do not mention buttons."
 SERVICE_SAVED_RESULT = "The Service is already saved, so no buttons. Do not ask which Service."
 # Fixed English names: strftime("%a") would follow the server's language setting.
 _WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
 
 TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
@@ -127,6 +129,8 @@ def _dispatch(session: Session, conversation_id: uuid.UUID, call: ToolCall, stat
         if "service_id" not in inbox_service.missing_booking_details(session, conversation_id):
             return SERVICE_SAVED_RESULT, False
         services = business_service.list_active_services(session)
+        if not services:
+            return NO_SERVICE_RESULT, False
         state.actions = [{"type": "service", "service_id": str(s.service_id), "label": s.name} for s in services]
         return CHIPS_RESULT, False
     return _json({"error": "unknown tool"}), True

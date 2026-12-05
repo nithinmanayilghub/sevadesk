@@ -12,7 +12,7 @@ from tests.integration.test_tenant_isolation import SERVICE
 
 from app.core.tenancy import tenant_scope
 from app.modules.agent.ai import ToolCall
-from app.modules.agent.tools import SERVICE_SAVED_RESULT, TOOLS, TurnState, run_tool
+from app.modules.agent.tools import NO_SERVICE_RESULT, SERVICE_SAVED_RESULT, TOOLS, TurnState, run_tool
 
 pytestmark = pytest.mark.usefixtures("fixed_clock")
 __all__ = ["fixed_clock"]  # imported so pytest can find the fixture by name
@@ -132,4 +132,14 @@ def test_saving_the_service_removes_chips_from_this_turn(sign_up_owner):
     call(business_id, chat, "show_service_choices", state)
     assert state.actions  # the chips were added
     call(business_id, chat, "save_booking_details", state, service_id=str(service_id))
+    assert state.actions == []
+
+
+def test_no_chips_when_the_business_has_no_active_services(sign_up_owner):
+    # Behaviour: with no active Service, the tool says so, and adds no chips.
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    owner.put(f"/api/v1/services/{service_id}", json=SERVICE | {"is_active": False})
+    state = TurnState(actions=[])
+    step = call(business_id, new_chat(business_id), "show_service_choices", state)
+    assert step.result == NO_SERVICE_RESULT
     assert state.actions == []
