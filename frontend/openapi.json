@@ -3996,8 +3996,7 @@
           },
           "actions": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/ServiceChip"
             },
             "type": "array",
             "title": "Actions"
@@ -4138,6 +4137,32 @@
           "client_message_id"
         ],
         "title": "SendMessageIn"
+      },
+      "ServiceChip": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "service",
+            "title": "Type"
+          },
+          "service_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Service Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "service_id",
+          "label"
+        ],
+        "title": "ServiceChip",
+        "description": "A button under an Agent reply (story 6.4, UX-DR9). Tap = send its label as a Message."
       },
       "ServiceIn": {
         "properties": {

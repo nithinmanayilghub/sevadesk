@@ -21,7 +21,10 @@ import { useLiveThread } from "@/lib/useLiveThread";
 import { authorLabel, Bubble, SentBubble } from "./ChatBubble";
 import { Composer } from "./Composer";
 import { PILL_BUTTON } from "./pillButton";
+import { type ChatAction, QuickReplies } from "./QuickReplies";
 import { TypingIndicator } from "./TypingIndicator";
+
+const COMPOSER_ID = "chat-message";
 
 export function ChatPanel({
   slug,
@@ -62,6 +65,23 @@ export function ChatPanel({
   // One list, sorted by seq: a reply polled after the Customer's send shows below it.
   const { items } = thread;
   const hasMessages = items.length > 0;
+
+  // Service chips (story 6.4, UX-DR9): only under the LAST item, and only while the Agent has
+  // the chat. Once the Customer writes again, or a person takes over, the choices no longer apply.
+  const last = items.at(-1);
+  const chips =
+    last?.kind === "saved" &&
+    last.message.author_type === "agent" &&
+    thread.data?.snapshot?.conversation_state === "agent"
+      ? last.message.actions
+      : [];
+
+  // A chip is a short cut for typing: send its label as a normal Message, then put focus in the
+  // box (the buttons go away, so focus must not get lost).
+  function pick(chip: ChatAction) {
+    thread.send(chip.label);
+    document.getElementById(COMPOSER_ID)?.focus();
+  }
 
   // Tell the page (it folds the Services list on mobile). In an effect: never during render.
   useEffect(() => onHasMessages(hasMessages), [hasMessages, onHasMessages]);
@@ -135,8 +155,9 @@ export function ChatPanel({
               )}
             </>
           )}
+          {chips.length > 0 && <QuickReplies chips={chips} onPick={pick} />}
           <Composer
-            id="chat-message"
+            id={COMPOSER_ID}
             label="Message"
             placeholder="Type a message…"
             onSend={thread.send}

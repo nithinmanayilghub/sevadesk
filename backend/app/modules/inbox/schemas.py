@@ -8,7 +8,7 @@ import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator
 from pydantic_core import PydanticCustomError
@@ -60,6 +60,19 @@ class SendMessageIn(BaseModel):
         return value
 
 
+class ServiceChip(BaseModel):
+    """A button under an Agent reply (story 6.4, UX-DR9). Tap = send its label as a Message."""
+
+    type: Literal["service"]
+    service_id: uuid.UUID
+    label: str
+
+
+# One chip. Story 6.5 adds PriceChip and turns this into
+# Annotated[ServiceChip | PriceChip, Field(discriminator="type")] (a union picked by "type").
+ChatAction = ServiceChip
+
+
 class MessageOut(BaseModel):
     """One Message as the Chat Page sees it. No ids except the browser's own client_message_id."""
 
@@ -68,7 +81,7 @@ class MessageOut(BaseModel):
     body: str
     lang: str  # en | hi
     client_message_id: uuid.UUID | None
-    actions: list[dict[str, Any]]  # UI chips; empty until the Agent stories
+    actions: list[ChatAction]  # chips under an Agent reply (story 6.4); [] for other Messages
     created_at: datetime
 
 
