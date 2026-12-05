@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 MIN_AI_SECONDS = 1.0
 
 # Why there is no reply. inbox turns each one into the FR-22 copy (or the Handoff copy for daily_cap).
-NoReplyReason = Literal["deadline", "daily_cap", "cap_unavailable", "ai_failed"]
+NoReplyReason = Literal["deadline", "daily_cap", "cap_unavailable", "ai_failed", "tool_failed"]
 
 
 class NoAIReply(Exception):

@@ -162,16 +162,24 @@ def agent_history(session: Session, conversation_id: uuid.UUID, upto_seq: int) -
     return [message_out(row) for row in messages.last_messages(conversation_id, HISTORY_LIMIT)]
 
 
-def save_agent_reply(session: Session, conversation_id: uuid.UUID, upto_seq: int, body: str) -> MessageOut | None:
+def save_agent_reply(
+    session: Session,
+    conversation_id: uuid.UUID,
+    upto_seq: int,
+    body: str,
+    actions: list[dict[str, str]] | None = None,
+) -> MessageOut | None:
     """Save the Agent's reply, or None if it must be dropped (FR-21, AR-12).
 
     The row lock makes check-and-save one step: a Customer send or a take-over waits for the
     same lock, so neither can slip in between the check and the save.
+    actions: the buttons ("chips") to show under the reply, e.g. one per Service (story 6.4).
     """
     conversation = ConversationRepository(session).lock(conversation_id)
     if not _may_answer(conversation, MessageRepository(session).newest_seqs(conversation_id), upto_seq):
         return None
-    return _append(session, conversation, Message(author_type="agent", body=body, lang=detect_lang(body)))
+    message = Message(author_type="agent", body=body, lang=detect_lang(body), actions=actions or [])
+    return _append(session, conversation, message)
 
 
 # The FR-22 message: what the Customer sees when the Agent cannot answer.
@@ -190,8 +198,9 @@ def save_fallback_reply(session: Session, conversation_id: uuid.UUID, upto_seq: 
     after the first one, the state is handoff and a Business-side Message is the newest.
 
     reason says why the Agent could not answer: ai_failed, deadline, lock_busy, guard,
-    enqueue_lost, daily_cap (over the cap: the Handoff copy), or cap_unavailable (Redis could
-    not count). Every caller gets the same log line and trace event from here.
+    enqueue_lost, daily_cap (over the cap: the Handoff copy), cap_unavailable (Redis could
+    not count), or tool_failed (a database error in a tool, story 6.4). Every caller gets the
+    same log line and trace event from here.
     """
     conversation = ConversationRepository(session).lock(conversation_id)
     if not _may_answer(conversation, MessageRepository(session).newest_seqs(conversation_id), upto_seq):
