@@ -34,9 +34,17 @@ class CustomerRepository(TenantRepository[Customer]):
     def lock(self, customer_id: uuid.UUID) -> Customer | None:
         """This Business's Customer, LOCKED (story 4.5), or None (missing or another Business's).
 
-        Only the delete locks a Customer row, so two deletes of one Customer go in line.
-        """
-        return self.session.scalars(_locked(self._select().where(Customer.id == customer_id))).one_or_none()
+        The delete (4.5) and the Agent's phone link (6.4) lock a Customer row, so they go in line.
+
+        FOR NO KEY UPDATE, not FOR UPDATE: "I will change this row, but never its id". Two
+        lockers still wait for each other. But a foreign-key check from another transaction
+        (a KEY SHARE lock: "does this Customer still exist?") is NOT blocked. A Customer send
+        needs that check: it updates its chat row twice, and Postgres checks the foreign key
+        again on the second update. With FOR UPDATE, that send would wait for us while we wait
+        for its visitor token: a deadlock (found by test_phone_link_races_send_and_delete).
+        A DELETE of the row still takes the full lock, at the moment it runs."""
+        query = self._select().where(Customer.id == customer_id).with_for_update(key_share=True)
+        return self.session.scalars(query.execution_options(populate_existing=True)).one_or_none()
 
     def by_ids(self, ids: set[uuid.UUID]) -> list[Customer]:
         """This Business's Customers with these ids (the Calendar, story 5.4). Others are left out."""
@@ -125,6 +133,11 @@ class ConversationRepository(TenantRepository[Conversation]):
         """Lock this Customer's Conversations, in id order. Returns their ids."""
         query = _locked(self._select().where(Conversation.customer_id == customer_id).order_by(Conversation.id))
         return [conversation.id for conversation in self.session.scalars(query)]
+
+    def move_to_customer(self, from_customer_id: uuid.UUID, to_customer_id: uuid.UUID) -> int:
+        """Give every Conversation of one Customer to another, in one UPDATE (story 6.4).
+        The caller locks the rows first. Returns how many moved. update_where adds the tenant filter."""
+        return self.update_where({"customer_id": to_customer_id}, Conversation.customer_id == from_customer_id)
 
     def count_for_customer(self, customer_id: uuid.UUID) -> CustomerCounts:
         """How many Conversations and Messages this Customer has, for the Customer detail sheet."""

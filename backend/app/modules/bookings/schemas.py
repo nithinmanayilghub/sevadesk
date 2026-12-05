@@ -120,3 +120,10 @@ class BookingOptionsOut(BaseModel):
     services: list[ServiceOut]  # active only, oldest first
     # Active Technicians, oldest first. With exactly one, the form shows no picker (UX-DR29).
     technicians: list[TechnicianOut]
+
+
+class CustomerMove(BaseModel):
+    """A chat joined a known Customer (story 6.4): move every Booking of one to the other."""
+
+    from_customer_id: uuid.UUID
+    to_customer_id: uuid.UUID

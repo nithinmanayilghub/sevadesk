@@ -33,7 +33,7 @@ from app.core.versions import mark_conversation_changed
 from app.modules.accounts import service as accounts_service
 from app.modules.accounts.schemas import Actor, Permission
 from app.modules.bookings import service as bookings_service
-from app.modules.bookings.schemas import BookingFor, BookingOut, CalendarOut, CalendarView, CustomerFacts
+from app.modules.bookings.schemas import BookingFor, BookingOut, CalendarOut, CalendarView, CustomerFacts, CustomerMove
 from app.modules.business import service as business_service
 from app.modules.inbox.channel import Channel
 from app.modules.inbox.models import Conversation, Customer, Message, VisitorToken
@@ -313,23 +313,57 @@ def save_booking_details(
 
 
 def _save_phone(session: Session, conversation: Conversation, raw: str) -> str | None:
-    """Save the chat's phone on its Customer. Returns None when saved, or the error for the Agent.
+    """Save the chat's phone. Returns None when saved, or the error for the Agent.
 
     A chat sets its phone ONCE: only while its Customer has no phone. A Customer that already has
-    a phone is never changed by a chat (it may be a known Customer from a phone-in)."""
+    a phone is never changed or merged by a chat (R1).
+    A NEW phone goes on the chat's Customer. A KNOWN phone (a Customer the team booked by phone)
+    moves this chat, its Bookings, and its visitor's chats to that Customer, and deletes the
+    empty chat Customer (option A). The Agent gets "saved" in both cases, so a visitor cannot
+    learn whether a phone is known (AR-10).
+
+    Lock order (AD-15): bookings.link_customer_phone takes the capacity lock first, then runs
+    link() below: the chat's Customer, the other Customer, visitor tokens, Conversations. The
+    same order as delete_customer, so the two can only queue."""
     try:
         phone = normalize_phone(raw)
     except PydanticCustomError:
         return PHONE_ERROR
-    customers = CustomerRepository(session)
-    customer = customers.lock(conversation.customer_id)
-    if customer is None:
-        return STOP_ERROR["stop"]  # the Customer was deleted during this turn
-    if customer.phone is not None:
-        return None if customer.phone == phone else PHONE_ALREADY_SET
-    if customers.find_by_phone(phone) is not None:
-        return PHONE_ALREADY_SET  # story 6.4 Task 6 links the chat to that Customer instead
-    customer.phone = phone
+    customers, conversations = CustomerRepository(session), ConversationRepository(session)
+    # What link() did, for after it. It cannot return these: it returns the Booking move.
+    error: list[str] = []
+    moves: list[CustomerMove] = []
+
+    def link() -> CustomerMove | None:
+        chat_customer = customers.lock(conversation.customer_id)
+        if chat_customer is None:
+            error.append(STOP_ERROR["stop"])  # the Customer was deleted during this turn
+            return None
+        if chat_customer.phone is not None:
+            if chat_customer.phone != phone:
+                error.append(PHONE_ALREADY_SET)
+            return None  # the same phone again: nothing to do (idempotent)
+        known = customers.find_by_phone(phone)
+        if known is None:
+            chat_customer.phone = phone
+            return None
+        known = customers.lock(known.id)  # we write its name below
+        # Like delete_customer: visitor tokens, then Conversations, so a send queues behind us.
+        VisitorTokenRepository(session).lock_ids(conversations.visitor_token_ids_of(chat_customer.id))
+        conversations.lock_for_customer(chat_customer.id)
+        conversations.move_to_customer(chat_customer.id, known.id)
+        known.name = known.name or chat_customer.name  # never overwrite a stored name
+        moves.append(CustomerMove(from_customer_id=chat_customer.id, to_customer_id=known.id))
+        return moves[0]
+
+    bookings_service.link_customer_phone(session, link)
+    if error:
+        return error[0]
+    if moves:
+        # The Conversations and Bookings point at the known Customer now, so nothing points at
+        # the empty chat Customer: delete it. delete_where adds the tenant filter.
+        session.flush()
+        customers.delete_where(Customer.id == moves[0].from_customer_id)
     return None
 
 

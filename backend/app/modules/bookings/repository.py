@@ -52,6 +52,11 @@ class BookingRepository(TenantRepository[Booking]):
         query = self._select().where(Booking.customer_id == customer_id)
         return self.session.scalar(query.with_only_columns(func.count(), maintain_column_froms=True))
 
+    def move_customer(self, from_customer_id: uuid.UUID, to_customer_id: uuid.UUID) -> int:
+        """Give every Booking of one Customer to another, in one UPDATE (story 6.4). Returns how
+        many moved. Only for this Business's rows: update_where adds the tenant filter (AD-3)."""
+        return self.update_where({"customer_id": to_customer_id}, Booking.customer_id == from_customer_id)
+
     def technician_busy(self, technician_id: uuid.UUID, start: datetime, end: datetime) -> bool:
         """True when this Technician already has a CONFIRMED job that overlaps [start, end) (AD-9).
 

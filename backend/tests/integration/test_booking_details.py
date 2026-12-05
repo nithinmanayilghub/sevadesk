@@ -4,18 +4,23 @@
 # what the Agent must still ask for. The Agent calls these through its tools (agent/tools.py).
 import uuid
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from tests.integration.booking_helpers import make_shop
+from tests.integration.booking_helpers import HOUR, MON_10, fixed_clock, make_shop, owner_actor
 from tests.integration.test_inbox_list import new_chat, set_state
+from tests.integration.test_inbox_service import bodies
+from tests.integration.test_phone_booking import PHONE, PHONE_URL, bookings, chat_url, phone_body
 from tests.integration.test_tenant_isolation import SERVICE
 
 from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
+from app.core.tokens import new_token
 from app.modules.inbox import service as inbox_service
 from app.modules.inbox.models import Conversation, Customer
 from app.modules.inbox.schemas import BookingDetailsIn, BookingDetailsStatus
 
+__all__ = ["fixed_clock"]  # imported so pytest can find the fixture by name
 ALL_MISSING = ["name", "phone", "address", "problem", "service_id"]
 
 
@@ -141,3 +146,111 @@ def test_saving_twice_is_idempotent(sign_up_owner):
     with Session(get_engine()) as session:
         phones = session.scalars(select(Customer.phone).where(Customer.business_id == business_id)).all()
     assert phones == ["+919876543210"]
+
+
+# ---------------------------------------------------------------- a known phone (story 6.4 Task 6, AR-10)
+# The Owner phoned-in this person before, so a Customer with this phone exists. The chat then
+# joins that Customer (Owner's view only). A chat can set its phone ONCE, and never changes or
+# merges a Customer that already has a phone.
+
+
+def known_customer(owner, service_id, phone: str = PHONE, start=MON_10) -> uuid.UUID:
+    """A Customer the Owner booked by phone. Returns its id."""
+    response = owner.post(PHONE_URL, json=phone_body(service_id, start=start, customer_phone=phone))
+    assert response.status_code == 201, response.text
+    return uuid.UUID(response.json()["customer_id"])
+
+
+def customer_ids(business_id: uuid.UUID) -> set[uuid.UUID]:
+    with Session(get_engine()) as session:
+        return set(session.scalars(select(Customer.id).where(Customer.business_id == business_id)))
+
+
+@pytest.mark.usefixtures("fixed_clock")
+def test_known_phone_moves_chat_to_existing_customer(sign_up_owner):
+    # Behaviour: the chat now belongs to the Customer who has this phone; the empty one is gone.
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    known = known_customer(owner, service_id)
+    chat = new_chat(business_id)
+    fresh = chat_rows(chat)[1].id
+    assert save(business_id, chat, phone=PHONE).saved == ["phone"]
+    assert chat_rows(chat)[0].customer_id == known
+    assert fresh not in customer_ids(business_id)
+
+
+@pytest.mark.usefixtures("fixed_clock")
+def test_known_and_new_phone_look_the_same(sign_up_owner):
+    # Behaviour: the Agent (and so the visitor) cannot tell a known phone from a new one (AR-10).
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    known_customer(owner, service_id)  # "Asha", with a stored name
+    known_status = save(business_id, new_chat(business_id), phone=PHONE)
+    new_status = save(business_id, new_chat(business_id), phone="9123456789")
+    assert known_status == new_status
+    assert "name" in known_status.missing  # the stored name never counts for this chat
+
+
+@pytest.mark.usefixtures("fixed_clock")
+def test_move_carries_bookings_and_deletes_empty_customer(sign_up_owner):
+    # Behaviour: a Booking the team made for the chat Customer moves with the chat (no FK error).
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    known = known_customer(owner, service_id)
+    chat = new_chat(business_id)
+    body = {"service_id": str(service_id), "starts_at": (MON_10 + HOUR).isoformat()}
+    assert owner.post(chat_url(chat), json=body).status_code == 201
+    save(business_id, chat, phone=PHONE)
+    assert {booking.customer_id for booking in bookings(business_id)} == {known}
+    assert customer_ids(business_id) == {known}
+
+
+@pytest.mark.usefixtures("fixed_clock")
+def test_second_phone_never_overwrites_known_customer(sign_up_owner):
+    # Behaviour: after the link, another phone is refused; the known Customer keeps its phone.
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    known_customer(owner, service_id)
+    chat = new_chat(business_id)
+    save(business_id, chat, phone=PHONE)
+    status = save(business_id, chat, phone="9123456789")
+    assert status.errors == {"phone": inbox_service.PHONE_ALREADY_SET}
+    assert chat_rows(chat)[1].phone == "+919876543210"
+
+
+@pytest.mark.usefixtures("fixed_clock")
+def test_second_phone_never_merges_two_customers(sign_up_owner):
+    # Behaviour: a chat linked to X cannot pull X into Y by typing Y's phone.
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    x = known_customer(owner, service_id)
+    y = known_customer(owner, service_id, phone="9123456789", start=MON_10 + HOUR)
+    chat = new_chat(business_id)
+    save(business_id, chat, phone=PHONE)
+    assert save(business_id, chat, phone="9123456789").errors == {"phone": inbox_service.PHONE_ALREADY_SET}
+    assert {x, y} <= customer_ids(business_id)
+    assert chat_rows(chat)[0].customer_id == x
+
+
+def test_same_phone_from_two_browsers_links_but_each_visitor_sees_own_chat(sign_up_owner):
+    # Behaviour: the Owner sees one Customer with two chats; each browser sees only its own chat.
+    owner, business_id, _ = make_shop(sign_up_owner)
+    token_a, token_b = new_token(), new_token()
+    chat_a = new_chat(business_id, "AC leaks", token=token_a)
+    chat_b = new_chat(business_id, "Fan noisy", token=token_b)
+    save(business_id, chat_a, phone=PHONE)
+    save(business_id, chat_b, phone=PHONE)
+    assert chat_rows(chat_a)[0].customer_id == chat_rows(chat_b)[0].customer_id
+    with tenant_scope(business_id), Session(get_engine()) as session:
+        assert inbox_service.customer_details(session, owner_actor(business_id), chat_a).conversation_count == 2
+    assert bodies(business_id, token_a) == ["AC leaks"]
+    assert bodies(business_id, token_b) == ["Fan noisy"]
+
+
+def test_owner_delete_after_move_deletes_both_chats(sign_up_owner):
+    # Behaviour: the DPDP delete of the linked Customer removes every chat now linked to it.
+    owner, business_id, _ = make_shop(sign_up_owner)
+    chat_a, chat_b = new_chat(business_id), new_chat(business_id)
+    save(business_id, chat_a, phone=PHONE)
+    save(business_id, chat_b, phone=PHONE)
+    linked = chat_rows(chat_a)[0].customer_id
+    with tenant_scope(business_id), Session(get_engine()) as session, session.begin():
+        inbox_service.delete_customer(session, owner_actor(business_id), linked)
+    with Session(get_engine()) as session:
+        assert session.get(Conversation, chat_a) is None
+        assert session.get(Conversation, chat_b) is None
