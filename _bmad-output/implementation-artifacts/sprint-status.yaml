@@ -80,7 +80,7 @@ development_status:
   6-1-the-agent-replies-in-the-background: done
   6-2-safe-fallback-when-the-ai-fails: done
   6-3-every-ai-call-is-traced-and-capped: done
-  6-4-the-agent-collects-booking-details: backlog
+  6-4-the-agent-collects-booking-details: done
   6-5-the-customer-sees-and-accepts-the-price: backlog
   6-6-the-agent-offers-free-slots-and-creates-a-booking-request: backlog
   6-7-the-agent-never-invents-facts-and-hands-off-by-itself: backlog
