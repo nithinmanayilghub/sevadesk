@@ -36,13 +36,13 @@ from app.modules.bookings import service as bookings_service
 from app.modules.bookings.schemas import BookingFor, BookingOut, CalendarOut, CalendarView, CustomerFacts, CustomerMove
 from app.modules.business import service as business_service
 from app.modules.inbox.channel import Channel
-from app.modules.inbox.models import Conversation, Customer, Message, VisitorToken
+from app.modules.inbox.customer_chats import LockedChats, lock_customer
+from app.modules.inbox.models import Conversation, Customer, Message
 from app.modules.inbox.repository import (
     ConversationRepository,
     CustomerRepository,
     MessageRepository,
     NewestSeqs,
-    VisitorTokenRepository,
 )
 from app.modules.inbox.schemas import (
     DETAIL_FIELDS,
@@ -337,54 +337,42 @@ def _save_phone(session: Session, conversation: Conversation, raw: str) -> str |
     learn whether a phone is known (AR-10).
 
     Lock order (AD-15): bookings.link_customer_phone takes the capacity lock first, then runs
-    link() below: the chat's Customer, the other Customer, visitor tokens, Conversations. The
-    same order as delete_customer, so the two can only queue."""
+    link() below, which locks the chat's rows through customer_chats (the chat's Customer, the
+    known Customer, visitor tokens, Conversations) before any write."""
     try:
         phone = normalize_phone(raw)
     except PydanticCustomError:
         return PHONE_ERROR
-    customers, conversations = CustomerRepository(session), ConversationRepository(session)
     # What link() did, for after it. It cannot return these: it returns the Booking move.
     error: list[str] = []
-    moves: list[CustomerMove] = []
+    moved: list[LockedChats] = []
 
     def link() -> CustomerMove | None:
         # Read the chat's Customer again, now that we hold the capacity lock: an overlapping job
         # for this chat may have moved it to a known Customer while we waited.
         session.refresh(conversation, ["customer_id"])
-        chat_customer = customers.lock(conversation.customer_id)
+        chat_customer = lock_customer(session, conversation.customer_id)
         if chat_customer is None:
             error.append(STOP_ERROR["stop"])  # the Customer was deleted during this turn
             return None
-        if chat_customer.phone is not None:
-            if chat_customer.phone != phone:
+        if chat_customer.customer.phone is not None:
+            if chat_customer.customer.phone != phone:
                 error.append(PHONE_ALREADY_SET)
             return None  # the same phone again: nothing to do (idempotent)
-        known = customers.find_by_phone(phone)
-        if known is not None:
-            known = customers.lock(known.id)  # we write its name below
-        # Like delete_customer: visitor tokens, then Conversations, BEFORE any write, so a send
-        # queues behind us at its token. Both writes below need this: a new phone changes a
-        # unique key, and that blocks a send's foreign-key check on this Customer. A send that
-        # held its Conversation while it waited for that check would deadlock with us.
-        VisitorTokenRepository(session).lock_ids(conversations.visitor_token_ids_of(chat_customer.id))
-        conversations.lock_for_customer(chat_customer.id)
-        if known is None:
-            chat_customer.phone = phone
+        known = CustomerRepository(session).find_by_phone(phone)
+        chats = chat_customer.lock_chats(known.id if known else None)
+        if chats.other is None:
+            chats.set_phone(phone)
             return None
-        conversations.move_to_customer(chat_customer.id, known.id)
-        known.name = known.name or chat_customer.name  # never overwrite a stored name
-        moves.append(CustomerMove(from_customer_id=chat_customer.id, to_customer_id=known.id))
-        return moves[0]
+        moved.append(chats)
+        return chats.move_to_other()
 
     bookings_service.link_customer_phone(session, link)
     if error:
         return error[0]
-    if moves:
-        # The Conversations and Bookings point at the known Customer now, so nothing points at
-        # the empty chat Customer: delete it. delete_where adds the tenant filter.
-        session.flush()
-        customers.delete_where(Customer.id == moves[0].from_customer_id)
+    if moved:
+        # The Conversations and Bookings point at the known Customer now: delete the empty one.
+        moved[0].delete_moved_customer()
     return None
 
 
@@ -637,37 +625,21 @@ def delete_customer(session: Session, actor: Actor, customer_id: uuid.UUID) -> N
 
     Lock order (AD-15): bookings.delete_for_customer owns it. It checks the Role, takes the
     capacity lock (the FIRST lock of this flow, like every Booking flow), deletes the Bookings,
-    and only THEN calls delete_own_rows below. Inside it, the order is the same as a Customer
-    send (webchat.open_conversation): visitor token rows, then Conversation rows. A send that is
+    and only THEN calls delete_own_rows below. Inside it, customer_chats locks the Customer, their
+    visitor tokens, then their Conversations: the same order as a Customer send. A send that is
     saving right now holds those locks; we wait for it, and then delete its new Message too.
     Flows that take locks in the same order can only queue, never deadlock.
     """
-    customers, tokens = CustomerRepository(session), VisitorTokenRepository(session)
-    conversations, messages = ConversationRepository(session), MessageRepository(session)
     counts = {"conversations": 0, "messages": 0}
 
     def delete_own_rows() -> None:
         # The Customer row first: a second delete of the same Customer waits here, then gets a 404.
-        if customers.lock(customer_id) is None:
+        customer = lock_customer(session, customer_id)
+        if customer is None:
             raise NotFound()  # missing, already deleted, or another Business's (the filter hides it)
-
-        # Which visitor tokens are theirs: the ones their Conversations point at. A token's
-        # Conversations always belong to ONE Customer (open_conversation makes the Customer and
-        # the Conversation together), so deleting these tokens takes nobody else's chat.
-        token_ids = conversations.visitor_token_ids_of(customer_id)
-        tokens.lock_ids(token_ids)  # lock 1, like a send
-        conversation_ids = conversations.lock_for_customer(customer_id)  # lock 2, like a send
-
-        # Children first, parent last: each foreign key still points at a row that exists.
-        counts["messages"] = messages.delete_where(Message.conversation_id.in_(conversation_ids))
-        conversations.delete_where(Conversation.id.in_(conversation_ids))
-        tokens.delete_where(VisitorToken.id.in_(token_ids))
-        customers.delete_where(Customer.id == customer_id)
-        counts["conversations"] = len(conversation_ids)
-
-        # Open Chat Pages and Inbox screens: their next poll must not say "no change" (AD-7).
-        for conversation_id in conversation_ids:
-            mark_conversation_changed(session, conversation_id)
+        chats = customer.lock_chats()
+        counts["messages"] = chats.delete_all()
+        counts["conversations"] = len(chats.conversation_ids)
 
     deleted_bookings = bookings_service.delete_for_customer(session, actor, customer_id, delete_own_rows)
     # A timed note in this request's trace: counts only, no ids and no text (NFR-8).
