@@ -33,11 +33,10 @@ from sqlalchemy.orm import Session
 from app.core.db import get_engine
 from app.core.redis_client import get_redis
 from app.core.tenancy import tenant_scope
-from app.modules.agent.ai import AIModel, Turn
+from app.modules.agent.ai import AIModel
+from app.modules.agent.context import read_facts, system_prompt
 from app.modules.agent.metered import NoAIReply
-from app.modules.agent.prompts import REPLY_PROMPT
 from app.modules.agent.turn import run_turn
-from app.modules.business import service as business_service
 from app.modules.inbox import service as inbox_service
 from app.modules.inbox.schemas import MessageOut
 
@@ -63,11 +62,6 @@ CHAT_LIMIT_WINDOW = timedelta(hours=24)
 def lock_key(business_id: uuid.UUID, conversation_id: uuid.UUID) -> str:
     # Purpose first, then the Business (AD-3 key rule).
     return f"agent_lock:{business_id}:{conversation_id}"
-
-
-def _turns(history: list[MessageOut]) -> list[Turn]:
-    # The Customer on one side; the Agent, a team member, or the system on the other.
-    return [Turn("customer" if m.author_type == "customer" else "business", m.body) for m in history]
 
 
 def answer(
@@ -135,14 +129,15 @@ def _answer_locked(
         since = datetime.now(UTC) - CHAT_LIMIT_WINDOW
         if inbox_service.agent_replies_since(session, conversation_id, since) >= MAX_AGENT_REPLIES_PER_CHAT:
             return "chat_limit"
-        # The details the Agent must still collect (story 6.4): names only, never values.
-        missing = inbox_service.missing_booking_details(session, conversation_id)
-        system = REPLY_PROMPT.render(business_service.business_name(session), missing)
+        # The facts (story 6.11): history, missing details, Services, open days. All read now, so
+        # the AI needs no tool call to learn them.
+        facts = read_facts(session, conversation_id, history)
+        system = system_prompt(facts, facts.missing)
 
     # No transaction open here (AR-4). The turn may make several AI calls (each one metered:
     # time left, daily cap, monthly wallet, trace) and tool calls (each one its own short transaction).
     try:
-        result = run_turn(ai, business_id, conversation_id, system, _turns(history), turn_deadline)
+        result = run_turn(ai, business_id, conversation_id, system, facts.turns, turn_deadline)
     except NoAIReply as no_reply:
         return no_reply.reason  # the Customer gets the FR-22 copy at once, and a person takes over
 

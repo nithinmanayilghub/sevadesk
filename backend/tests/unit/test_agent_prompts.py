@@ -1,12 +1,32 @@
-# Unit tests for the versioned reply prompt (stories 6.1 and 6.4, AR-17, FR-16, FR-19).
+# Unit tests for the versioned reply prompt (stories 6.1, 6.4, 6.11, AR-17, FR-16, FR-19).
 from app.modules.agent.prompts import REPLY_PROMPT
 
+BLANKS = {
+    "business_name": "Test Shop",
+    "step": "collect",
+    "missing_details": "phone",
+    "services": "- s1: Fan repair",
+    "open_days": "Mon: open",
+}
 
-def test_reply_prompt_has_version_and_business_name():
-    assert REPLY_PROMPT.version == "reply.v2"
-    text = REPLY_PROMPT.render("Test Shop")
-    assert "Test Shop" in text
-    assert "{business_name}" not in text
+
+def test_reply_prompt_is_v3():
+    # A changed prompt is a new file, so each trace names the prompt that made it (AR-17).
+    assert REPLY_PROMPT.version == "reply.v3"
+
+
+def test_render_fills_every_blank():
+    text = REPLY_PROMPT.render(**BLANKS)
+    for key, value in BLANKS.items():
+        assert "{" + key + "}" not in text
+        assert value in text
+    assert "Current step: collect" in text
+    assert "Still missing: phone" in text
+
+
+def test_render_keeps_braces_in_values():
+    # str.replace, not str.format: a Business name with "{" in it cannot break the prompt.
+    assert "Shop {x}" in REPLY_PROMPT.render(**BLANKS | {"business_name": "Shop {x}"})
 
 
 def test_reply_prompt_states_language_rule():
@@ -15,17 +35,9 @@ def test_reply_prompt_states_language_rule():
     assert "Roman" in REPLY_PROMPT.template
 
 
-def test_prompt_lists_missing_details():
-    # Behaviour: the prompt tells the AI which details it must still ask for (FR-16).
-    assert "Still missing: phone" in REPLY_PROMPT.render("Test Shop", ["phone"])
-    assert "Still missing: name, address" in REPLY_PROMPT.render("Test Shop", ["name", "address"])
-    assert "Still missing: none" in REPLY_PROMPT.render("Test Shop")
-    assert "{missing_details}" not in REPLY_PROMPT.render("Test Shop")
-
-
-def test_reply_prompt_names_every_tool():
-    # Each tool the Agent has must be explained to the AI, or it will never use it well.
-    from app.modules.agent.tools import TOOLS
-
-    for tool in TOOLS:
-        assert tool.name in REPLY_PROMPT.template
+def test_prompt_names_only_the_two_tools():
+    # Facts come from code now (story 6.11); the AI's only tools are these two.
+    for name in ("save_booking_details", "hand_off"):
+        assert name in REPLY_PROMPT.template
+    for gone in ("list_services", "get_working_hours", "show_service_choices"):
+        assert gone not in REPLY_PROMPT.template
