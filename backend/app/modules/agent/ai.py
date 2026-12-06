@@ -13,14 +13,19 @@ from functools import lru_cache
 from typing import Any, Literal, Protocol
 
 from app.core.settings import get_settings
+from app.modules.agent.pricing import has_price
 
 # Each AI call's time limit comes from the caller: the turn's time left (agent/reply.py,
 # story 6.2). Connecting gets at most this much of it.
 CONNECT_SECONDS = 2.0
-# A chat reply is 1-3 sentences; this only stops a runaway answer. It also has room for the
-# model's hidden thinking: Claude Haiku 5.5 thinks by default, and thinking tokens count
-# against this limit (story 6.3). Too low, and a short reply gets cut off and fails.
-AI_MAX_TOKENS = 4096
+# The most tokens one AI call may WRITE, per provider (story 6.10). A chat reply is 1-3 sentences;
+# the limit only stops a runaway answer. It also sets the worst-case cost that metered.py reserves
+# from the monthly wallet, so a smaller limit keeps the reserve small and true.
+# - claude: room for hidden thinking. Haiku 5.5 thinks by default, and thinking tokens count
+#   against this limit (story 6.3). Too low, and a short reply gets cut off and fails.
+# - openai: runs with reasoning_effort "none" (no thinking), so a reply or one tool call fits.
+# - groq: free tier; the same size as OpenAI.
+AI_MAX_TOKENS: dict[str, int] = {"claude": 4096, "openai": 1024, "groq": 1024}
 
 
 @dataclass(frozen=True)
@@ -88,6 +93,8 @@ class AIReply:
 
 class AIModel(Protocol):
     model_id: str
+    # The most tokens one call may write (AI_MAX_TOKENS). metered.py reserves money for it.
+    max_output_tokens: int
 
     def reply(
         self,
@@ -148,6 +155,10 @@ def as_chat_messages(turns: list[Turn]) -> list[dict[str, str]]:
     return [{"role": _CHAT_ROLES[turn.role], "content": turn.text} for turn in as_chat(turns)]
 
 
+# Providers that send a bill. Each needs its model in pricing.py.
+PAID_PROVIDERS = frozenset({"claude", "openai"})
+
+
 @lru_cache
 def get_ai() -> AIModel:
     """The one AI adapter for this process, chosen by env vars. Cached; tests call
@@ -155,6 +166,10 @@ def get_ai() -> AIModel:
     settings = get_settings()
     if settings.ai_provider is None or settings.ai_model is None:
         raise AIConfigError("Set AI_PROVIDER (claude | openai | groq | fake) and AI_MODEL.")
+    # A paid model with no price would cost $0 in the monthly wallet: the budget could never stop it
+    # (story 6.10, NFR-7). So it refuses to start (fail closed). Groq's free tier and the fake AI need none.
+    if settings.ai_provider in PAID_PROVIDERS and not has_price(settings.ai_model):
+        raise AIConfigError("AI_MODEL has no price in agent/pricing.py. A paid model needs one (NFR-7).")
     if settings.ai_provider == "claude":
         from app.modules.agent.adapters.claude import ClaudeAI
 

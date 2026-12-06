@@ -98,6 +98,7 @@ def test_failed_ai_call_still_uses_a_slot(chat):
     # "Every call counts, also one that fails": the provider may still bill it (cap.py).
     class Refuses:
         model_id = "stub"
+        max_output_tokens = 0
 
         def reply(self, system, turns, timeout_seconds, **_):
             raise AIFailed("refusal", 5, 3)

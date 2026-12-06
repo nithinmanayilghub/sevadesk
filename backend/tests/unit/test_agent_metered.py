@@ -23,6 +23,7 @@ class RecordingAI:
     """Records each call's time limit. Answers, or raises the given AIFailed."""
 
     model_id = "stub"
+    max_output_tokens = 0
 
     def __init__(self, error=None):
         self.error, self.timeouts = error, []

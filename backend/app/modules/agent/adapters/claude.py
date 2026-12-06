@@ -30,6 +30,7 @@ from app.modules.agent.ai import (
 class ClaudeAI:
     def __init__(self, model_id: str, client: anthropic.Anthropic | None = None):
         self.model_id = model_id
+        self.max_output_tokens = AI_MAX_TOKENS["claude"]
         # max_retries=0: no auto-retry (AR-12); a retry would eat the reply's time budget.
         # The time limit is set per call, in reply().
         self.client = client or anthropic.Anthropic(max_retries=0)
@@ -62,7 +63,7 @@ class ClaudeAI:
         try:
             response = self.client.messages.create(
                 model=self.model_id,
-                max_tokens=AI_MAX_TOKENS,
+                max_tokens=self.max_output_tokens,
                 system=system,
                 messages=messages,
                 timeout=timeout,

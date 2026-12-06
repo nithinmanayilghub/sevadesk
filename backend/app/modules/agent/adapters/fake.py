@@ -8,6 +8,7 @@ from app.modules.agent.ai import AIFailed, AIReply, ToolCall, ToolSpec, ToolStep
 
 class FakeAI:
     model_id = "fake"
+    max_output_tokens = 0  # no bill, so nothing to reserve
 
     def __init__(
         self,
