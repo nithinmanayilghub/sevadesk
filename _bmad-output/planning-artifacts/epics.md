@@ -53,7 +53,7 @@ This document provides the complete epic and story breakdown for SevaDesk, decom
 - FR-19: The Agent replies in the language of the Customer's last Message: English or Hindi (Devanagari or Roman). Other languages get a short English reply and a Handoff.
 - FR-20: The Agent never states a Price, Slot, opening time, or policy not in Business data. For unknown questions it says the Business will answer and offers a Handoff.
 - FR-21: The Agent hands off when the Customer asks for a person, when it fails to understand twice in a row, or when the topic is out of scope (complaints, refunds). During a Handoff, the Agent sends no Messages. A User can give the Conversation back to the Agent.
-- FR-22: If the AI service fails or times out, the Customer gets "We got your message. The team will reply soon." and the Conversation goes to Handoff.
+- FR-22: If the AI service fails or times out, the Customer gets "We got your message. The team will reply soon." and the Conversation goes to Handoff. (2026-12-06: the budget and guard reasons `daily_cap`, `monthly_budget`, `chat_limit`, `guardrail`, and the model's own `hand_off` show the Handoff copy instead; Stories 6.10, 6.11, 6.7.)
 
 **P1 — Inbox**
 
@@ -76,12 +76,12 @@ This document provides the complete epic and story breakdown for SevaDesk, decom
 ### NonFunctional Requirements
 
 - NFR-1 Tenant isolation: no API endpoint or background job reads or writes across Businesses. FR-11 tests run in CI on every PR.
-- NFR-2 Agent quality gates: Evals on the Golden Dataset (English + Hindi). Code checks first (detail extraction, correct Booking, no invented Prices/Slots, language match), then an LLM judge for tone. A score drop blocks the merge.
+- NFR-2 Agent quality gates: Evals on the Golden Dataset (English + Hindi). Code checks first (detail extraction, correct Booking, no invented Prices/Slots, language match), then an LLM judge (DeepEval, local only) for tone and three more quality metrics. In CI, a drop in a code check blocks the merge (decided 2026-12-06).
 - NFR-3 Response time: Agent reply reaches the Chat Page within 10 s in 95% of cases on demo. Other API calls answer within 500 ms at p95.
 - NFR-4 Observability: every Agent call records prompt version, model, tokens, cost, and latency in the LLM tracing tool, linked to the request trace. Error tracking, basic dashboards, and alerts for errors and Agent cost.
 - NFR-5 Security: input validation on every endpoint. Rate limits on log-in and the public Chat Page (per IP and per Conversation). No secrets in code. Passwords stored only as strong hashes.
 - NFR-6 Mobile-first, low bandwidth: all screens work from 360 px. Chat Page first load < 200 KB compressed.
-- NFR-7 Cost: total < $10/month. Daily Agent reply cap per Business (200 on demo); after the cap, Handoff. Dev uses Groq free tier with fake data only. Claude runs CI Evals. The public demo runs OpenAI (decision 2026-12-04; its Chat Page asks visitors not to type real personal details). The cap counts AI calls. Story 6.4 decision: every AI call counts, tool rounds included; a turn makes at most 5 AI calls (4 tool calls + 1 final answer). A typical reply uses 2–3, so the demo cap of 200 is about 70 replies a day. One visitor at the send limit (30 Messages / 10 min) can use up to 150 calls in 10 minutes. Spending limits set in the AWS, Anthropic and OpenAI consoles.
+- NFR-7 Cost: total < $10/month, except the demo droplet ($12/month, written exception 2026-12-06), for about $15 in all. A global monthly AI budget (default $3, `AGENT_MONTHLY_BUDGET_USD`) warns at 80 % and stops at 100 % with a Handoff; each Conversation has a turn limit; a paid model without a price refuses to start (Story 6.10). Story 6.11 replaces "at most 5 AI calls" below with "at most 3 AI calls per turn (usually 1–2)". Daily Agent reply cap per Business (200 on demo); after the cap, Handoff. Dev uses Groq free tier with fake data only. Claude runs CI Evals. The public demo runs OpenAI (decision 2026-12-04; its Chat Page asks visitors not to type real personal details). The cap counts AI calls. Story 6.4 decision: every AI call counts, tool rounds included; a turn makes at most 5 AI calls (4 tool calls + 1 final answer). A typical reply uses 2–3, so the demo cap of 200 is about 70 replies a day. One visitor at the send limit (30 Messages / 10 min) can use up to 150 calls in 10 minutes. Spending limits set in the AWS, Anthropic and OpenAI consoles.
 - NFR-8 Personal data (DPDP): notice on the Chat Page before the first Message (what, why, deletable). An Owner deletes a Customer with all Conversations and Bookings. Logs and traces never hold phone numbers or addresses in plain text.
 - NFR-9 Swappable providers: AI, Channels, and payments sit behind adapters. A new provider needs no booking-logic change.
 - NFR-10 Testing: every story meets the Definition of Done (tests pass, evals pass if AI touched, traces visible, docs updated, learning note, Understanding Gate). Every bug fix adds a regression test. Playwright E2E for UJ-1, UJ-2, UJ-3. CI enforces minimum coverage.
@@ -106,13 +106,13 @@ This document provides the complete epic and story breakdown for SevaDesk, decom
 - AR-11 (AD-13): One PII masking function in `core` for logs, traces, and Langfuse. "Delete Customer" runs in `inbox` in one transaction: `bookings.delete_for_customer` first, then its own rows.
 
 **Agent, worker, polling**
-- AR-12 (AD-7): Per-Conversation increasing `seq` under a row lock; opaque client cursor. Send saves and, after commit, enqueues `agent_reply` (job key `<conversation_id>:<seq>`, with `business_id`, `seq`, `traceparent`). Redis lock per Conversation (TTL 30 s). A job drops its reply if a newer Customer Message exists; saves only in `agent` state. 9 s turn deadline from getting the lock (lock wait capped at 10 s from job start), max 4 tool calls, no auto-retry; on failure → FR-22 message + Handoff. `reply_pending` is derived; every pending reply ends within 30 s (SAQ timeout + a guard job scheduled 25 s after each enqueue). One poll endpoint shape: new Messages + `conversation_state`, `reply_pending`, Booking status. Redis version counter `ver:<business_id>:<conversation_id>` makes "no change" polls skip Postgres. Poll 1–2 s while pending, ≤ 5 s while visible, stop when hidden. Poll endpoints rate-limited.
-- AR-13 (AD-8): The Agent gets facts and acts only through tools that call front doors, one tool call at a time. `bookings.quote_price` records a quote (one Conversation, own expiry). The server renders an "Accept ₹X" chip with the `quote_id`; only a tap accepts it, never the LLM. `bookings.create_request(quote_id, slot)` refuses unaccepted, expired, or foreign quotes and takes the price from the quote. Prices and Slots appear only in server-built chips/cards. A post-check rejects reply text with money amounts or Slot times/dates; regenerate once, then hand off. Message shape: `author_type`, `author_membership_id`, `body`, `lang`, `client_message_id` (idempotent), `actions[]`.
+- AR-12 (AD-7): Per-Conversation increasing `seq` under a row lock; opaque client cursor. Send saves and, after commit, enqueues `agent_reply` (job key `<conversation_id>:<seq>`, with `business_id`, `seq`, `traceparent`). Redis lock per Conversation (TTL 30 s). A job drops its reply if a newer Customer Message exists; saves only in `agent` state. 9 s turn deadline from getting the lock (lock wait capped at 10 s from job start), at most 1 tool call and at most 3 AI calls per turn: act, speak with tools off, one rewrite if the post-check fails (Story 6.11; was "max 4 tool calls"), no auto-retry; on failure → FR-22 message + Handoff. `reply_pending` is derived; every pending reply ends within 30 s (SAQ timeout + a guard job scheduled 25 s after each enqueue). One poll endpoint shape: new Messages + `conversation_state`, `reply_pending`, Booking status. Redis version counter `ver:<business_id>:<conversation_id>` makes "no change" polls skip Postgres. Poll 1–2 s while pending, ≤ 5 s while visible, stop when hidden. Poll endpoints rate-limited.
+- AR-13 (AD-8): Code reads the facts (Services, open days, details, quote, Booking status) through front doors in the job's read-only Transaction 1, before the AI call. The model's only tools are `save_booking_details` and `hand_off`, offered per step. Chip taps are typed actions: `inbox` copies the real chip from the newest Agent Message, and code runs the action in the job, each in its own short transaction (2026-12-06). `bookings.quote_price` records a quote (one Conversation, own expiry). The server renders an "Accept ₹X" chip with the `quote_id`; only a tap accepts it, never the LLM. `bookings.create_request(quote_id, slot)` refuses unaccepted, expired, or foreign quotes and takes the price from the quote. Prices and Slots appear only in server-built chips/cards. A post-check rejects reply text with money amounts or Slot times/dates; regenerate once, then hand off. Message shape: `author_type`, `author_membership_id`, `body`, `lang`, `client_message_id` (idempotent), `actions[]`.
 - AR-14 (AD-9): Every capacity write runs in `bookings` under `pg_advisory_xact_lock(namespace, hash(business_id))`, then recounts. Guarded `UPDATE … WHERE state = :from`. `UNIQUE (bookings.quote_id)`. Anti-hoarding: ≤ 1 open request per Conversation, small fixed limit per visitor token and per IP, checked inside the lock. Expiry computed on read from `expires_at` by one repository function; hourly sweep persists it. Taken Slot raises `SlotUnavailable`.
 - AR-15 (AD-10): `inbox` owns Conversation state `agent | handoff | closed` via `start_handoff`, `end_handoff`, `close`. `bookings` owns Booking state `requested → confirmed | declined | expired`, `confirmed → completed | cancelled`. The Inbox "Booking Request" badge is derived.
 - AR-16 (AD-11): Only adapter files import provider SDKs. Provider chosen by env var. Groq adapter refuses to start outside `local`/`dev`. Deterministic `FakeAI` adapter for unit, integration, and E2E tests.
-- AR-17 (AD-12): Prompts versioned in `agent/prompts/`. Each AI call records prompt version, model, tokens, cost, latency in Langfuse, linked to the OTel trace. Daily cap via atomic Redis `INCR` before each call; over cap → Handoff.
-- AR-18 (AD-17): Evals run the real agent loop on a seeded Testcontainers DB. Smoke set per PR with Claude's cheap model; full set nightly/on demand. Baseline score file in repo. Hard zero on invented Price/Slot or request without accepted Price; other metrics block beyond a fixed tolerance. Temperature 0; smoke cases run twice. Claude key never exposed to fork PRs.
+- AR-17 (AD-12): Prompts versioned in `agent/prompts/`. Each AI call records prompt version, model, tokens, cost, latency in Langfuse, linked to the OTel trace. Daily cap via atomic Redis `INCR` before each call; over cap → Handoff. Global monthly budget `spend:global:<YYYY-MM>` (micro-dollars, UTC month): reserve before each call, settle after from real token usage; 80 % → warning log line + Grafana alert; 100 % → Handoff. One "agent turn finished" log line per turn, no text (Stories 6.10, 6.11).
+- AR-18 (AD-17): Evals run the real agent loop on a seeded Testcontainers DB. Smoke set per PR with Claude's cheap model; full set nightly/on demand. Baseline score file in repo. Hard zero on invented Price/Slot or request without accepted Price; other metrics block beyond a fixed tolerance. Temperature 0 (checked per model in Story 7.2); smoke cases run twice. Claude key never exposed to fork PRs. CI gates on code checks only; LLM judge metrics run with DeepEval locally only (telemetry off, judge through our AI adapter, at most `EVAL_BUDGET_USD` 0.50 per run) (2026-12-06).
 
 **Infrastructure, delivery, operations**
 - AR-19: Local = docker-compose (Caddy, Next.js, FastAPI, worker, Postgres 18, Valkey 9). Demo = Oracle Cloud Always Free ARM VM (Caddy + TLS, Next.js, FastAPI, worker, Valkey with AOF) + Neon Postgres in the nearest region. AWS staging = Terraform (ECS Fargate, RDS, ElastiCache, ALB, Secrets Manager, CloudWatch), public subnets, no NAT, destroy after each session.
@@ -1146,6 +1146,94 @@ So that booking is quick and I do not repeat myself.
 
 **Notes for later stories (from Story 6.4):** the details are stored per Conversation (name, phone, address, problem, Service). Story 6.8 shows them to the team. Story 6.6 copies the address onto the Booking Request.
 
+**Changed by Story 6.11 (2026-12-06):** facts are read before the AI call, not through the `list_services` and `get_working_hours` tools; Service chips are built by code; at most 1 tool call per turn. The acceptance criteria above stay as history.
+
+> **Build order (2026-12-06):** Stories 6.10 and 6.11 come next, before Story 6.5. See `sprint-change-proposal-2026-12-06.md` and `docs/agent-architecture-v2.md`.
+
+### Story 6.10: A monthly AI budget stops surprise bills
+
+As the builder,
+I want a hard monthly limit on AI spend, with an early warning,
+So that the demo can never cost more than I planned.
+
+**Acceptance Criteria:**
+
+**Given** any AI call (the Agent, or later the eval judge through our adapter)
+**When** `metered_reply` runs it
+**Then** it first adds a worst-case reserve to the global Redis counter `spend:global:<YYYY-MM>` (micro-dollars, UTC month), compares it with `AGENT_MONTHLY_BUDGET_USD` (default 3), and after the call corrects the counter with the real cost from token usage (NFR-7, AR-17)
+
+**Given** spend reaches 80 % of the budget
+**When** the next call is counted
+**Then** one "agent budget warning" log line is written once per month, and a Grafana alert fires on it
+
+**Given** spend reaches 100 %
+**When** a turn needs an AI call
+**Then** no call is made; the Customer sees the Handoff copy and the Conversation hands off (reason `monthly_budget`)
+
+**Given** one Conversation already has the fixed maximum of Agent replies in the last 24 h
+**When** a new turn starts
+**Then** no AI call is made, and the Conversation hands off (reason `chat_limit`)
+
+**Given** a paid provider (`openai`, `claude`) whose model has no price in `pricing.py`
+**When** the app starts
+**Then** `get_ai()` refuses to start (fail closed)
+
+**Given** each provider
+**When** an AI call is made
+**Then** it has a maximum output token limit set in config (`AI_MAX_TOKENS` per provider)
+
+**Given** Redis cannot count
+**When** a call is checked
+**Then** the turn falls back with `cap_unavailable` (fail closed, as today)
+
+**Given** the reason → copy table in `inbox`
+**When** a fallback is saved
+**Then** `daily_cap`, `monthly_budget`, `chat_limit`, and `guardrail` show the Handoff copy; all other reasons show the FR-22 copy
+
+### Story 6.11: The Agent acts, then speaks
+
+As a Customer,
+I want replies that are quick and always match what really happened,
+So that I can trust what the assistant tells me.
+
+**Acceptance Criteria:**
+
+**Given** a turn
+**When** the job starts
+**Then** Transaction 1 reads, through front doors only: the history (last 30 Messages, capped in characters), the details still missing, the active Services (no Price), and which of the next 7 days are open (no times) (AR-13)
+
+**Given** the facts
+**When** code works out the step
+**Then** the step (`collect`, `price`, `slot`, `sent`) is derived from saved data and never stored
+
+**Given** AI call 1
+**When** the model answers
+**Then** it may ask for at most one tool, and only a tool allowed for the step (`collect`: `save_booking_details`, `hand_off`; other steps: `hand_off`) (AR-12, AR-13)
+
+**Given** a tool ran
+**When** the reply is written
+**Then** AI call 2 runs with tools off and sees the tool's real result; a turn makes at most 3 AI calls (AR-12)
+
+**Given** a field error such as "not a valid mobile number"
+**When** the tool returns
+**Then** it is a normal result that the reply can use; a wrong call (unknown tool, bad arguments) has `is_error=True`
+
+**Given** the step is `collect` and the Service is missing
+**When** the reply is saved
+**Then** code (not the model) adds the Service chips (UX-DR9)
+
+**Given** the tools `list_services`, `get_working_hours`, and `show_service_choices`
+**When** this story is done
+**Then** they are removed: facts come from Transaction 1, and chips from code
+
+**Given** a turn ends
+**When** it is logged
+**Then** one "agent turn finished" log line holds the step before and after, the tool name, the number of AI calls, the total `cost_usd`, and the outcome; never message text or personal data (AR-11, AR-17)
+
+**Given** the Story 6.4 integration tests
+**When** this story is done
+**Then** they still pass with the same meaning, the new prompt is a new file (`prompts/reply.v3.md`), and `import-linter` forbids `agent` from importing `app.modules.bookings.slots`
+
 ### Story 6.5: The Customer sees and accepts the Price
 
 As a Customer,
@@ -1154,9 +1242,9 @@ So that there are no surprises.
 
 **Acceptance Criteria:**
 
-**Given** the Customer chose a Service
-**When** the Agent calls the quote tool
-**Then** `bookings.quote_price(service_id)` stores a quote with the Price, tied to that Conversation, with its own fixed expiry (FR-16a, AR-13, AR-24)
+**Given** all details are saved and the step becomes `price`
+**When** code (not the model) runs it in its own short transaction
+**Then** `bookings.quote_price(service_id, conversation_id)` stores a quote with the Price, tied to that Conversation, with its own fixed expiry, or reuses an open, unexpired quote for the same Conversation and Service (idempotent) (FR-16a, AR-13, AR-24)
 **And** the new tenant table `price_quotes` is owned by `bookings`
 
 **Given** a stored quote
@@ -1166,7 +1254,8 @@ So that there are no surprises.
 
 **Given** the Customer taps "Accept ₹X"
 **When** the server receives it
-**Then** it records the acceptance directly, with no tool call; the model can never mark a quote accepted (AR-13)
+**Then** the tap sends only the chip's Message `seq` and index; `inbox` copies the real chip from the newest Agent Message (a stale or unknown chip is plain text); the job then runs `bookings.accept_quote` in its own short transaction, with no tool call; the client never sends a `quote_id` or an amount, and the model can never mark a quote accepted (AR-13)
+**And** `ChatAction` becomes a union picked by `type`: `ServiceChip | PriceChip | SlotChip | ActionChip`
 
 **Given** the Customer taps "No" or asks for a discount
 **When** the Agent replies
@@ -1182,14 +1271,14 @@ So that the Business can confirm my job.
 
 **Given** an accepted quote
 **When** the Agent offers times
-**Then** it calls the free-Slots tool and the server shows at most 4 Slot chips (for example "Tomorrow 10:00 am") plus "Other times" (FR-17, UX-DR9)
+**Then** code reads the free Slots through `bookings` and the server shows at most 4 Slot chips (for example "Tomorrow 10:00 am") plus "Other times" (FR-17, UX-DR9)
 
 **Given** no free Slot in the next 7 days
 **When** the Agent checks
-**Then** it says so and offers a Handoff (FR-17)
+**Then** it says so and shows a "Talk to the team" chip (FR-17)
 
 **Given** the Customer taps a Slot chip
-**When** the request tool runs
+**When** the Slot chip action runs (code, in the job, in its own short transaction, capacity lock first)
 **Then** `bookings.create_request(quote_id, slot)` takes the capacity lock, refuses a quote that is not accepted, is expired, or belongs to another Conversation, takes the Price from the quote, and saves a `requested` Booking with `expires_at` 12 h later (FR-16a, FR-18, AR-13, AR-14)
 **And** `UNIQUE (bookings.quote_id)` makes a repeated call create no second Booking (AR-14)
 
@@ -1227,7 +1316,8 @@ So that it never makes a promise I cannot keep.
 
 **Given** the Customer asks for a person, the Agent fails to understand twice in a row, or the topic is a complaint or refund
 **When** the Agent detects it
-**Then** it says "Connecting you to the team. Someone will reply here." and calls `inbox.start_handoff`; it sends no more Messages in that Conversation (FR-21, UX-DR21)
+**Then** it calls the `hand_off` tool with a reason (`asked_for_person`, `out_of_scope`, `not_understood`, `other_language`); code sends "Connecting you to the team. Someone will reply here." and calls `inbox.start_handoff`; the Agent sends no more Messages in that Conversation (FR-21, UX-DR21)
+**And** a post-check that fails twice hands off with reason `guardrail`
 
 **Given** a Message in a language other than English or Hindi
 **When** the Agent replies
@@ -1299,6 +1389,8 @@ So that I can call the Business or try again.
 
 The builder creates a reviewed Golden Dataset of at least 30 English and Hindi/Hinglish cases. Evals run the real agent loop and block any merge that invents a Price or Slot, or that drops below baseline.
 
+The 9 metrics (2026-12-06): 5 code checks (Story 7.2) gate CI; 4 judge metrics (Story 7.4) run locally only with DeepEval.
+
 ### Story 7.1: Golden Dataset format and draft-and-review tool
 
 As the builder,
@@ -1311,6 +1403,7 @@ So that the dataset is realistic and every case is checked by a human.
 **When** the eval fixture loads
 **Then** it uses the audited `system_scope` and contains no real personal data (FR-30, AR-6)
 **And** the data lives in one place that the Epic 8 demo seed will reuse
+**And** the Goldens live in `evals/datasets/golden/`
 
 **Given** a Scenario Card (Service, language, Customer behavior, expected result)
 **When** the builder runs the draft command
@@ -1378,12 +1471,12 @@ So that AI quality never goes down by accident.
 **Acceptance Criteria:**
 
 **Given** the code checks pass for a case
-**When** the LLM judge runs
-**Then** it scores tone (polite, warm, brief) and adds the score to the result (NFR-2)
+**When** the builder runs the local eval (`pytest -m eval`)
+**Then** DeepEval judge metrics score tone (polite, warm, brief), turn relevancy, role adherence, and knowledge retention, with the judge called through our AI adapter; `DEEPEVAL_TELEMETRY_OPT_OUT=YES`, no Confident AI login, Langfuse keys empty; the run stops at `EVAL_BUDGET_USD=0.50`; this never runs in CI (NFR-2)
 
 **Given** a pull request
 **When** CI runs the eval step
-**Then** it replaces the P0 placeholder with the smoke set, run with Claude's cheap model, and each smoke case runs twice (AR-18)
+**Then** it replaces the P0 placeholder with the smoke set of code checks (no judge in CI), run with Claude's cheap model, and each smoke case runs twice (AR-18)
 
 **Given** the eval results
 **When** they are compared with the baseline
