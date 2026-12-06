@@ -194,10 +194,11 @@ AGENT_FALLBACK_TEXT = "We got your message. The team will reply soon."
 # a guard stopped the Agent (HANDOFF_COPY_REASONS). It never says "cap" or "budget": the Customer
 # only needs to know a person will reply.
 HANDOFF_STARTED_TEXT = "Connecting you to the team. Someone will reply here."
-# Reasons that mean "a person will reply" (story 6.10): a cost limit or a guard stopped the Agent,
+# Reasons that mean "a person will reply" (stories 6.10, 6.11): a cost limit or a guard stopped the
+# Agent, or the Agent handed off on purpose (hand_off),
 # not an error. The Customer sees the Handoff copy. Every other
 # reason is a failure, and the Customer sees the FR-22 copy.
-HANDOFF_COPY_REASONS = frozenset({"daily_cap", "monthly_budget", "chat_limit", "guardrail"})
+HANDOFF_COPY_REASONS = frozenset({"daily_cap", "monthly_budget", "chat_limit", "guardrail", "hand_off"})
 
 
 def save_fallback_reply(session: Session, conversation_id: uuid.UUID, upto_seq: int, reason: str) -> MessageOut | None:
@@ -211,7 +212,8 @@ def save_fallback_reply(session: Session, conversation_id: uuid.UUID, upto_seq: 
     reason says why the Agent could not answer: ai_failed, deadline, lock_busy, guard,
     enqueue_lost, cap_unavailable (Redis could not count), tool_failed (a database error in a
     tool, story 6.4), or one of HANDOFF_COPY_REASONS (the Handoff copy): daily_cap, monthly_budget,
-    chat_limit (story 6.10), guardrail (story 6.7). Every caller gets the
+    chat_limit (story 6.10), guardrail (story 6.7), hand_off (the AI asked for a person, story 6.11).
+    Every caller gets the
     same log line and trace event from here.
     """
     conversation = ConversationRepository(session).lock(conversation_id)

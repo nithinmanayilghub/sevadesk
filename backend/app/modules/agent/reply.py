@@ -10,8 +10,8 @@
 #    the chat, or a newer Customer Message exists, or it is already answered). It also checks the
 #    chat turn limit (story 6.10): too many Agent replies in 24 h = chat_limit, no AI call.
 # 4. Call the AI with NO transaction open (AR-4): a slow AI must not hold a database connection.
-#    turn.py runs the turn: AI calls (each metered: time left, daily cap, monthly wallet, trace) and the
-#    tool calls the AI asks for (story 6.4), each in its own short transaction.
+#    turn.py runs the turn (story 6.11): act, then speak. 1 or 2 AI calls (each metered: time left,
+#    daily cap, monthly wallet, trace) and at most one tool call, in its own short transaction.
 # 5. Transaction 2: save the reply. inbox checks again under the row lock, because things may
 #    have changed during step 4. If a newer Message came in, this reply is dropped: the newer
 #    job answers ALL the Messages (AR-12). So close Messages get ONE reply.
@@ -34,9 +34,10 @@ from app.core.db import get_engine
 from app.core.redis_client import get_redis
 from app.core.tenancy import tenant_scope
 from app.modules.agent.ai import AIModel
-from app.modules.agent.context import read_facts, system_prompt
+from app.modules.agent.context import read_facts
 from app.modules.agent.metered import NoAIReply
-from app.modules.agent.turn import run_turn
+from app.modules.agent.steps import current_step
+from app.modules.agent.turn import TurnRecord, run_turn
 from app.modules.inbox import service as inbox_service
 from app.modules.inbox.schemas import MessageOut
 
@@ -132,12 +133,14 @@ def _answer_locked(
         # The facts (story 6.11): history, missing details, Services, open days. All read now, so
         # the AI needs no tool call to learn them.
         facts = read_facts(session, conversation_id, history)
-        system = system_prompt(facts, facts.missing)
 
-    # No transaction open here (AR-4). The turn may make several AI calls (each one metered:
-    # time left, daily cap, monthly wallet, trace) and tool calls (each one its own short transaction).
+    # No transaction open here (AR-4). The turn makes 1 or 2 AI calls (act, then speak; each one
+    # metered: time left, daily cap, monthly wallet, trace) and at most one tool call (its own short
+    # transaction).
+    step = current_step(facts.missing)
+    record = TurnRecord(step_before=step, step_after=step)
     try:
-        result = run_turn(ai, business_id, conversation_id, system, facts.turns, turn_deadline)
+        result = run_turn(ai, business_id, conversation_id, facts, turn_deadline, record)
     except NoAIReply as no_reply:
         return no_reply.reason  # the Customer gets the FR-22 copy at once, and a person takes over
 
