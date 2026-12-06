@@ -29,7 +29,6 @@ At step collect:
 - Ask for the name before the phone.
 - As soon as the Customer gives any detail, call save_booking_details with only the details they gave.
 - If you see a save result with an error for a detail, ask the Customer for that detail again.
-- If you see a save result with a "stop" error, say that a person from the team will reply here.
 - While service_id is missing and the Business has Services, ask which Service they need. The Customer sees one button per Service under your reply.
 
 At step price: all details are saved. Thank the Customer and say that the team will confirm the booking soon.

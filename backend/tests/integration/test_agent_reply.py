@@ -519,3 +519,33 @@ def test_turn_log_has_no_customer_text(chat, caplog):
     [line] = turn_lines(caplog)
     assert "Zorawar" not in str(line.__dict__)
     assert "98765" not in str(line.__dict__)
+
+
+# ---------------------------------------------------------------- review fixes (story 6.11)
+
+
+def test_stop_result_ends_the_turn_without_a_second_call(chat, caplog):
+    # Regression: a person takes the chat during AI call 1, then the AI asks to save. The save
+    # answers "stop". The turn must end there: no paid speak call, and the step stays collect.
+    chat.send("I am Asha")
+    ai = RecordingAI(script=[SAVE_NAME])
+    ai.on_reply = lambda: take_over(chat.business_id, chat.conversation_id) if not ai.may_call_tools[1:] else None
+    with caplog.at_level(logging.INFO):
+        saved = chat.answer(1, ai)
+    assert saved is None  # a person has the chat: nothing from the Agent
+    assert ai.may_call_tools == [True]
+    [line] = turn_lines(caplog)
+    assert (line.step_after, line.ai_calls) == ("collect", 1)
+    assert row(chat.conversation_id).name is None
+
+
+def test_tool_not_allowed_in_the_turn_still_gets_a_reply(chat):
+    # Behaviour: at step price the AI asks to save; the wrong call is an error result, and the
+    # speak call still answers (only hand_off is offered on both calls).
+    chat.send("My new phone is 98765 43210")
+    save_all_details(chat)
+    ai = RecordingAI(script=[ToolCall("c1", "save_booking_details", {"phone": "91234 56789"})])
+    chat.answer(1, ai)
+    assert ai.may_call_tools == [True, False]
+    assert ai.offered == [["hand_off"], ["hand_off"]]
+    assert chat.agent_bodies() == ["Fake reply: My new phone is 98765 43210"]

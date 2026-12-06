@@ -73,10 +73,12 @@ def tools_for(step: Step) -> tuple[ToolSpec, ...]:
 @dataclass(frozen=True)
 class ToolOutcome:
     """One tool call's result. step: what the AI reads back. missing: the details still missing
-    after a save, for the code to work out the new step; None when nothing was saved."""
+    after a save, for the code to work out the new step; None when nothing was saved.
+    stop: a person has the chat now (inbox STOP_ERROR): the turn ends, with no reply."""
 
     step: ToolStep
     missing: list[str] | None = None
+    stop: bool = False
 
 
 def run_tool(conversation_id: uuid.UUID, call: ToolCall, allowed: frozenset[str]) -> ToolOutcome:
@@ -105,6 +107,9 @@ def _save_booking_details(conversation_id: uuid.UUID, call: ToolCall) -> ToolOut
         # Wait at most 2 s for a row lock, then fail (a database error): the turn has 9 s in all.
         set_lock_timeout(session, 2)
         status = inbox_service.save_booking_details(session, conversation_id, details)
+    if "stop" in status.errors:
+        # Nothing was saved, and the chat is not ours any more: no new step (story 6.11 review).
+        return ToolOutcome(ToolStep(call=call, result=status.model_dump_json()), stop=True)
     return ToolOutcome(ToolStep(call=call, result=status.model_dump_json()), missing=status.missing)
 
 

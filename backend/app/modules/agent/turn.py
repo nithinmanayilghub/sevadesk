@@ -103,6 +103,10 @@ def run_turn(
         # The tool's transaction already rolled back. NotFound: the chat was deleted mid-turn.
         # No details: they could hold data (AD-13).
         raise NoAIReply("tool_failed") from None
+    if outcome.stop:
+        # A person took the chat during this turn. No speak call: its reply would be dropped, and it
+        # costs money. inbox saves nothing (no reply is owed during a Handoff).
+        raise NoAIReply("hand_off")
 
     # The step again, from the save's real result (nothing saved: the facts' list still holds).
     missing = facts.missing if outcome.missing is None else outcome.missing
