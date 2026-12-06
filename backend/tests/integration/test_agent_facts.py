@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy.orm import Session
 from tests.integration.booking_helpers import fixed_clock, make_shop
 from tests.integration.test_inbox_list import new_chat
+from tests.integration.test_tenant_isolation import SERVICE
 
 from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
@@ -27,3 +28,13 @@ def test_read_facts_has_services_open_days_and_missing(sign_up_owner):
     assert [day for day, _ in facts.open_days] == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     assert ("Mon", True) in facts.open_days and ("Sun", False) in facts.open_days
     assert facts.missing == ["name", "phone", "address", "problem", "service_id"]
+
+
+def test_read_facts_skips_inactive_services(sign_up_owner):
+    # Behaviour: only what the Business really offers now reaches the AI (FR-12).
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    owner.put(f"/api/v1/services/{service_id}", json=SERVICE | {"is_active": False})
+    chat = new_chat(business_id)
+    with tenant_scope(business_id), Session(get_engine()) as session, session.begin():
+        facts = read_facts(session, chat, inbox_service.agent_history(session, chat, 1))
+    assert facts.services == []

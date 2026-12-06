@@ -237,7 +237,7 @@ def save_fallback_reply(session: Session, conversation_id: uuid.UUID, upto_seq: 
 STOP_ERROR = {"stop": "A person has this chat now. Do not save."}
 PHONE_ERROR = "Not a valid Indian mobile number. Ask the Customer again."
 PHONE_ALREADY_SET = "A phone is already saved for this chat. The team can change it."
-SERVICE_ERROR = "Not one of this Business's Services. Call list_services."
+SERVICE_ERROR = "Not one of this Business's Services. Use a service_id from the Services list."
 DETAIL_ERROR = "Too long or has characters we cannot save. Ask again."
 
 

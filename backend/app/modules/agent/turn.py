@@ -24,7 +24,7 @@ from app.core.errors import NotFound
 from app.modules.agent.ai import AIModel, ToolStep, Turn
 from app.modules.agent.metered import NoAIReply, metered_reply
 from app.modules.agent.prompts import REPLY_PROMPT
-from app.modules.agent.tools import TOOLS, TurnState, run_tool
+from app.modules.agent.tools import TOOLS, run_tool
 
 # Read at call time, so tests can change them.
 MAX_TOOL_CALLS = 4
@@ -53,7 +53,6 @@ def run_turn(
     call opens its own short one. Raises NoAIReply (with a fallback reason) when there is no
     answer, like metered_reply."""
     steps: list[ToolStep] = []
-    state = TurnState()
     while True:
         may_call_tools = len(steps) < MAX_TOOL_CALLS and turn_deadline - time.monotonic() > FINAL_RESERVE_SECONDS
         ai_reply = metered_reply(
@@ -69,13 +68,13 @@ def run_turn(
         )
         if ai_reply.tool_call is None:
             # Never blank: metered_reply raises for a reply with no text and no tool call.
-            return TurnResult(ai_reply.text.strip(), state.actions)
+            return TurnResult(ai_reply.text.strip(), [])
         if not may_call_tools:
             # The adapters refuse this too. Checked here as well, so the limits never depend on
             # every adapter getting it right.
             raise NoAIReply("ai_failed")
         try:
-            steps.append(run_tool(conversation_id, ai_reply.tool_call, state))
+            steps.append(run_tool(conversation_id, ai_reply.tool_call, frozenset(t.name for t in TOOLS)).step)
         except SQLAlchemyError, NotFound:
             # The tool's transaction already rolled back. NotFound: the chat was deleted mid-turn.
             # No details: they could hold data (AD-13).
