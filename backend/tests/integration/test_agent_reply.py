@@ -462,3 +462,60 @@ def test_turn_stops_a_tool_call_when_tools_are_off(chat, monkeypatch):
     saved = chat.answer(1, NoGuard())
     assert saved is not None and saved.author_type == "system"
     assert len(ran) == 1
+
+
+# ---------------------------------------------------------------- the turn log line (story 6.11)
+
+
+def turn_lines(caplog) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if r.getMessage() == "agent turn finished"]
+
+
+def turn_fields(record: logging.LogRecord) -> tuple:
+    return (record.step_before, record.step_after, record.tool, record.ai_calls, record.outcome)
+
+
+def test_turn_log_line_after_a_tool_turn(chat, caplog):
+    # Behaviour: one line per turn with the steps, the tool, the AI calls, the cost, the outcome.
+    chat.send("I am Asha")
+    with caplog.at_level(logging.INFO):
+        chat.answer(1, FakeAI(script=[SAVE_NAME]))
+    [line] = turn_lines(caplog)
+    assert turn_fields(line) == ("collect", "collect", "save_booking_details", 2, "replied")
+    assert line.cost_usd == 0  # the fake AI costs nothing
+
+
+def test_turn_log_line_on_fallback(chat, caplog):
+    chat.send("Hi")
+    with caplog.at_level(logging.INFO):
+        chat.answer(1, StubAI())  # fails
+    [line] = turn_lines(caplog)
+    assert turn_fields(line) == ("collect", "collect", None, 0, "ai_failed")
+
+
+def test_turn_log_line_on_chat_limit(chat, caplog, monkeypatch):
+    monkeypatch.setattr(reply, "MAX_AGENT_REPLIES_PER_CHAT", 0)
+    chat.send("Hi")
+    with caplog.at_level(logging.INFO):
+        chat.answer(1)
+    [line] = turn_lines(caplog)
+    assert (line.ai_calls, line.outcome) == (0, "chat_limit")
+
+
+def test_turn_log_line_when_dropped(chat, caplog):
+    # A newer Message came in during the AI call: this job's reply is dropped.
+    chat.send("Hi")
+    with caplog.at_level(logging.INFO):
+        chat.answer(1, FakeAI(on_reply=lambda: chat.send("Hello?")))
+    [line] = turn_lines(caplog)
+    assert line.outcome == "dropped"
+
+
+def test_turn_log_has_no_customer_text(chat, caplog):
+    # Behaviour: never Message text or personal data in the turn line (AD-13).
+    chat.send("I am Zorawar, 98765 43210")
+    with caplog.at_level(logging.INFO):
+        chat.answer(1, FakeAI(script=[ToolCall("c1", "save_booking_details", {"name": "Zorawar"})]))
+    [line] = turn_lines(caplog)
+    assert "Zorawar" not in str(line.__dict__)
+    assert "98765" not in str(line.__dict__)

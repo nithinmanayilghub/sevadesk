@@ -125,28 +125,51 @@ def _answer_locked(
     with Session(get_engine()) as session, session.begin():
         history = inbox_service.agent_history(session, conversation_id, seq)
         if history is None:
-            return None  # not owed any more: no AI call, no cost
-        # Checked once per turn, before any AI call: an over-long chat costs nothing more.
-        since = datetime.now(UTC) - CHAT_LIMIT_WINDOW
-        if inbox_service.agent_replies_since(session, conversation_id, since) >= MAX_AGENT_REPLIES_PER_CHAT:
-            return "chat_limit"
+            return None  # not owed any more: no AI call, no cost, no turn
         # The facts (story 6.11): history, missing details, Services, open days. All read now, so
         # the AI needs no tool call to learn them.
         facts = read_facts(session, conversation_id, history)
+        # Checked once per turn, before any AI call: an over-long chat costs nothing more.
+        since = datetime.now(UTC) - CHAT_LIMIT_WINDOW
+        over_limit = inbox_service.agent_replies_since(session, conversation_id, since) >= MAX_AGENT_REPLIES_PER_CHAT
+
+    step = current_step(facts.missing)
+    record = TurnRecord(step_before=step, step_after=step)
+    if over_limit:
+        return _turn_finished(record, "chat_limit")
 
     # No transaction open here (AR-4). The turn makes 1 or 2 AI calls (act, then speak; each one
     # metered: time left, daily cap, monthly wallet, trace) and at most one tool call (its own short
     # transaction).
-    step = current_step(facts.missing)
-    record = TurnRecord(step_before=step, step_after=step)
     try:
         result = run_turn(ai, business_id, conversation_id, facts, turn_deadline, record)
     except NoAIReply as no_reply:
-        return no_reply.reason  # the Customer gets the FR-22 copy at once, and a person takes over
+        # The Customer gets the FR-22 or Handoff copy at once, and a person takes over.
+        return _turn_finished(record, no_reply.reason)
 
     # Transaction 2: save, if still allowed. Checked again under the row lock.
     with Session(get_engine()) as session, session.begin():
         saved = inbox_service.save_agent_reply(session, conversation_id, seq, result.text, result.actions)
     if saved is None:
         logger.info("agent reply dropped", extra={"seq": seq})
+    _turn_finished(record, "replied" if saved is not None else "dropped")
     return saved
+
+
+def _turn_finished[T](record: TurnRecord, outcome: T) -> T:
+    """Write the one "agent turn finished" log line (story 6.11, AR-11, AR-17), then pass outcome
+    on. Names and numbers only: never Message text or personal data (AD-13). Langfuse holds each
+    AI call; Loki keeps this line, so one query shows how turns end and what they cost.
+    outcome: "replied", "dropped", or the fallback reason."""
+    logger.info(
+        "agent turn finished",
+        extra={
+            "step_before": record.step_before,
+            "step_after": record.step_after,
+            "tool": record.tool,
+            "ai_calls": record.ai_calls,
+            "cost_usd": record.cost_micro_usd / 1_000_000,
+            "outcome": outcome,
+        },
+    )
+    return outcome
