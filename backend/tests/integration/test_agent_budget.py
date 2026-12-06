@@ -165,3 +165,15 @@ def test_other_chats_do_not_count(chat):
     with tenant_scope(chat.business_id), Session(get_engine()) as session:
         assert inbox_service.agent_replies_since(session, first, since) == 1
         assert inbox_service.agent_replies_since(session, second, since) == 0
+
+
+def test_system_fallbacks_do_not_count(chat, limit_of_one):
+    # Only Agent replies count toward the limit; the FR-22 fallback is a system Message.
+    chat.send("AC not cooling")
+    with tenant_scope(chat.business_id), Session(get_engine()) as session, session.begin():
+        inbox_service.save_fallback_reply(session, chat.conversation_id, 1, "ai_failed")
+    with Session(get_engine()) as session, session.begin():  # the team hands the chat back
+        session.execute(update(Conversation).where(Conversation.id == chat.conversation_id).values(state="agent"))
+    chat.send("Still there?")
+    chat.answer(3)
+    assert len(chat.agent_bodies()) == 1  # the fallback did not use up the one allowed reply

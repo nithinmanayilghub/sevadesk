@@ -304,3 +304,11 @@ def test_settle_failure_still_returns_the_reply(slots, wallet, langfuse, monkeyp
     with caplog.at_level(logging.WARNING):
         assert _call(RecordingAI(), 5.0, langfuse).text == "Namaste!"
     assert [r.getMessage() for r in caplog.records].count("agent budget settle failed") == 1
+
+
+def test_unknown_bill_keeps_the_reserve(slots, wallet, langfuse):
+    # A timeout may still be billed, and we have no token counts: count the most (fail safe).
+    with pytest.raises(NoAIReply) as caught:
+        _call(RecordingAI(error=AIFailed("APITimeoutError", bill_unknown=True)), 5.0, langfuse)
+    assert caught.value.reason == "ai_failed"
+    assert wallet.settled == []

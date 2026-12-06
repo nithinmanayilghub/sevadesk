@@ -631,3 +631,30 @@ def test_each_adapter_knows_its_output_limit(env):
     assert OpenAIAI("gpt-6-luna", client=SimpleNamespace()).max_output_tokens == AI_MAX_TOKENS["openai"]
     assert GroqAI("some-model", client=SimpleNamespace()).max_output_tokens == AI_MAX_TOKENS["groq"]
     assert FakeAI().max_output_tokens == 0  # no bill
+
+
+# ---------------------------------------------------------------- unknown bill (story 6.10 review)
+# A connection error or a timeout may come AFTER the provider got the request: it may still bill
+# it, and we have no token counts. bill_unknown tells the wallet to keep the whole reserve.
+
+
+def test_claude_timeout_has_an_unknown_bill():
+    ai = ClaudeAI(
+        "claude-test", client=SimpleNamespace(messages=StubMessages(error=anthropic.APITimeoutError(request=None)))
+    )
+    with pytest.raises(AIFailed) as caught:
+        ai.reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert caught.value.bill_unknown is True
+
+
+def test_claude_refusal_has_a_known_bill():
+    ai = ClaudeAI("claude-test", client=SimpleNamespace(messages=StubMessages(_response("No.", stop_reason="refusal"))))
+    with pytest.raises(AIFailed) as caught:
+        ai.reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert caught.value.bill_unknown is False
+
+
+def test_openai_connection_error_has_an_unknown_bill(env):
+    with pytest.raises(AIFailed) as caught:
+        _openai(FailingCompletions()).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert caught.value.bill_unknown is True

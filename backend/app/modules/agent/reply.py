@@ -7,7 +7,8 @@
 #    ends LOCK_WAIT_SECONDS after the job STARTED (step 0 counts; time waiting in the queue does not).
 # 2. Start the turn clock: TURN_DEADLINE_SECONDS from getting the lock (AR-12).
 # 3. Transaction 1: read the chat. inbox says None if this job must not answer (a person has
-#    the chat, or a newer Customer Message exists, or it is already answered).
+#    the chat, or a newer Customer Message exists, or it is already answered). It also checks the
+#    chat turn limit (story 6.10): too many Agent replies in 24 h = chat_limit, no AI call.
 # 4. Call the AI with NO transaction open (AR-4): a slow AI must not hold a database connection.
 #    turn.py runs the turn: AI calls (each metered: time left, daily cap, monthly wallet, trace) and the
 #    tool calls the AI asks for (story 6.4), each in its own short transaction.
@@ -15,8 +16,9 @@
 #    have changed during step 4. If a newer Message came in, this reply is dropped: the newer
 #    job answers ALL the Messages (AR-12). So close Messages get ONE reply.
 #
-# If the Agent cannot answer (the AI failed, the turn ran out, or the lock stayed busy), the
-# Customer gets the FR-22 fallback and a person gets the chat (story 6.2). The fallback uses
+# If the Agent cannot answer (the AI failed, the turn ran out, the lock stayed busy, or a cost
+# limit stopped it), a person gets the chat (story 6.2). The Customer gets the FR-22 copy, or the
+# Handoff copy for cost and guard reasons (inbox.service.HANDOFF_COPY_REASONS, story 6.10). The fallback uses
 # the same database check as a real reply, so it lands at most once, and never during a Handoff.
 #
 # This function is an entry point, like a web request: it owns its transactions (AD-15).

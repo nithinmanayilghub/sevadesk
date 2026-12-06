@@ -98,8 +98,9 @@ def metered_reply(
     if time_left < MIN_AI_SECONDS:
         _settle(ai, reserve, month, 0, 0)  # no call: the whole reserve comes back
         raise NoAIReply("deadline")
-    # Settle runs only after a KNOWN outcome: a reply or an AIFailed (it carries the billed tokens).
-    # Any other error leaves the reserve counted: we do not know the bill, so we count the most.
+    # Settle runs only after a KNOWN outcome: a reply, or an AIFailed with its billed tokens. A
+    # timeout (bill_unknown) or any other error leaves the reserve counted: we do not know the bill,
+    # so we count the most.
     try:
         # traced_reply raises AIFailed for blank text too, so a returned reply has text or a tool call.
         reply = traced_reply(
@@ -114,7 +115,8 @@ def metered_reply(
             may_call_tools=may_call_tools,
         )
     except AIFailed as error:
-        _settle(ai, reserve, month, error.input_tokens, error.output_tokens)
+        if not error.bill_unknown:  # a timeout may still be billed: keep the whole reserve
+            _settle(ai, reserve, month, error.input_tokens, error.output_tokens)
         # The error's short reason only: a provider's text could quote the Customer (AD-13).
         logger.warning("agent reply failed", extra={"error": str(error)})
         raise NoAIReply("ai_failed") from None

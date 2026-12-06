@@ -39,7 +39,7 @@ class FakeAI:
         # Slower than the time limit: stop at the limit and fail, like a real client (story 6.2).
         if self.delay_seconds > timeout_seconds:
             time.sleep(timeout_seconds)
-            raise AIFailed("timeout")
+            raise AIFailed("timeout", bill_unknown=True)  # like a real client timeout
         time.sleep(self.delay_seconds)
         # Words stand in for tokens (story 6.3): deterministic, so tests can check the counts.
         input_words = len(system.split()) + sum(len(turn.text.split()) for turn in turns)

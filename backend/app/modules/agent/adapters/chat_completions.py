@@ -60,7 +60,10 @@ def chat_completion_reply(
             **options,
         )
     except openai.OpenAIError as error:
-        raise AIFailed(type(error).__name__) from error  # class name only (AD-13)
+        # Class name only (AD-13). A connection error or timeout (APITimeoutError is one) may come after
+        # the provider got the request: its bill is unknown (story 6.10).
+        unknown = isinstance(error, openai.APIConnectionError)
+        raise AIFailed(type(error).__name__, bill_unknown=unknown) from error
     # Read the usage FIRST: a cut-off or blank reply is still billed (story 6.3).
     # Some answers carry no usage; then we count 0.
     usage = response.usage

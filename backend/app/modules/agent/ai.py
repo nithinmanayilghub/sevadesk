@@ -119,12 +119,17 @@ class AIFailed(RuntimeError):
     """The AI gave no usable answer: an error, a timeout, a refusal, or blank text.
 
     str(error) is a short reason only, never provider text (AD-13). The token counts are kept
-    when the provider answered: a refused or cut-off reply is still billed (story 6.3)."""
+    when the provider answered: a refused or cut-off reply is still billed (story 6.3).
 
-    def __init__(self, reason: str, input_tokens: int = 0, output_tokens: int = 0):
+    bill_unknown: the call may have reached the provider, but we got no token counts (a timeout or
+    a dropped connection). The provider may still bill it, so the wallet keeps the whole reserve
+    (story 6.10: count too much, never too little)."""
+
+    def __init__(self, reason: str, input_tokens: int = 0, output_tokens: int = 0, *, bill_unknown: bool = False):
         super().__init__(reason)
         self.input_tokens = input_tokens
         self.output_tokens = output_tokens
+        self.bill_unknown = bill_unknown
 
 
 class AIConfigError(RuntimeError):

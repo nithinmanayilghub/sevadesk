@@ -71,7 +71,9 @@ class ClaudeAI:
             )
         except anthropic.AnthropicError as error:
             # Only the class name: the provider's text could quote the Customer (AD-13).
-            raise AIFailed(type(error).__name__) from error
+            # A connection error or timeout may come after Claude got the request: unknown bill (6.10).
+            unknown = isinstance(error, anthropic.APIConnectionError)
+            raise AIFailed(type(error).__name__, bill_unknown=unknown) from error
         # Read the usage FIRST: a refused, cut-off, or blank reply is still billed (story 6.3).
         tokens = (response.usage.input_tokens, response.usage.output_tokens)
         if response.stop_reason == "refusal":

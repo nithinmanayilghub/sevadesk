@@ -107,12 +107,15 @@ The first AI call that takes the wallet past 80 % writes ONE log line from the w
 
 ## Test it once
 
-1. On a local stack, set `AGENT_MONTHLY_BUDGET_USD=0.0001` (100 micro-dollars) and restart the
-   worker. Local runs export to Grafana Cloud too.
-2. Send one Customer Message on a local Chat Page with a paid model (or set the Redis key
-   `spend:global:<YYYY-MM>` to 90 first, with `valkey-cli`, then send a message).
+1. On a local stack, set `AI_PROVIDER=fake`, `AI_MODEL=fake`, and
+   `AGENT_MONTHLY_BUDGET_USD=0.0001` (100 micro-dollars). Restart the worker. Local runs export
+   to Grafana Cloud too. (Use the fake AI: a paid model's reserve is about 1,000 micro-dollars,
+   more than this whole test budget, so its call is refused before the 80 % check.)
+2. Set the wallet to 90 % with `valkey-cli SET spend:global:<YYYY-MM> 90` (the UTC month, e.g.
+   `2026-12`). Then send one Customer Message on a local Chat Page. The fake AI reserves 0, so the
+   call goes through and the 80 % check writes the warning line.
 3. Within about 5 minutes the alert fires and you get the email.
-4. Put `AGENT_MONTHLY_BUDGET_USD` back to 3 and delete the test keys:
+4. Put the AI settings and `AGENT_MONTHLY_BUDGET_USD=3` back, and delete the test keys:
    `valkey-cli DEL spend:global:<YYYY-MM> spend:global:<YYYY-MM>:warned`.
 
 When the budget is used up (100 %), every chat goes to a person with "Connecting you to the team.
