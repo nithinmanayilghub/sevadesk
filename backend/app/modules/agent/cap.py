@@ -118,6 +118,6 @@ def settle_spend(delta_micro_usd: int, month: str) -> None:
 
 def _warn_once(month: str, total: int, budget: int) -> None:
     # SET NX: only the first call past 80 % this month creates the flag, so only it logs. The flag
-    # key starts with the wallet key, so it falls under the same AD-3 exception.
+    # key spend:global:<YYYY-MM>:warned is listed in the AD-3 exception, next to the wallet key.
     if get_redis().set(f"{budget_key(month)}:warned", 1, nx=True, ex=SPEND_TTL_SECONDS):
         logger.warning("agent budget warning", extra={"spent_micro_usd": total, "budget_micro_usd": budget})
