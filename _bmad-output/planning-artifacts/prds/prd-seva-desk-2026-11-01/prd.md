@@ -287,12 +287,12 @@ A visitor can learn what SevaDesk does and open the demo from one page.
 ## 5. Cross-Cutting Non-Functional Requirements
 
 - **NFR-1 Tenant isolation.** No API endpoint or background job reads or writes across Businesses. FR-11's tests run in CI on every pull request.
-- **NFR-2 Agent quality gates.** Evals run on the Golden Dataset (English and Hindi). Code-based checks (detail extraction, correct Booking, no invented Prices or Slots, language match) run first. An LLM-as-judge checks tone. A score drop blocks the merge.
+- **NFR-2 Agent quality gates.** Evals run on the Golden Dataset (English and Hindi). Code-based checks (detail extraction, correct Booking, no invented Prices or Slots, language match) run first. An LLM judge (DeepEval, local only) checks tone and three more quality metrics. In CI, a drop in a code check blocks the merge (decided 2026-12-06).
 - **NFR-3 Response time.** The Agent's reply reaches the Chat Page within 10 seconds in 95% of cases on the demo environment. Other API calls answer within 500 ms in 95% of cases.
 - **NFR-4 Observability.** Every Agent call records the prompt version, model, tokens, cost, and latency in the LLM tracing tool, linked to the request trace. Errors are tracked, and basic dashboards and alerts exist for errors and Agent cost.
 - **NFR-5 Security.** Input validation on every endpoint. Rate limits on log-in and on the public Chat Page (per IP and per Conversation). No secrets in code. Passwords are stored only as strong hashes.
 - **NFR-6 Mobile-first and low bandwidth.** All screens work from 360 px width. The first load of the Chat Page is under 200 KB compressed.
-- **NFR-7 Cost.** Total running cost stays under $10 a month. Each Business has a daily cap on Agent replies. After the cap, the Agent hands off. Development uses the Groq free tier with fake data only. Claude runs CI Evals. The public demo runs OpenAI (decision 2026-12-04); its Chat Page asks visitors not to type real personal details. The cap counts AI calls: one call per reply until Story 6.4 adds tools, which must decide how tool calls count. Monthly spending limits are set in the AWS, Anthropic and OpenAI consoles.
+- **NFR-7 Cost.** Total running cost stays under $10 a month, except the demo droplet ($12/month, written exception, 2026-12-06), for about $15 in all. A global monthly AI budget (default $3) warns at 80 % and stops at 100 % with a Handoff. Each Conversation has a turn limit. A turn makes at most 3 AI calls (usually 1–2). Prices live in config, and a paid model without a price refuses to start. Each Business has a daily cap on Agent replies. After the cap, the Agent hands off. Development uses the Groq free tier with fake data only. Claude runs CI Evals. The public demo runs OpenAI (decision 2026-12-04); its Chat Page asks visitors not to type real personal details. The cap counts AI calls: one call per reply until Story 6.4 adds tools, which must decide how tool calls count. Monthly spending limits are also set in the AWS, Anthropic and OpenAI consoles (OpenAI: $3). Story 6.4 decided that every AI call counts; Story 6.11 caps a turn at 3 AI calls.
 - **NFR-8 Personal data (DPDP Act).** The Chat Page shows a short notice before the first Message: what data is collected, why, and that the Business can delete it. An Owner can delete a Customer and all their Conversations and Bookings. Logs and traces do not store phone numbers or addresses in plain text.
 - **NFR-9 Swappable providers.** The AI provider, Channels, and payment providers sit behind adapters. Adding a provider needs no change in the booking logic.
 - **NFR-10 Testing.** Every story meets the Definition of Done in `docs/project-seed.md`. Every bug fix adds a regression test. Key flows (UJ-1, UJ-2, UJ-3) have Playwright E2E tests. CI enforces a minimum code coverage.
@@ -330,7 +330,7 @@ FR-1 to FR-31 (including FR-16a and FR-18a) and NFR-1 to NFR-10.
 
 **Secondary**
 - **SM-5 Language match:** at least 95% of Agent replies match the Customer's language in the Golden Dataset. Validates FR-19.
-- **SM-6 Cost:** monthly running cost under $10, checked each month. Validates NFR-7.
+- **SM-6 Cost:** monthly running cost under $10 plus the written droplet exception (about $15), checked each month; AI spend stays under the monthly budget. Validates NFR-7.
 - **SM-7 Understanding:** the builder passes the Understanding Gate for every CORE story.
 - **SM-8 Pilot (after P1 or P3):** one real Business uses SevaDesk for 2 weeks and says it saved at least one lost Customer.
 

@@ -58,12 +58,14 @@ WhatsApp-first, UPI payments, GST invoices, AMC contracts, Indian languages, mob
 - Same Docker images run everywhere. Only config (env vars) changes.
 
 ### Budget: under $10/month total (hard constraint)
+Written exception (2026-12-06): the demo droplet costs $12/month, so the total is about $15 (droplet + AI budget $3).
+
 Two deployment tracks:
 
 Track A — Always-on demo (portfolio link), target $0–5/month:
-- Frontend + backend + worker: together on one Oracle Cloud Always Free server via docker-compose, behind one reverse proxy (same web address). Vercel dropped (architecture, 2026-11-01).
+- Frontend + backend + worker: together on one DigitalOcean droplet ($12/month, AR-24, 2026-11-12; Oracle Always Free is the ₹0 fallback) via docker-compose, behind one reverse proxy (same web address). Vercel dropped (architecture, 2026-11-01).
 - Postgres: Neon free tier (Supabase dropped: it pauses free projects after 7 idle days).
-- Redis: Valkey container in the same docker-compose on the Oracle server (Upstash dropped: an idle worker uses ~10x its free quota).
+- Redis: Valkey container in the same docker-compose on the demo server (Upstash dropped: an idle worker uses ~10x its free quota).
 - LLM tracing: Langfuse Cloud free (hobby) plan.
 - Logs/traces/metrics: Grafana Cloud free tier via OpenTelemetry.
 
@@ -78,17 +80,17 @@ Track B — Full AWS (for learning), on-demand only:
 Cost guardrails (set up in Epic P0):
 - AWS Budget alert at $5.
 - Anthropic Console monthly spending limit.
-- Use a cheaper Claude model (Haiku) for development and most evals; larger model only where quality needs it.
+- Use Groq (free, fake data) for development, OpenAI `gpt-6-luna` on the demo, and Claude's cheap model for CI evals; larger model only where quality needs it.
 - Evals in CI run a small smoke set on every PR; full eval set on demand or nightly.
 - Observability code must be vendor-neutral (OpenTelemetry), so free-tier tools can be swapped later.
 
-AI API budget: about $2–5/month for light use.
+AI API budget: $3/month, enforced in code (Story 6.10) and in the OpenAI console.
 
 Open-source cost choices (decided 2026-11-01):
 - Daily development uses open-weight models on the Groq API free tier (OpenAI-compatible), behind the same AI service layer. Claude runs CI evals that gate merges. The public demo runs OpenAI `gpt-6-luna` (decision 2026-12-04, after Groq retired its model): paid, no training on API data, a monthly budget in the OpenAI dashboard; its Chat Page still asks visitors not to type real personal details. Ollama rejected: laptop has 8 GB RAM, no GPU. Send only fake or test data to Groq; never staging or production.
-- Database and observability stay on free managed tiers (no self-hosting: it needs RAM and upkeep). Exception (architecture, 2026-11-01): Redis/Valkey runs as one container on the Oracle server.
+- Database and observability stay on free managed tiers (no self-hosting: it needs RAM and upkeep). Exception (architecture, 2026-11-01): Redis/Valkey runs as one container on the demo server.
 - No unofficial WhatsApp libraries (they break Meta's rules and risk a number ban). Use the official API in P3.
-- Server (Track A demo): Oracle Cloud Always Free runs frontend + backend + worker + Valkey via docker-compose. PostgreSQL (Neon) stays the database.
+- Server (Track A demo): a DigitalOcean droplet ($12/month) runs frontend + backend + worker + Valkey via docker-compose (Oracle Always Free is the ₹0 fallback). PostgreSQL (Neon) stays the database.
 
 ### Security & compliance
 - Tenant-isolation tests, rate limiting, input validation.

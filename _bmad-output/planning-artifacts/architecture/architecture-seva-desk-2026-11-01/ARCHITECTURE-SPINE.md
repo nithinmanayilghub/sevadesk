@@ -29,7 +29,7 @@ companions: []
 | `accounts` | users, memberships (roles), sessions, invites | all (who is asking) |
 | `business` | businesses, services + prices, working hours, chat slug | agent, bookings, inbox |
 | `inbox` | customers, visitor tokens, conversations (+ state, seq), messages; **channel port** (webchat adapter) | agent, dashboard |
-| `agent` | prompts, tool definitions, agent loop, daily cap; **AI port** (Claude, OpenAI, Groq, Fake adapters) | worker |
+| `agent` | no tables — prompts, tool registry, turn (act then speak), step engine, context builder, post-check, daily cap and monthly budget; **AI port** (Claude, OpenAI, Groq, Fake adapters) | worker |
 | `bookings` | bookings (+ state, `expires_at`, technician), price quotes, capacity lock, slot math, expiry | agent, inbox, dashboard |
 | `dashboard` | no tables | — |
 | `demo` | seed + reset command only | — |
@@ -70,7 +70,7 @@ flowchart TD
 
 - **Binds:** FR-11, NFR-1, every repository, endpoint, job, and Redis key
 - **Prevents:** a forgotten `business_id` filter; a client choosing its tenant; jobs or scripts running without a tenant.
-- **Rule:** Every repository extends the `core` tenant-scoped base repository, which adds the `business_id` filter to every query and sets it on every insert; repository methods never accept `business_id` from callers. Tenant context is set only from: (a) staff session → membership; (b) public visitor token / chat slug (AD-16); (c) the `business_id` in a job payload; (d) one audited `system_scope` with an allow-list of callers (login, sign-up and invite-accept lookups in `accounts`; cron fan-out; demo seed/reset; evals). A cross-tenant cron only enqueues one job per Business. Global tables: `users`, `businesses`, `sessions`. Redis keys start with purpose, then `business_id` (e.g. `cap:<business_id>:2026-11-01`). Exception: SAQ job keys (e.g. `agent_reply` = `<conversation_id>:<seq>`, story 6.1; its guard = `guard:<conversation_id>:<seq>`, story 6.2). SAQ adds its own queue prefix, and the UUID in the key is unique across all Businesses, so two Businesses cannot share a key. FR-11 isolation tests run on every PR and cover write paths too.
+- **Rule:** Every repository extends the `core` tenant-scoped base repository, which adds the `business_id` filter to every query and sets it on every insert; repository methods never accept `business_id` from callers. Tenant context is set only from: (a) staff session → membership; (b) public visitor token / chat slug (AD-16); (c) the `business_id` in a job payload; (d) one audited `system_scope` with an allow-list of callers (login, sign-up and invite-accept lookups in `accounts`; cron fan-out; demo seed/reset; evals). A cross-tenant cron only enqueues one job per Business. Global tables: `users`, `businesses`, `sessions`. Redis keys start with purpose, then `business_id` (e.g. `cap:<business_id>:2026-11-01`). Exception: SAQ job keys (e.g. `agent_reply` = `<conversation_id>:<seq>`, story 6.1; its guard = `guard:<conversation_id>:<seq>`, story 6.2). SAQ adds its own queue prefix, and the UUID in the key is unique across all Businesses, so two Businesses cannot share a key. Exception: the monthly AI budget key `spend:global:<YYYY-MM>` has no `business_id`, because the wallet is global (decided 2026-12-06, Story 6.10). FR-11 isolation tests run on every PR and cover write paths too.
 - **Database second guard:** every tenant table has `UNIQUE (business_id, id)`. Every link between tenant tables is a composite foreign key `(business_id, <x>_id)`, so the database refuses a row in one Business that points at a row in another. Raw `text()` SQL is allowed only in `core`, because the automatic tenant filter does not apply to it.
 
 ### AD-4 — One Business per user; roles as a set on the membership
@@ -99,20 +99,20 @@ flowchart TD
   - Each Message gets a per-Conversation increasing `seq`, set under a row lock. Clients pass an opaque cursor.
   - Sending a Message saves it and, after commit, enqueues `agent_reply` with job key `<conversation_id>:<customer seq>`, carrying `business_id`, `conversation_id`, that `seq`, and `traceparent`. The web request returns at once.
   - **No skipped messages.** A Redis lock per Conversation (TTL 30 s) lets only one `agent_reply` run at a time. The job answers every Customer Message up to its `seq`. Before saving, it checks for a newer Customer Message; if one exists, it drops its own reply and the newer job answers all of them. It saves the Agent Message only if the Conversation is still in `agent` state.
-  - **Turn deadline.** One agent turn has a 9 s deadline from getting the Conversation lock (the lock wait is capped at 10 s from job start) and at most 4 tool calls. Each AI call gets only the time left; there is no auto-retry of a failed call. On deadline, failure, or a lock still busy after the wait, the worker writes the FR-22 message and sets Handoff. Queue wait time is logged so NFR-3 can be measured.
+  - **Turn deadline.** One agent turn has a 9 s deadline from getting the Conversation lock (the lock wait is capped at 10 s from job start), at most 1 tool call, and at most 3 AI calls: act (may ask for one tool), speak (tools off, sees the real result), and one rewrite if the post-check fails (Story 6.11, 2026-12-06; was "at most 4 tool calls"). Each AI call gets only the time left; there is no auto-retry of a failed call. On deadline, failure, or a lock still busy after the wait, the worker writes the FR-22 message and sets Handoff. Queue wait time is logged so NFR-3 can be measured.
   - **No stuck replies.** `reply_pending` is derived, never stored: last Customer `seq` > last reply `seq` and state is `agent`. Every pending reply ends within 30 s in an Agent Message or the FR-22 message, while a worker is running; a SAQ job timeout plus a guard job scheduled 25 s after each enqueue guarantee this (SAQ runs no hook when a worker dies). Deploy the worker with (or before) the API: a worker that does not know `agent_reply_guard` fails that job.
   - Chat Page and Inbox poll one endpoint shape. It returns new Messages plus a snapshot: `conversation_state`, `reply_pending`, and the Booking status. `inbox` composes the Booking status by calling `bookings`.
   - **Cheap polls.** After each commit that changes a Conversation or its Booking, a Redis counter `ver:<business_id>:<conversation_id>` goes up. A poll whose client version matches the counter returns "no change" without touching Postgres.
     - *Story 4.2 (decision A):* the fast poll finds the Conversation through a Redis map `chat_visitor:<business_id>:<token_hash>` → `"<slug> <conversation_id>"`, written only by the slug's own slow poll. No signed cursor, no new secret.
   - Polling runs every 1–2 s while a reply is pending, never more than 5 s apart while the tab is visible, and stops when the tab is hidden. Poll endpoints are rate-limited.
 
-### AD-8 — The agent gets facts only from tools; money never comes from the model
+### AD-8 — The agent gets facts only through front doors; money never comes from the model
 
 - **Binds:** FR-16, FR-16a, FR-17, FR-18, FR-19, FR-20, FR-21, NFR-2
 - **Prevents:** invented Prices or Slots; a prompt-injected price; the agent writing bookings directly.
 - **Rule:**
-  - The agent reads Services, Working Hours, and free Slots, and acts, only through tools whose handlers call other modules' front doors. It runs tool calls one at a time.
-  - Price flow: `bookings.quote_price(service_id)` records the shown Price as a quote, tied to one Conversation, with its own expiry. The server shows it as an "Accept ₹X" chip (`actions[]`) that carries the `quote_id`. **The Customer accepts only by tapping that chip;** the server records the acceptance directly, with no tool call. The LLM can never mark a quote accepted. `bookings.create_request(quote_id, slot)` refuses a quote that is not accepted, is expired, or belongs to another Conversation, and takes the price from the quote. The LLM never supplies an amount.
+  - Code reads Services, open days, details, quote, and Booking status through front doors in the job's read-only Transaction 1, before the AI call. The model's only tools are `save_booking_details` and `hand_off`, offered per step; their handlers call front doors. Chip taps (Service, Accept, Slot, Talk to the team) are typed actions: `inbox` copies the real chip from the newest Agent Message, and code runs the action in the job, each in its own short transaction. The model never writes quotes or Bookings (decided 2026-12-06, Story 6.11).
+  - Price flow: `bookings.quote_price(service_id)` records the shown Price as a quote, tied to one Conversation, with its own expiry. The server shows it as an "Accept ₹X" chip (`actions[]`) that carries the `quote_id`. **The Customer accepts only by tapping that chip;** code in the job records the acceptance (`bookings.accept_quote`), with no tool call. The LLM can never mark a quote accepted. `bookings.create_request(quote_id, slot)` refuses a quote that is not accepted, is expired, or belongs to another Conversation, and takes the price from the quote. The LLM never supplies an amount.
   - **Prices and Slots appear only in server-built chips or cards** made from tool results, never in the reply text.
   - Tool schemas are defined once in `agent`. The AI port translates them per provider.
   - Before sending, a post-check verifies that the reply text contains no money amounts and no times or dates of Slots (in any script or wording). On failure: regenerate the text once (tools are not re-run), then hand off.
@@ -147,7 +147,7 @@ flowchart TD
 
 - **Binds:** NFR-4, NFR-7
 - **Prevents:** untracked cost; evals unable to compare prompt versions.
-- **Rule:** Prompts are versioned files in `agent/prompts/` with a version id. Each AI call records prompt version, model, tokens, cost, and latency in Langfuse, linked to the OTel trace. Before each call the worker runs an atomic `INCR` on the per-Business per-day Redis counter, then compares; over the cap → Handoff. (Never read-then-call.)
+- **Rule:** Prompts are versioned files in `agent/prompts/` with a version id. Each AI call records prompt version, model, tokens, cost, and latency in Langfuse, linked to the OTel trace. Before each call the worker runs an atomic `INCR` on the per-Business per-day Redis counter, then compares; over the cap → Handoff. (Never read-then-call.) A global monthly budget (Redis `spend:global:<YYYY-MM>`, micro-dollars, UTC month) is reserved before each call and settled after it from real token usage; 80 % → one warning log line and a Grafana alert; 100 % → Handoff (`monthly_budget`). A paid model with no price refuses to start. Each turn writes one "agent turn finished" log line, with no text (Stories 6.10, 6.11).
 
 ### AD-13 — Personal data is masked at one point and deleted by owners
 
@@ -179,7 +179,7 @@ flowchart TD
 
 - **Binds:** FR-5, FR-30, NFR-2, NFR-10
 - **Prevents:** evals that test a different path than production; flaky or costly CI.
-- **Rule:** Evals run the real agent loop against a seeded Testcontainers DB. The smoke set runs on every PR with Claude's cheap model; the full set runs nightly or on demand. A baseline score file lives in the repo. Gates: any invented Price or Slot, or any Booking Request without an accepted Price, blocks the merge (hard zero, SM-3); other metrics block only when they drop more than a fixed tolerance below baseline. Evals run at temperature 0, and smoke cases run twice. Code checks run first; an LLM judge scores tone. The Claude key is never exposed to fork PRs.
+- **Rule:** Evals run the real agent loop against a seeded Testcontainers DB. The smoke set runs on every PR with Claude's cheap model; the full set runs nightly or on demand. A baseline score file lives in the repo. Gates: any invented Price or Slot, or any Booking Request without an accepted Price, blocks the merge (hard zero, SM-3); other metrics block only when they drop more than a fixed tolerance below baseline. Evals run at temperature 0 (checked per model in Story 7.2; some reasoning models refuse it), and smoke cases run twice. CI gates on code checks only. LLM judge metrics (tone, relevancy, role adherence, knowledge retention) run with DeepEval, locally only, telemetry off, judge through our AI adapter, at most `EVAL_BUDGET_USD` 0.50 per run (decided 2026-12-06). The Claude key is never exposed to fork PRs.
 
 ### Dependency direction
 
@@ -201,7 +201,7 @@ flowchart LR
   demo -.seeds via front doors.-> accounts & business & inbox & bookings
 ```
 
-Arrows point only to front doors. `core` depends on no module. No cycles. `bookings` never imports `inbox`: it stores `customer_id` and a nullable `conversation_id` (phone-in bookings have none) as plain ids. Flows that span both (Chat Page status, Inbox rows, phone-in booking, Customer delete) are composed by `inbox` calling `bookings`. Modules enqueue jobs by name through `core`; only `worker.py` imports job handlers.
+Arrows point only to front doors. `core` depends on no module. No cycles. `bookings` never imports `inbox`: it stores `customer_id` and a nullable `conversation_id` (phone-in bookings have none) as plain ids. Flows that span both (Chat Page status, Inbox rows, phone-in booking, Customer delete) are composed by `inbox` calling `bookings`. Modules enqueue jobs by name through `core`; only `worker.py` imports job handlers. `import-linter` also forbids `agent` from importing `app.modules.bookings.slots` (front door only; Story 6.11).
 
 ## Consistency Conventions
 
@@ -240,6 +240,7 @@ Arrows point only to front doors. `core` depends on no module. No cycles. `booki
 | opentelemetry-sdk | 1.45.2 |
 | import-linter | 2.15 |
 | pytest | 9.2.0 |
+| deepeval (dev only, local evals) | pinned in Story 7.4 |
 | testcontainers | 4.15.0 |
 | PostgreSQL | 18 |
 | Valkey (Redis-compatible) | 9.0 |
@@ -304,7 +305,7 @@ flowchart TB
 
 - Images are built once per commit for `amd64` and `arm64` and pushed to GHCR; every environment runs the same images; only env vars change.
 - Pipeline (GitHub Actions): lint + import-linter → tests (incl. isolation) → evals smoke set → build images → migrate + deploy demo + demo reset. AWS staging is a separate hand-started workflow (`aws-staging.yml`, `workflow_dispatch`) whose `aws-staging` environment waits for manual approval (main only); chaining it after every demo deploy would leave a pending approval on each merge (decided Story 1.7, 2026-11-12).
-- Operations: Grafana alerts on API error rate, worker health, and daily agent cost; AWS budget alert at $5; Anthropic monthly limit.
+- Operations: Grafana alerts on API error rate, worker health, daily agent cost, and the monthly AI budget warning (80 %); AWS budget alert at $5; Anthropic monthly limit; OpenAI project budget $3.
 - AWS: public subnets with strict security groups, no NAT Gateway; secrets in Secrets Manager; `terraform destroy` after each session. Demo secrets live in an env file on the server, outside Git. AWS staging (Story 1.7): Terraform stacks `infra/terraform/bootstrap` (once: S3 state bucket, $5 budget ignoring credits, deployer role `sevadesk-deployer` with permissions boundary `sevadesk-staging-boundary`) and `infra/terraform/staging` (per session, region ap-south-1, ECS Fargate ARM64, HTTP-only ALB, RDS Postgres 18, ElastiCache Valkey); laptop and CI share S3 state and both borrow the deployer role (GitHub via OIDC, no stored keys). The AWS account is shared with other projects; accepted risk: the deployer can change other projects' regional resources but cannot create admins. Traces off on AWS; JSON logs to CloudWatch.
 - Idle-cost guard: the worker polls Valkey, not Postgres; the expiry sweep runs hourly; polls with no change stop at Valkey (AD-7), so Neon can sleep when idle.
 - Demo host: **DigitalOcean droplet**, Basic 2 GB / 1 vCPU / 50 GB, Bangalore, Ubuntu 24.04 x64, $12/month billed per hour (decided 2026-11-12, AR-24; replaces Oracle Always Free: no free ARM capacity in Hyderabad for days, and the PAYG card hold of ~₹10,000 was declined). Measured fit: the 6 containers use ~300 MB, the server ~740 MB of 2 GB, plus a 2 GB swap file for the deploy peak. If memory grows, resize to 4 GB ("CPU and RAM only"). Oracle Always Free stays a ₹0 fallback; the runbook works on any Ubuntu VM with a `ubuntu` user. Set-up and recovery: `infra/demo/README.md`.

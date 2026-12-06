@@ -81,6 +81,9 @@ development_status:
   6-2-safe-fallback-when-the-ai-fails: done
   6-3-every-ai-call-is-traced-and-capped: done
   6-4-the-agent-collects-booking-details: done
+  # 2026-12-06 correct course: 6.10 and 6.11 are built next, before 6.5
+  6-10-a-monthly-ai-budget-stops-surprise-bills: backlog
+  6-11-the-agent-acts-then-speaks: backlog
   6-5-the-customer-sees-and-accepts-the-price: backlog
   6-6-the-agent-offers-free-slots-and-creates-a-booking-request: backlog
   6-7-the-agent-never-invents-facts-and-hands-off-by-itself: backlog
