@@ -312,3 +312,18 @@ def test_unknown_bill_keeps_the_reserve(slots, wallet, langfuse):
         _call(RecordingAI(error=AIFailed("APITimeoutError", bill_unknown=True)), 5.0, langfuse)
     assert caught.value.reason == "ai_failed"
     assert wallet.settled == []
+
+
+def test_settle_failure_logs_no_customer_text(slots, wallet, langfuse, monkeypatch, caplog):
+    # AD-13: even when the error text quotes the Customer, the log line must not.
+    phone = "+919876543210"
+
+    def down(delta_micro_usd, month):
+        raise redis.exceptions.ConnectionError(
+            f"cannot reach Redis, user {phone}"
+        )  # an error text that holds the phone
+
+    monkeypatch.setattr(cap, "settle_spend", down)
+    with caplog.at_level(logging.WARNING):
+        _call(RecordingAI(), 5.0, langfuse)
+    assert phone not in caplog.text
