@@ -9,7 +9,7 @@
 # 3. Transaction 1: read the chat. inbox says None if this job must not answer (a person has
 #    the chat, or a newer Customer Message exists, or it is already answered).
 # 4. Call the AI with NO transaction open (AR-4): a slow AI must not hold a database connection.
-#    turn.py runs the turn: AI calls (each metered: time left, daily cap, trace, AD-12) and the
+#    turn.py runs the turn: AI calls (each metered: time left, daily cap, monthly wallet, trace) and the
 #    tool calls the AI asks for (story 6.4), each in its own short transaction.
 # 5. Transaction 2: save the reply. inbox checks again under the row lock, because things may
 #    have changed during step 4. If a newer Message came in, this reply is dropped: the newer
@@ -138,7 +138,7 @@ def _answer_locked(
         system = REPLY_PROMPT.render(business_service.business_name(session), missing)
 
     # No transaction open here (AR-4). The turn may make several AI calls (each one metered:
-    # time left, daily cap, trace) and tool calls (each one its own short transaction).
+    # time left, daily cap, monthly wallet, trace) and tool calls (each one its own short transaction).
     try:
         result = run_turn(ai, business_id, conversation_id, system, _turns(history), turn_deadline)
     except NoAIReply as no_reply:

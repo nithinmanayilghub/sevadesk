@@ -1,4 +1,5 @@
-# The daily AI-call cap per Business (story 6.3, AD-12, NFR-7): a cost guard.
+# The AI cost guards in Redis (AD-12, NFR-7): the daily AI-call cap per Business (story 6.3), and
+# below it the monthly wallet for all Businesses (story 6.10).
 #
 # One Redis counter per Business per day: cap:<business_id>:<YYYY-MM-DD>. Each AI call first
 # adds 1 (INCR), THEN compares the new count with the cap.

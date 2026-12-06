@@ -190,11 +190,12 @@ def agent_replies_since(session: Session, conversation_id: uuid.UUID, since: dat
 
 # The FR-22 message: what the Customer sees when the Agent cannot answer.
 AGENT_FALLBACK_TEXT = "We got your message. The team will reply soon."
-# UX Voice table, "Handoff started" (story 6.3): the Customer sees this when the Business is over
-# its daily AI-call cap. It never says "cap": the Customer only needs to know a person will reply.
+# UX Voice table, "Handoff started" (stories 6.3, 6.10): the Customer sees this when a cost limit or
+# a guard stopped the Agent (HANDOFF_COPY_REASONS). It never says "cap" or "budget": the Customer
+# only needs to know a person will reply.
 HANDOFF_STARTED_TEXT = "Connecting you to the team. Someone will reply here."
 # Reasons that mean "a person will reply" (story 6.10): a cost limit or a guard stopped the Agent,
-# not an error. The Customer sees the Handoff copy; it never says "cap" or "budget". Every other
+# not an error. The Customer sees the Handoff copy. Every other
 # reason is a failure, and the Customer sees the FR-22 copy.
 HANDOFF_COPY_REASONS = frozenset({"daily_cap", "monthly_budget", "chat_limit", "guardrail"})
 
