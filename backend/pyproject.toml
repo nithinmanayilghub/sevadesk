@@ -119,6 +119,7 @@ forbidden_modules = [
     "app.modules.bookings.models",
     "app.modules.bookings.repository",
     "app.modules.bookings.router",
+    "app.modules.bookings.slots",  # story 6.11: free Slots come through the bookings front door
     "app.modules.accounts.models",
     "app.modules.accounts.repository",
     "app.modules.accounts.router",
