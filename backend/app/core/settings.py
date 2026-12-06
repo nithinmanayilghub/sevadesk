@@ -2,7 +2,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import PositiveInt, SecretStr
+from pydantic import PositiveFloat, PositiveInt, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     langfuse_base_url: str | None = None  # None = Langfuse Cloud's default address
     # Most AI calls one Business may make per UTC day (story 6.3, NFR-7: 200 on demo).
     agent_daily_cap: PositiveInt = 200
+    # Most USD the AI may cost in one UTC month, for ALL Businesses together (story 6.10, NFR-7).
+    # Over it, every chat goes to a person. Keep the OpenAI project budget at the same amount.
+    agent_monthly_budget_usd: PositiveFloat = 3.0
 
 
 @lru_cache

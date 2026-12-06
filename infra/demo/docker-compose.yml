@@ -64,6 +64,7 @@ services:
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?set in .env}
       LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
       AGENT_DAILY_CAP: 200
+      AGENT_MONTHLY_BUDGET_USD: 3
     depends_on:
       backend:
         condition: service_healthy

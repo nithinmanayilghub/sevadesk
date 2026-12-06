@@ -12,7 +12,6 @@ from collections.abc import Sequence
 import openai
 
 from app.modules.agent.ai import (
-    AI_MAX_TOKENS,
     CONNECT_SECONDS,
     AIFailed,
     AIReply,
@@ -30,6 +29,7 @@ def chat_completion_reply(
     system: str,
     turns: list[Turn],
     timeout_seconds: float,
+    max_output_tokens: int,
     reasoning_effort: str | None = None,
     tools: Sequence[ToolSpec] = (),
     steps: Sequence[ToolStep] = (),
@@ -54,13 +54,16 @@ def chat_completion_reply(
             model=model_id,
             # max_completion_tokens, not the older max_tokens: reasoning models reject the old name,
             # and their thinking counts against this limit.
-            max_completion_tokens=AI_MAX_TOKENS,
+            max_completion_tokens=max_output_tokens,
             messages=messages,
             timeout=timeout,
             **options,
         )
     except openai.OpenAIError as error:
-        raise AIFailed(type(error).__name__) from error  # class name only (AD-13)
+        # Class name only (AD-13). A connection error or timeout (APITimeoutError is one) may come after
+        # the provider got the request: its bill is unknown (story 6.10).
+        unknown = isinstance(error, openai.APIConnectionError)
+        raise AIFailed(type(error).__name__, bill_unknown=unknown) from error
     # Read the usage FIRST: a cut-off or blank reply is still billed (story 6.3).
     # Some answers carry no usage; then we count 0.
     usage = response.usage

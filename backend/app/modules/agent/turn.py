@@ -10,7 +10,7 @@
 #
 # Limits, so a turn always ends on time and on budget:
 # - MAX_TOOL_CALLS: after 4 tool calls, the next AI call has tools OFF, so it must answer with
-#   text. So a turn makes at most 5 AI calls, and each one counts against the daily cap.
+#   text. So a turn makes at most 5 AI calls, and each one counts against the daily cap and the monthly wallet.
 # - FINAL_RESERVE_SECONDS: when less time than this is left, tools go OFF too: the last call
 #   needs time to write the answer.
 # - A database error in a tool (e.g. a lock wait over 2 s) ends the turn: FR-22 fallback.

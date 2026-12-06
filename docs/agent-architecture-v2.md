@@ -224,8 +224,9 @@ Not in the PRD, adds an AI call, an Owner screen, a rules table, and a new promp
     - Redis down → `cap_unavailable` (fail closed, as today). Redis loses the counter (wiped) → it
       restarts at 0. Backstops: Valkey AOF persistence (on in the demo), and the OpenAI project
       budget set to the same amount (the provider then refuses calls → `ai_failed` → Handoff).
-    - Settings (env vars, one `pydantic-settings` object): `AGENT_MONTHLY_BUDGET_USD`,
-      `AGENT_BUDGET_WARN_PERCENT=80`; `AGENT_DAILY_CAP=200` exists.
+    - Settings (env vars, one `pydantic-settings` object): `AGENT_MONTHLY_BUDGET_USD` (default 3);
+      `AGENT_DAILY_CAP=200` exists. The 80 % warn level is a constant in `cap.py`
+      (`BUDGET_WARN_PERCENT`), not an env var: a fixed value needs no config (Story 6.10).
   - Fail closed on an unknown price: today a model missing from `pricing.py` costs $0, so the
     budget could never trip. `get_ai()` refuses to start a paid provider (openai, claude) whose
     model has no price.

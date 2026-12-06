@@ -143,7 +143,7 @@ def test_groq_starts_in_local_and_dev(env, app_env):
 
 def test_get_ai_picks_openai(env):
     env.setenv("AI_PROVIDER", "openai")
-    env.setenv("AI_MODEL", "gpt-test")
+    env.setenv("AI_MODEL", "gpt-6-luna")
     env.setenv("OPENAI_API_KEY", "sk-test-not-real")
     assert isinstance(get_ai(), OpenAIAI)
 
@@ -192,7 +192,7 @@ def test_claude_sends_system_and_chat_turns():
     call = messages.calls[0]
     assert call["model"] == "claude-test"
     assert call["system"] == "You are the assistant."
-    assert call["max_tokens"] == 4096  # room for thinking (Haiku 5.5 thinks by default)
+    assert call["max_tokens"] == AI_MAX_TOKENS["claude"] == 4096  # room for thinking (Haiku 5.5 thinks by default)
     assert [m["role"] for m in call["messages"]] == ["user", "assistant", "user"]
     assert "output_config" not in call  # not every model takes an effort setting
 
@@ -413,7 +413,7 @@ def test_openai_sends_system_turns_token_limit_and_no_reasoning(env):
     assert call["model"] == "gpt-test"
     assert [m["role"] for m in call["messages"]] == ["system", "user"]
     # Reasoning models count their thinking against this limit; OpenAI's newer name for it.
-    assert call["max_completion_tokens"] == AI_MAX_TOKENS
+    assert call["max_completion_tokens"] == AI_MAX_TOKENS["openai"]
     assert "max_tokens" not in call
     # No thinking for a 1-3 sentence chat reply: fast inside the 9 s turn, and cheaper.
     assert call["reasoning_effort"] == "none"
@@ -595,6 +595,66 @@ def test_groq_sends_new_token_limit_name_and_no_reasoning_setting(env):
     completions = StubCompletions("Namaste!")
     _groq(env, completions).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
     call = completions.calls[0]
-    assert call["max_completion_tokens"] == AI_MAX_TOKENS
+    assert call["max_completion_tokens"] == AI_MAX_TOKENS["groq"]
     assert "max_tokens" not in call
     assert "reasoning_effort" not in call
+
+
+# ---------------------------------------------------------------- the monthly budget needs prices (story 6.10)
+
+
+@pytest.mark.parametrize("provider", ["openai", "claude"])
+def test_get_ai_refuses_a_paid_model_with_no_price(env, provider):
+    # A model with no price would cost $0 in our counter, so the budget could never stop it.
+    env.setenv("AI_PROVIDER", provider)
+    env.setenv("AI_MODEL", "no-such-model")
+    env.setenv("OPENAI_API_KEY", "sk-test-not-real")
+    with pytest.raises(AIConfigError):
+        get_ai()
+
+
+@pytest.mark.parametrize(("provider", "app_env"), [("groq", "local"), ("fake", None)])
+def test_get_ai_allows_free_providers_with_no_price(env, provider, app_env):
+    # Groq's free tier and the fake AI send no bill, so they need no price.
+    env.setenv("AI_PROVIDER", provider)
+    env.setenv("AI_MODEL", "no-such-model")
+    env.setenv("GROQ_API_KEY", "gsk-test-not-real")
+    if app_env:
+        env.setenv("APP_ENV", app_env)
+    assert get_ai().model_id in {"no-such-model", "fake"}
+
+
+def test_each_adapter_knows_its_output_limit(env):
+    # metered.py reserves money for the most tokens a call can write: the adapter's own limit.
+    env.setenv("APP_ENV", "local")
+    assert ClaudeAI("claude-haiku-5-5", client=SimpleNamespace()).max_output_tokens == AI_MAX_TOKENS["claude"]
+    assert OpenAIAI("gpt-6-luna", client=SimpleNamespace()).max_output_tokens == AI_MAX_TOKENS["openai"]
+    assert GroqAI("some-model", client=SimpleNamespace()).max_output_tokens == AI_MAX_TOKENS["groq"]
+    assert FakeAI().max_output_tokens == 0  # no bill
+
+
+# ---------------------------------------------------------------- unknown bill (story 6.10 review)
+# A connection error or a timeout may come AFTER the provider got the request: it may still bill
+# it, and we have no token counts. bill_unknown tells the wallet to keep the whole reserve.
+
+
+def test_claude_timeout_has_an_unknown_bill():
+    ai = ClaudeAI(
+        "claude-test", client=SimpleNamespace(messages=StubMessages(error=anthropic.APITimeoutError(request=None)))
+    )
+    with pytest.raises(AIFailed) as caught:
+        ai.reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert caught.value.bill_unknown is True
+
+
+def test_claude_refusal_has_a_known_bill():
+    ai = ClaudeAI("claude-test", client=SimpleNamespace(messages=StubMessages(_response("No.", stop_reason="refusal"))))
+    with pytest.raises(AIFailed) as caught:
+        ai.reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert caught.value.bill_unknown is False
+
+
+def test_openai_connection_error_has_an_unknown_bill(env):
+    with pytest.raises(AIFailed) as caught:
+        _openai(FailingCompletions()).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert caught.value.bill_unknown is True

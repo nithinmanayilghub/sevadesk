@@ -28,6 +28,7 @@ class StubAI:
     """An AI that fails, or answers with fixed text."""
 
     model_id = "stub"
+    max_output_tokens = 0
 
     def __init__(self, text: str | None = None):
         self.text = text
@@ -139,6 +140,7 @@ def test_ai_fails_but_newer_message_saves_no_fallback(chat):
 
     class SendThenFail:
         model_id = "stub"
+        max_output_tokens = 0
 
         def reply(self, system, turns, timeout_seconds, **_):
             chat.send("two")
@@ -193,6 +195,7 @@ def test_no_time_left_skips_the_ai_call(chat, monkeypatch, caplog):
 
     class Recording:
         model_id = "stub"
+        max_output_tokens = 0
 
         def reply(self, system, turns, timeout_seconds, **_):
             calls.append(timeout_seconds)

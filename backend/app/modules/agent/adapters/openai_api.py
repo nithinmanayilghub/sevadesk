@@ -7,7 +7,7 @@ import openai
 
 from app.core.settings import get_settings
 from app.modules.agent.adapters.chat_completions import chat_completion_reply
-from app.modules.agent.ai import AIReply, ToolSpec, ToolStep, Turn
+from app.modules.agent.ai import AI_MAX_TOKENS, AIReply, ToolSpec, ToolStep, Turn
 
 # No thinking for a 1-3 sentence chat reply: the reply must fit the 9 s turn (AR-12), and
 # thinking tokens are billed.
@@ -18,6 +18,7 @@ class OpenAIAI:
     def __init__(self, model_id: str, client: openai.OpenAI | None = None):
         settings = get_settings()
         self.model_id = model_id
+        self.max_output_tokens = AI_MAX_TOKENS["openai"]
         api_key = settings.openai_api_key.get_secret_value() if settings.openai_api_key else None
         # No auto-retry (AR-12). The time limit is set per call, in reply().
         self.client = client or openai.OpenAI(api_key=api_key, max_retries=0)
@@ -38,6 +39,7 @@ class OpenAIAI:
             system,
             turns,
             timeout_seconds,
+            self.max_output_tokens,
             reasoning_effort=REASONING_EFFORT,
             tools=tools,
             steps=steps,

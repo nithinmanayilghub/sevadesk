@@ -7,22 +7,25 @@
 #    ends LOCK_WAIT_SECONDS after the job STARTED (step 0 counts; time waiting in the queue does not).
 # 2. Start the turn clock: TURN_DEADLINE_SECONDS from getting the lock (AR-12).
 # 3. Transaction 1: read the chat. inbox says None if this job must not answer (a person has
-#    the chat, or a newer Customer Message exists, or it is already answered).
+#    the chat, or a newer Customer Message exists, or it is already answered). It also checks the
+#    chat turn limit (story 6.10): too many Agent replies in 24 h = chat_limit, no AI call.
 # 4. Call the AI with NO transaction open (AR-4): a slow AI must not hold a database connection.
-#    turn.py runs the turn: AI calls (each metered: time left, daily cap, trace, AD-12) and the
+#    turn.py runs the turn: AI calls (each metered: time left, daily cap, monthly wallet, trace) and the
 #    tool calls the AI asks for (story 6.4), each in its own short transaction.
 # 5. Transaction 2: save the reply. inbox checks again under the row lock, because things may
 #    have changed during step 4. If a newer Message came in, this reply is dropped: the newer
 #    job answers ALL the Messages (AR-12). So close Messages get ONE reply.
 #
-# If the Agent cannot answer (the AI failed, the turn ran out, or the lock stayed busy), the
-# Customer gets the FR-22 fallback and a person gets the chat (story 6.2). The fallback uses
+# If the Agent cannot answer (the AI failed, the turn ran out, the lock stayed busy, or a cost
+# limit stopped it), a person gets the chat (story 6.2). The Customer gets the FR-22 copy, or the
+# Handoff copy for cost and guard reasons (inbox.service.HANDOFF_COPY_REASONS, story 6.10). The fallback uses
 # the same database check as a real reply, so it lands at most once, and never during a Handoff.
 #
 # This function is an entry point, like a web request: it owns its transactions (AD-15).
 import logging
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import redis
 from sqlalchemy.orm import Session
@@ -50,6 +53,11 @@ LOCK_TTL_SECONDS = 30
 LOCK_WAIT_SECONDS = 10.0
 # One agent turn's time budget (AR-12), counted from getting the lock.
 TURN_DEADLINE_SECONDS = 9.0
+# The chat turn limit (story 6.10, NFR-7): at most this many Agent replies per chat in 24 h. A
+# full booking chat needs about 10-15; more means a loop or abuse. Over it, a person takes over
+# (chat_limit), with no AI call. The per-chat send rate limit stays as well.
+MAX_AGENT_REPLIES_PER_CHAT = 40
+CHAT_LIMIT_WINDOW = timedelta(hours=24)
 
 
 def lock_key(business_id: uuid.UUID, conversation_id: uuid.UUID) -> str:
@@ -101,7 +109,8 @@ def fallback_if_still_owed(
 ) -> MessageOut | None:
     """Save the FR-22 fallback and start a Handoff, if a reply for seq is still owed.
     reason says why the Agent could not answer: ai_failed, tool_failed, deadline, lock_busy, guard,
-    enqueue_lost, daily_cap, or cap_unavailable (inbox picks the copy for each). Safe to call
+    enqueue_lost, cap_unavailable, daily_cap, monthly_budget, or chat_limit (inbox picks the copy
+    for each). Safe to call
     twice: the second call saves nothing. inbox writes the log line and the trace event. This
     function only owns the transaction (AD-15)."""
     with tenant_scope(business_id), Session(get_engine()) as session, session.begin():
@@ -122,12 +131,16 @@ def _answer_locked(
         history = inbox_service.agent_history(session, conversation_id, seq)
         if history is None:
             return None  # not owed any more: no AI call, no cost
+        # Checked once per turn, before any AI call: an over-long chat costs nothing more.
+        since = datetime.now(UTC) - CHAT_LIMIT_WINDOW
+        if inbox_service.agent_replies_since(session, conversation_id, since) >= MAX_AGENT_REPLIES_PER_CHAT:
+            return "chat_limit"
         # The details the Agent must still collect (story 6.4): names only, never values.
         missing = inbox_service.missing_booking_details(session, conversation_id)
         system = REPLY_PROMPT.render(business_service.business_name(session), missing)
 
     # No transaction open here (AR-4). The turn may make several AI calls (each one metered:
-    # time left, daily cap, trace) and tool calls (each one its own short transaction).
+    # time left, daily cap, monthly wallet, trace) and tool calls (each one its own short transaction).
     try:
         result = run_turn(ai, business_id, conversation_id, system, _turns(history), turn_deadline)
     except NoAIReply as no_reply:
