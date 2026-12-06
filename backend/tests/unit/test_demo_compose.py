@@ -100,6 +100,7 @@ def test_demo_worker_runs_openai():
     assert "GROQ" not in block
     assert "llama-3.3-70b-versatile" not in _text()
     assert "AGENT_DAILY_CAP: 200" in block  # NFR-7
+    assert "AGENT_MONTHLY_BUDGET_USD: 3" in block  # NFR-7, story 6.10
     assert "until story 6.3" not in _text()
 
 

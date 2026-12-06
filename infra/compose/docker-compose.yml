@@ -69,6 +69,7 @@ services:
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
       AGENT_DAILY_CAP: ${AGENT_DAILY_CAP:-200}
+      AGENT_MONTHLY_BUDGET_USD: ${AGENT_MONTHLY_BUDGET_USD:-3}
     depends_on:
       # The backend runs the migrations first, so wait until it is healthy.
       backend:
