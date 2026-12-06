@@ -3,12 +3,24 @@
 # with the real cost. At 80 % one warning line; over 100 % no call.
 import logging
 import threading
+from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+from tests.integration.test_inbox_reply import messages, row
+from tests.integration.test_inbox_service import send
 
+from app.core.db import get_engine
 from app.core.redis_client import get_redis
 from app.core.settings import get_settings
-from app.modules.agent import cap
+from app.core.tenancy import tenant_scope
+from app.core.tokens import new_token
+from app.modules.agent import cap, reply
+from app.modules.agent.adapters.fake import FakeAI
+from app.modules.inbox import service as inbox_service
+from app.modules.inbox.models import Conversation, Message
+from app.modules.inbox.service import HANDOFF_STARTED_TEXT
 
 MONTH = "2026-12"
 
@@ -90,3 +102,66 @@ def test_budget_key_gets_a_ttl(budget_of_1000):
     # Settle on a missing key (Redis was wiped mid-call) must not make a key that never expires.
     cap.settle_spend(-100, "2027-02")
     assert 0 < get_redis().ttl(cap.budget_key("2027-02")) <= cap.SPEND_TTL_SECONDS
+
+
+# ---------------------------------------------------------------- end to end: a turn that may not call the AI
+
+
+def test_over_the_budget_hands_off_with_the_handoff_copy(chat):
+    # The wallet is already full this month: no AI call, a person takes over.
+    get_redis().set(cap.budget_key(cap.utc_month()), cap.budget_micro_usd())
+    chat.send("AC not cooling")
+    calls = []
+    chat.answer(1, FakeAI(on_reply=lambda: calls.append(1)))
+    assert calls == []  # no AI call: no cost
+    message = messages(chat.conversation_id)[-1]
+    assert (message.author_type, message.body) == ("system", HANDOFF_STARTED_TEXT)
+    assert "budget" not in message.body.lower()
+    assert row(chat.conversation_id).state == "handoff"
+
+
+@pytest.fixture
+def limit_of_one(monkeypatch):
+    monkeypatch.setattr(reply, "MAX_AGENT_REPLIES_PER_CHAT", 1)
+
+
+def test_chat_limit_hands_off_without_an_ai_call(chat, limit_of_one):
+    chat.send("AC not cooling")
+    chat.answer(1)
+    assert len(chat.agent_bodies()) == 1
+    chat.send("Still there?")
+    calls = []
+    chat.answer(3, FakeAI(on_reply=lambda: calls.append(1)))
+    assert calls == []
+    assert messages(chat.conversation_id)[-1].body == HANDOFF_STARTED_TEXT
+    assert row(chat.conversation_id).state == "handoff"
+
+
+def test_old_agent_replies_do_not_count(chat, limit_of_one):
+    chat.send("AC not cooling")
+    chat.answer(1)
+    with Session(get_engine()) as session, session.begin():
+        session.execute(
+            update(Message)
+            .where(Message.conversation_id == chat.conversation_id, Message.author_type == "agent")
+            .values(created_at=datetime.now(UTC) - timedelta(hours=25))
+        )
+    chat.send("Still there?")
+    chat.answer(3)
+    assert len(chat.agent_bodies()) == 2  # the old reply is outside the 24 h window
+
+
+def test_other_chats_do_not_count(chat):
+    # The count is per Conversation, not per Business.
+    chat.send("AC not cooling")
+    chat.answer(1)
+    first = chat.conversation_id
+    send(chat.business_id, new_token(), "Fan not working")  # a second visitor, same Business
+    with Session(get_engine()) as session:
+        second = session.scalars(
+            select(Conversation.id).where(Conversation.business_id == chat.business_id, Conversation.id != first)
+        ).one()
+    since = datetime.now(UTC) - timedelta(hours=24)
+    with tenant_scope(chat.business_id), Session(get_engine()) as session:
+        assert inbox_service.agent_replies_since(session, first, since) == 1
+        assert inbox_service.agent_replies_since(session, second, since) == 0

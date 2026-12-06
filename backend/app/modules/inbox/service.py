@@ -19,7 +19,7 @@
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 
 from opentelemetry import trace
 from pydantic_core import PydanticCustomError
@@ -182,11 +182,21 @@ def save_agent_reply(
     return _append(session, conversation, message)
 
 
+def agent_replies_since(session: Session, conversation_id: uuid.UUID, since: datetime) -> int:
+    """How many Agent replies this chat got from `since` on: the chat turn limit (story 6.10).
+    Derived from the Messages, so no new table or counter."""
+    return MessageRepository(session).count_agent_since(conversation_id, since)
+
+
 # The FR-22 message: what the Customer sees when the Agent cannot answer.
 AGENT_FALLBACK_TEXT = "We got your message. The team will reply soon."
 # UX Voice table, "Handoff started" (story 6.3): the Customer sees this when the Business is over
 # its daily AI-call cap. It never says "cap": the Customer only needs to know a person will reply.
 HANDOFF_STARTED_TEXT = "Connecting you to the team. Someone will reply here."
+# Reasons that mean "a person will reply" (story 6.10): a cost limit or a guard stopped the Agent,
+# not an error. The Customer sees the Handoff copy; it never says "cap" or "budget". Every other
+# reason is a failure, and the Customer sees the FR-22 copy.
+HANDOFF_COPY_REASONS = frozenset({"daily_cap", "monthly_budget", "chat_limit", "guardrail"})
 
 
 def save_fallback_reply(session: Session, conversation_id: uuid.UUID, upto_seq: int, reason: str) -> MessageOut | None:
@@ -198,14 +208,15 @@ def save_fallback_reply(session: Session, conversation_id: uuid.UUID, upto_seq: 
     after the first one, the state is handoff and a Business-side Message is the newest.
 
     reason says why the Agent could not answer: ai_failed, deadline, lock_busy, guard,
-    enqueue_lost, daily_cap (over the cap: the Handoff copy), cap_unavailable (Redis could
-    not count), or tool_failed (a database error in a tool, story 6.4). Every caller gets the
+    enqueue_lost, cap_unavailable (Redis could not count), tool_failed (a database error in a
+    tool, story 6.4), or one of HANDOFF_COPY_REASONS (the Handoff copy): daily_cap, monthly_budget,
+    chat_limit (story 6.10), guardrail (story 6.7). Every caller gets the
     same log line and trace event from here.
     """
     conversation = ConversationRepository(session).lock(conversation_id)
     if not _may_answer(conversation, MessageRepository(session).newest_seqs(conversation_id), upto_seq):
         return None
-    body = HANDOFF_STARTED_TEXT if reason == "daily_cap" else AGENT_FALLBACK_TEXT
+    body = HANDOFF_STARTED_TEXT if reason in HANDOFF_COPY_REASONS else AGENT_FALLBACK_TEXT
     saved = _append(session, conversation, Message(author_type="system", body=body, lang="en"))
     start_handoff(session, conversation)
     # WARNING for every reason: each one means the Customer got no AI answer. The seq and the

@@ -49,9 +49,7 @@ class NoAIReply(Exception):
         self.reason: NoReplyReason = reason
 
 
-def worst_input_tokens(
-    system: str, turns: Sequence[Turn], steps: Sequence[ToolStep], tools: Sequence[ToolSpec]
-) -> int:
+def worst_input_tokens(system: str, turns: Sequence[Turn], steps: Sequence[ToolStep], tools: Sequence[ToolSpec]) -> int:
     """The most input tokens this call can use: the UTF-8 BYTES of everything we send, plus room
     for the provider's framing. A token is never smaller than one byte, so bytes >= tokens. It
     over-counts (English is about 4 bytes per token); settle gives the extra back."""

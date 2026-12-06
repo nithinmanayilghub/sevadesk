@@ -5,6 +5,7 @@
 # row normally hands back that OLD copy. After waiting for a lock, we must see the NEW values
 # (for example a last_seq another request just raised), so we ask SQLAlchemy to refresh the copy.
 import uuid
+from datetime import datetime
 from typing import NamedTuple
 
 from sqlalchemy import Select, and_, func, literal, select, tuple_
@@ -223,6 +224,20 @@ class MessageRepository(TenantRepository[Message]):
         )
         customer, reply = self.session.execute(query).one()
         return NewestSeqs(customer=customer, reply=reply)
+
+    def count_agent_since(self, conversation_id: uuid.UUID, since: datetime) -> int:
+        """How many Agent Messages this chat got from `since` on (story 6.10). Starts from
+        _select(), so the tenant filter stays (AD-3). System fallbacks are not Agent replies."""
+        query = (
+            self._select()
+            .where(
+                Message.conversation_id == conversation_id,
+                Message.author_type == "agent",
+                Message.created_at >= since,
+            )
+            .with_only_columns(func.count())
+        )
+        return self.session.execute(query).scalar_one()
 
     def last_messages(self, conversation_id: uuid.UUID, limit: int) -> list[Message]:
         """The newest `limit` Messages, returned oldest first (the Agent's view of a long chat)."""

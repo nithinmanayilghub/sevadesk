@@ -144,3 +144,25 @@ def test_fallback_not_saved_logs_nothing(chat, caplog):
     with caplog.at_level(logging.WARNING):
         assert fallback(chat, 1, "guard") is None
     assert not any(r.getMessage() == "agent fallback saved" for r in caplog.records)
+
+
+# ---------------------------------------------------------------- reason -> copy (story 6.10)
+# Budget and guard reasons mean "a person will reply": the Handoff copy. Every other reason is a
+# failure the Customer should hear about plainly: the FR-22 copy.
+
+
+@pytest.mark.parametrize(
+    ("reason", "body"),
+    [
+        ("daily_cap", service.HANDOFF_STARTED_TEXT),
+        ("monthly_budget", service.HANDOFF_STARTED_TEXT),
+        ("chat_limit", service.HANDOFF_STARTED_TEXT),
+        ("guardrail", service.HANDOFF_STARTED_TEXT),
+        ("ai_failed", FR22),
+        ("deadline", FR22),
+        ("cap_unavailable", FR22),
+    ],
+)
+def test_reason_picks_the_copy(chat, reason, body):
+    chat.send("one")
+    assert fallback(chat, 1, reason).body == body

@@ -23,6 +23,7 @@
 import logging
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import redis
 from sqlalchemy.orm import Session
@@ -50,6 +51,11 @@ LOCK_TTL_SECONDS = 30
 LOCK_WAIT_SECONDS = 10.0
 # One agent turn's time budget (AR-12), counted from getting the lock.
 TURN_DEADLINE_SECONDS = 9.0
+# The chat turn limit (story 6.10, NFR-7): at most this many Agent replies per chat in 24 h. A
+# full booking chat needs about 10-15; more means a loop or abuse. Over it, a person takes over
+# (chat_limit), with no AI call. The per-chat send rate limit stays as well.
+MAX_AGENT_REPLIES_PER_CHAT = 40
+CHAT_LIMIT_WINDOW = timedelta(hours=24)
 
 
 def lock_key(business_id: uuid.UUID, conversation_id: uuid.UUID) -> str:
@@ -101,7 +107,8 @@ def fallback_if_still_owed(
 ) -> MessageOut | None:
     """Save the FR-22 fallback and start a Handoff, if a reply for seq is still owed.
     reason says why the Agent could not answer: ai_failed, tool_failed, deadline, lock_busy, guard,
-    enqueue_lost, daily_cap, or cap_unavailable (inbox picks the copy for each). Safe to call
+    enqueue_lost, cap_unavailable, daily_cap, monthly_budget, or chat_limit (inbox picks the copy
+    for each). Safe to call
     twice: the second call saves nothing. inbox writes the log line and the trace event. This
     function only owns the transaction (AD-15)."""
     with tenant_scope(business_id), Session(get_engine()) as session, session.begin():
@@ -122,6 +129,10 @@ def _answer_locked(
         history = inbox_service.agent_history(session, conversation_id, seq)
         if history is None:
             return None  # not owed any more: no AI call, no cost
+        # Checked once per turn, before any AI call: an over-long chat costs nothing more.
+        since = datetime.now(UTC) - CHAT_LIMIT_WINDOW
+        if inbox_service.agent_replies_since(session, conversation_id, since) >= MAX_AGENT_REPLIES_PER_CHAT:
+            return "chat_limit"
         # The details the Agent must still collect (story 6.4): names only, never values.
         missing = inbox_service.missing_booking_details(session, conversation_id)
         system = REPLY_PROMPT.render(business_service.business_name(session), missing)
