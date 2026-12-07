@@ -71,7 +71,7 @@ def run_turn(
     no reply, like metered_reply; hand_off raises NoAIReply("hand_off")."""
     # Code acts on the Price quote first (Story 6.5): a tapped Accept, or a new quote at price.
     # So call 1 already sees the step that follows (price -> slot after an accept).
-    flow = _settled(conversation_id, facts.flow, facts.tapped_quote_id)
+    flow = _settle_or_tool_failed(conversation_id, facts.flow, facts.tapped_quote_id)
     record.step_after = flow.step
     tools = tools_for(flow.allowed_tools)
 
@@ -118,7 +118,7 @@ def run_turn(
 
     # The flow again, from the save's real result (nothing saved: the flow stays as it was). A save
     # that completed the details reaches price: code makes the quote now, so this reply has the chips.
-    flow = _settled(conversation_id, flow.after_save(outcome.missing), None)
+    flow = _settle_or_tool_failed(conversation_id, flow.after_save(outcome.missing), None)
     record.step_after = flow.step
 
     # AI call 2: speak, tools off.
@@ -128,7 +128,9 @@ def run_turn(
     return TurnResult(spoken.text.strip(), flow.chips())
 
 
-def _settled(conversation_id: uuid.UUID, flow: BookingFlow, tapped_quote_id: uuid.UUID | None) -> BookingFlow:
+def _settle_or_tool_failed(
+    conversation_id: uuid.UUID, flow: BookingFlow, tapped_quote_id: uuid.UUID | None
+) -> BookingFlow:
     """settle_quote, with its database errors turned into the turn's tool_failed (FR-22 copy)."""
     try:
         return settle_quote(conversation_id, flow, tapped_quote_id)

@@ -131,10 +131,12 @@ def test_price_chips_carry_quote_and_no():
 
 
 def test_no_price_chips_without_a_quote():
+    # Behaviour: no quote yet, so no Price chip (code makes the quote first).
     assert flow(missing=(), quote=None).chips() == []
 
 
 def test_no_price_chips_at_slot():
+    # Behaviour: after an accept, the Price chips go away.
     assert flow(missing=(), quote=quote(accepted=True)).chips() == []
 
 
@@ -162,7 +164,7 @@ def test_format_rupees(paise, text):
 
 
 def test_save_drops_the_quote():
-    # Review fix: a save may change the Service, so the old quote no longer counts. settle_quote
+    # Behaviour (review fix): a save may change the Service, so the old quote no longer counts. settle_quote
     # reads the quote again for the Service chosen now.
     after = flow(missing=("service_id",), quote=quote(accepted=True)).after_save([])
     assert after.quote is None
@@ -170,5 +172,6 @@ def test_save_drops_the_quote():
 
 
 def test_save_that_saved_nothing_keeps_the_quote():
+    # Behaviour: a tool that saved nothing leaves the quote and the step as they were.
     before = flow(missing=(), quote=quote())
     assert before.after_save(None) == before

@@ -154,6 +154,7 @@ flowchart TD
 - **Binds:** NFR-8
 - **Prevents:** phone numbers or addresses in logs; partial deletes.
 - **Rule:** One masking function in `core` is applied to logs, traces, and Langfuse payloads. "Delete Customer" is orchestrated by `inbox` in one transaction: first `bookings.delete_for_customer`, then its own rows.
+  - **Exception (Story 6.5):** `price_quotes` (owned by `bookings`) is deleted by the database, through `ON DELETE CASCADE` on its link to `conversations`. A quote means nothing without its chat, and `bookings` does not know which chats a Customer has. No code outside `bookings` writes the table; the cascade only removes rows whose chat is gone.
 
 ### AD-14 — The OpenAPI schema is the only API contract
 

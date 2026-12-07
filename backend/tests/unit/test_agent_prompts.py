@@ -11,7 +11,7 @@ BLANKS = {
 
 
 def test_reply_prompt_is_v4():
-    # A changed prompt is a new file, so each trace names the prompt that made it (AR-17).
+    # Behaviour: a changed prompt is a new file, so each trace names the prompt that made it (AR-17).
     assert REPLY_PROMPT.version == "reply.v4"
 
 
@@ -44,7 +44,7 @@ def test_prompt_names_only_the_two_tools():
 
 
 def test_price_step_never_lets_the_ai_write_the_price():
-    # Story 6.5 (AR-13): code shows the Price on a chip; the AI must never write any amount, and
+    # Behaviour (Story 6.5, AR-13): code shows the Price on a chip; the AI must never write any amount, and
     # must not promise a discount. At slot, it only thanks and says the team confirms the time.
     assert "Never write the Price or any amount yourself." in REPLY_PROMPT.template
     assert "do not promise a discount" in REPLY_PROMPT.template

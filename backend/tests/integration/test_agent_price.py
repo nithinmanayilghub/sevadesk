@@ -166,7 +166,7 @@ def test_quote_db_error_is_tool_failed(chat, monkeypatch, caplog):
 
 
 def test_new_service_this_turn_gets_its_own_price(chat):
-    # Review fix: Service A had a quote; the Owner turns A off; the Customer picks B in this turn.
+    # Behaviour (review fix): Service A had a quote; the Owner turns A off; the Customer picks B in this turn.
     # The reply shows B's Price, never A's old chip.
     chat.send("That is all")
     save_all_details(chat)
@@ -183,10 +183,22 @@ def test_new_service_this_turn_gets_its_own_price(chat):
 
 
 def test_tap_then_quick_typed_text_still_accepts(chat):
-    # Review fix: Accept, then "ok" before the job runs: one turn answers both, and the tap counts.
+    # Behaviour (review fix): Accept, then "ok" before the job runs: one turn answers both, and the tap counts.
     at_price(chat)
     chat.send("Accept ₹499", chip=ChipRef(seq=newest(chat).seq, index=0))
     chat.send("ok")
     chat.answer(newest(chat).seq)
     [quote] = quotes(chat)
     assert quote.accepted_at is not None
+
+
+def test_no_tap_keeps_the_price_and_offers_hand_off(chat):
+    # Behaviour (FR-20): a "No" tap accepts nothing and keeps the same Price; the AI can still hand off.
+    at_price(chat)
+    [quote] = quotes(chat)
+    chat.send("No", chip=ChipRef(seq=newest(chat).seq, index=1))
+    ai = RecordingAI()
+    chat.answer(newest(chat).seq, ai)
+    assert quotes(chat)[0].accepted_at is None and len(quotes(chat)) == 1
+    assert ai.offered == [["hand_off"]]
+    assert newest(chat).actions == [price_chip(quote.id), NO_CHIP]
