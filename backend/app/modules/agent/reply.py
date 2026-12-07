@@ -10,8 +10,8 @@
 #    the chat, or a newer Customer Message exists, or it is already answered). It also checks the
 #    chat turn limit (story 6.10): too many Agent replies in 24 h = chat_limit, no AI call.
 # 4. Call the AI with NO transaction open (AR-4): a slow AI must not hold a database connection.
-#    turn.py runs the turn: AI calls (each metered: time left, daily cap, monthly wallet, trace) and the
-#    tool calls the AI asks for (story 6.4), each in its own short transaction.
+#    turn.py runs the turn (story 6.11): act, then speak. 1 or 2 AI calls (each metered: time left,
+#    daily cap, monthly wallet, trace) and at most one tool call, in its own short transaction.
 # 5. Transaction 2: save the reply. inbox checks again under the row lock, because things may
 #    have changed during step 4. If a newer Message came in, this reply is dropped: the newer
 #    job answers ALL the Messages (AR-12). So close Messages get ONE reply.
@@ -33,11 +33,11 @@ from sqlalchemy.orm import Session
 from app.core.db import get_engine
 from app.core.redis_client import get_redis
 from app.core.tenancy import tenant_scope
-from app.modules.agent.ai import AIModel, Turn
+from app.modules.agent.ai import AIModel
+from app.modules.agent.context import read_facts
 from app.modules.agent.metered import NoAIReply
-from app.modules.agent.prompts import REPLY_PROMPT
-from app.modules.agent.turn import run_turn
-from app.modules.business import service as business_service
+from app.modules.agent.steps import current_step
+from app.modules.agent.turn import TurnRecord, run_turn
 from app.modules.inbox import service as inbox_service
 from app.modules.inbox.schemas import MessageOut
 
@@ -63,11 +63,6 @@ CHAT_LIMIT_WINDOW = timedelta(hours=24)
 def lock_key(business_id: uuid.UUID, conversation_id: uuid.UUID) -> str:
     # Purpose first, then the Business (AD-3 key rule).
     return f"agent_lock:{business_id}:{conversation_id}"
-
-
-def _turns(history: list[MessageOut]) -> list[Turn]:
-    # The Customer on one side; the Agent, a team member, or the system on the other.
-    return [Turn("customer" if m.author_type == "customer" else "business", m.body) for m in history]
 
 
 def answer(
@@ -130,25 +125,51 @@ def _answer_locked(
     with Session(get_engine()) as session, session.begin():
         history = inbox_service.agent_history(session, conversation_id, seq)
         if history is None:
-            return None  # not owed any more: no AI call, no cost
+            return None  # not owed any more: no AI call, no cost, no turn
+        # The facts (story 6.11): history, missing details, Services, open days. All read now, so
+        # the AI needs no tool call to learn them.
+        facts = read_facts(session, conversation_id, history)
         # Checked once per turn, before any AI call: an over-long chat costs nothing more.
         since = datetime.now(UTC) - CHAT_LIMIT_WINDOW
-        if inbox_service.agent_replies_since(session, conversation_id, since) >= MAX_AGENT_REPLIES_PER_CHAT:
-            return "chat_limit"
-        # The details the Agent must still collect (story 6.4): names only, never values.
-        missing = inbox_service.missing_booking_details(session, conversation_id)
-        system = REPLY_PROMPT.render(business_service.business_name(session), missing)
+        over_limit = inbox_service.agent_replies_since(session, conversation_id, since) >= MAX_AGENT_REPLIES_PER_CHAT
 
-    # No transaction open here (AR-4). The turn may make several AI calls (each one metered:
-    # time left, daily cap, monthly wallet, trace) and tool calls (each one its own short transaction).
+    step = current_step(facts.missing)
+    record = TurnRecord(step_before=step, step_after=step)
+    if over_limit:
+        return _turn_finished(record, "chat_limit")
+
+    # No transaction open here (AR-4). The turn makes 1 or 2 AI calls (act, then speak; each one
+    # metered: time left, daily cap, monthly wallet, trace) and at most one tool call (its own short
+    # transaction).
     try:
-        result = run_turn(ai, business_id, conversation_id, system, _turns(history), turn_deadline)
+        result = run_turn(ai, business_id, conversation_id, facts, turn_deadline, record)
     except NoAIReply as no_reply:
-        return no_reply.reason  # the Customer gets the FR-22 copy at once, and a person takes over
+        # The Customer gets the FR-22 or Handoff copy at once, and a person takes over.
+        return _turn_finished(record, no_reply.reason)
 
     # Transaction 2: save, if still allowed. Checked again under the row lock.
     with Session(get_engine()) as session, session.begin():
         saved = inbox_service.save_agent_reply(session, conversation_id, seq, result.text, result.actions)
     if saved is None:
         logger.info("agent reply dropped", extra={"seq": seq})
+    _turn_finished(record, "replied" if saved is not None else "dropped")
     return saved
+
+
+def _turn_finished[T](record: TurnRecord, outcome: T) -> T:
+    """Write the one "agent turn finished" log line (story 6.11, AR-11, AR-17), then pass outcome
+    on. Names and numbers only: never Message text or personal data (AD-13). Langfuse holds each
+    AI call; Loki keeps this line, so one query shows how turns end and what they cost.
+    outcome: "replied", "dropped", or the fallback reason."""
+    logger.info(
+        "agent turn finished",
+        extra={
+            "step_before": record.step_before,
+            "step_after": record.step_after,
+            "tool": record.tool,
+            "ai_calls": record.ai_calls,
+            "cost_usd": record.cost_micro_usd / 1_000_000,
+            "outcome": outcome,
+        },
+    )
+    return outcome

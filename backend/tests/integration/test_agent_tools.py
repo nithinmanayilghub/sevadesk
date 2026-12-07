@@ -1,64 +1,72 @@
-# Integration tests: the Agent's tools (story 6.4). The AI asks for a tool; our code runs it with
-# run_tool and sends the result back in the next AI call. Each tool call is its own short
-# transaction (AR-4). The fixed clock is Monday (booking_helpers.NOW); Sunday is closed.
+# Integration tests: the Agent's tools (stories 6.4, 6.11). The AI asks for a tool; our code runs it
+# with run_tool and sends the result back in the next AI call. Each tool call is its own short
+# transaction (AR-4). Only the tools the chat's step allows can run (AR-13).
 import json
 import logging
 import uuid
 
 import pytest
+from sqlalchemy.orm import Session
 from tests.integration.booking_helpers import fixed_clock, make_shop
 from tests.integration.test_inbox_list import new_chat
-from tests.integration.test_tenant_isolation import SERVICE
 
+from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
 from app.modules.agent.ai import ToolCall
-from app.modules.agent.tools import NO_SERVICE_RESULT, SERVICE_SAVED_RESULT, TOOLS, TurnState, run_tool
+from app.modules.agent.steps import ALLOWED_TOOLS
+from app.modules.agent.tools import TOOLS, ToolOutcome, run_tool, tools_for
+from app.modules.inbox.models import Conversation
 
 pytestmark = pytest.mark.usefixtures("fixed_clock")
 __all__ = ["fixed_clock"]  # imported so pytest can find the fixture by name
 
+COLLECT = ALLOWED_TOOLS["collect"]
 
-def call(business_id: uuid.UUID, chat: uuid.UUID, tool: str, state: TurnState | None = None, **arguments):
+
+def run(business_id: uuid.UUID, chat: uuid.UUID, tool: str, allowed=COLLECT, **arguments) -> ToolOutcome:
     """One tool call, as the turn runs it: inside the chat's Business."""
     with tenant_scope(business_id):
-        return run_tool(chat, ToolCall("c1", tool, arguments), state or TurnState(actions=[]))
+        return run_tool(chat, ToolCall("c1", tool, arguments), allowed)
 
 
-def test_four_tools_are_defined():
-    names = [tool.name for tool in TOOLS]
-    assert names == ["list_services", "get_working_hours", "save_booking_details", "show_service_choices"]
+def call(business_id: uuid.UUID, chat: uuid.UUID, tool: str, **arguments):
+    """The ToolStep only: what the AI reads back."""
+    return run(business_id, chat, tool, **arguments).step
 
 
-def test_list_services_has_no_price(sign_up_owner):
-    # Behaviour: the Agent learns the Services' ids, names, and lengths, never a price (no quotes yet).
-    owner, business_id, service_id = make_shop(sign_up_owner)
-    step = call(business_id, new_chat(business_id), "list_services")
-    assert not step.is_error
-    assert json.loads(step.result) == [{"service_id": str(service_id), "name": "Fan repair", "duration_minutes": 60}]
-    assert "price" not in step.result
+def test_two_tools_are_defined():
+    assert [tool.name for tool in TOOLS] == ["save_booking_details", "hand_off"]
 
 
-def test_working_hours_say_open_or_closed_only(sign_up_owner):
-    # Behaviour: 7 days from today, open or closed only: no times, no dates (R5).
+def test_tools_for_steps():
+    # Behaviour: the AI is offered only the tools its step allows.
+    assert [tool.name for tool in tools_for("collect")] == ["save_booking_details", "hand_off"]
+    assert [tool.name for tool in tools_for("price")] == ["hand_off"]
+
+
+def test_tool_not_allowed_for_step_is_an_error(sign_up_owner):
+    # Behaviour: a tool the step does not offer is a wrong call, and nothing is saved.
     owner, business_id, _ = make_shop(sign_up_owner)
-    step = call(business_id, new_chat(business_id), "get_working_hours")
-    days = json.loads(step.result)
-    assert [day["weekday"] for day in days] == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    assert {"weekday": "Sun", "open": False} in days
-    assert {"weekday": "Mon", "open": True} in days
-    assert ":" not in step.result.replace('": ', "").replace('":', "")  # no "10:00"
+    chat = new_chat(business_id)
+    outcome = run(business_id, chat, "save_booking_details", allowed=ALLOWED_TOOLS["price"], name="Asha")
+    assert outcome.step.is_error
+    assert json.loads(outcome.step.result) == {"error": "tool not allowed now"}
+    assert outcome.missing is None
+    with Session(get_engine()) as session:
+        assert session.get(Conversation, chat).name is None
 
 
 def test_save_booking_details_tool_saves_and_reports_missing(sign_up_owner):
-    # Behaviour: the save tool stores the details and tells the model what is still missing.
+    # Behaviour: the save tool stores the details and tells the model AND the code what is missing.
     owner, business_id, _ = make_shop(sign_up_owner)
-    step = call(business_id, new_chat(business_id), "save_booking_details", name="Asha", phone="98765 43210")
-    assert not step.is_error
-    assert json.loads(step.result) == {
+    outcome = run(business_id, new_chat(business_id), "save_booking_details", name="Asha", phone="98765 43210")
+    assert not outcome.step.is_error
+    assert json.loads(outcome.step.result) == {
         "saved": ["name", "phone"],
         "errors": {},
         "missing": ["address", "problem", "service_id"],
     }
+    assert outcome.missing == ["address", "problem", "service_id"]
 
 
 def test_field_error_is_not_a_tool_error(sign_up_owner):
@@ -67,17 +75,6 @@ def test_field_error_is_not_a_tool_error(sign_up_owner):
     step = call(business_id, new_chat(business_id), "save_booking_details", phone="12345")
     assert not step.is_error
     assert "phone" in json.loads(step.result)["errors"]
-
-
-def test_show_service_choices_builds_chips_for_active_services(sign_up_owner):
-    # Behaviour: the reply gets one button ("chip") per ACTIVE Service.
-    owner, business_id, service_id = make_shop(sign_up_owner)
-    off = owner.post("/api/v1/services", json=SERVICE | {"name": "Old job", "is_active": False})
-    assert off.status_code == 201
-    state = TurnState(actions=[])
-    step = call(business_id, new_chat(business_id), "show_service_choices", state)
-    assert step.result == "The Service buttons will show under your reply."
-    assert state.actions == [{"type": "service", "service_id": str(service_id), "label": "Fan repair"}]
 
 
 def test_unknown_tool_returns_error(sign_up_owner):
@@ -111,35 +108,9 @@ def test_tool_call_leaves_no_pii_in_logs_or_spans(sign_up_owner, spans, caplog):
     assert any(getattr(record, "tool", None) == "save_booking_details" for record in caplog.records)
 
 
-def test_no_chips_once_the_service_is_saved(sign_up_owner):
-    # Behaviour: the chips belong to the question "which Service?". Once the Service is saved,
-    # show_service_choices adds no chips, and says why (smoke test, story 6.4).
-    owner, business_id, service_id = make_shop(sign_up_owner)
-    chat = new_chat(business_id)
-    call(business_id, chat, "save_booking_details", service_id=str(service_id))
-    state = TurnState(actions=[])
-    step = call(business_id, chat, "show_service_choices", state)
-    assert not step.is_error
-    assert step.result == SERVICE_SAVED_RESULT
-    assert state.actions == []
-
-
-def test_saving_the_service_removes_chips_from_this_turn(sign_up_owner):
-    # Behaviour: chips first, then the Service is saved in the same turn: no chips go out.
-    owner, business_id, service_id = make_shop(sign_up_owner)
-    chat = new_chat(business_id)
-    state = TurnState(actions=[])
-    call(business_id, chat, "show_service_choices", state)
-    assert state.actions  # the chips were added
-    call(business_id, chat, "save_booking_details", state, service_id=str(service_id))
-    assert state.actions == []
-
-
-def test_no_chips_when_the_business_has_no_active_services(sign_up_owner):
-    # Behaviour: with no active Service, the tool says so, and adds no chips.
-    owner, business_id, service_id = make_shop(sign_up_owner)
-    owner.put(f"/api/v1/services/{service_id}", json=SERVICE | {"is_active": False})
-    state = TurnState(actions=[])
-    step = call(business_id, new_chat(business_id), "show_service_choices", state)
-    assert step.result == NO_SERVICE_RESULT
-    assert state.actions == []
+def test_hand_off_is_not_run_as_a_tool(sign_up_owner):
+    # Behaviour: the turn ends the chat's AI part on hand_off itself; run_tool never runs it.
+    owner, business_id, _ = make_shop(sign_up_owner)
+    step = call(business_id, new_chat(business_id), "hand_off")
+    assert step.is_error
+    assert json.loads(step.result) == {"error": "unknown tool"}

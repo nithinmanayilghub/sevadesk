@@ -92,7 +92,9 @@ def test_bad_field_does_not_block_good_fields(sign_up_owner):
     chat = new_chat(business_id)
     status = save(business_id, chat, address="Flat 4", service_id="not-a-uuid")
     assert status.saved == ["address"]
-    assert status.errors == {"service_id": "Not one of this Business's Services. Call list_services."}
+    assert status.errors == {
+        "service_id": "Not one of this Business's Services. Use a service_id from the Services list."
+    }
 
 
 def test_inactive_or_foreign_service_is_refused(sign_up_owner):
