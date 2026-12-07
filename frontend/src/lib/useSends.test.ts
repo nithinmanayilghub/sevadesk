@@ -57,3 +57,15 @@ test("onSent gets the saved Message", async () => {
   act(() => result.current.send("On my way"));
   await waitFor(() => expect(onSent).toHaveBeenCalledWith(expect.objectContaining({ body: "On my way" })));
 });
+
+test("retry of a chip send sends the same chip", async () => {
+  // Story 6.5: a failed tap on Accept, retried, is still a tap (not typed text).
+  const post = vi.fn<Post>(failsWith(500));
+  const { result } = renderHook(() => useSends(post));
+  act(() => result.current.send("Accept ₹499", { seq: 2, index: 0 }));
+  await waitFor(() => expect(result.current.sent[0].status).toBe("failed"));
+  post.mockImplementation(ok);
+  act(() => result.current.retry(result.current.sent[0].clientMessageId, "Accept ₹499"));
+  await waitFor(() => expect(result.current.sent[0].status).toBe("sent"));
+  expect(post.mock.calls.map(([, , chip]) => chip)).toEqual([{ seq: 2, index: 0 }, { seq: 2, index: 0 }]);
+});

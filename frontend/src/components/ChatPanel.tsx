@@ -53,10 +53,11 @@ export function ChatPanel({
         : api.GET("/api/v1/chat/{chat_slug}/messages", {
             params: { path: { chat_slug: slug } },
           }),
-    post: (body, clientMessageId) =>
+    post: (body, clientMessageId, chip) =>
       api.POST("/api/v1/chat/{chat_slug}/messages", {
         params: { path: { chat_slug: slug } },
-        body: { body, client_message_id: clientMessageId },
+        // A chip tap also says WHICH chip (story 6.5); typed text sends no chip at all.
+        body: { body, client_message_id: clientMessageId, ...(chip && { chip }) },
       }),
     inputs: [slug],
     fastWhilePending: true, // poll every 1.5 s while the Agent writes (story 6.1)
@@ -66,20 +67,22 @@ export function ChatPanel({
   const { items } = thread;
   const hasMessages = items.length > 0;
 
-  // Service chips (story 6.4, UX-DR9): only under the LAST item, and only while the Agent has
+  // Chips (stories 6.4, 6.5, UX-DR9): only under the LAST item, and only while the Agent has
   // the chat. Once the Customer writes again, or a person takes over, the choices no longer apply.
   const last = items.at(-1);
-  const chips =
+  const chipMessage =
     last?.kind === "saved" &&
     last.message.author_type === "agent" &&
     thread.data?.snapshot?.conversation_state === "agent"
-      ? last.message.actions
-      : [];
+      ? last.message
+      : null;
+  const chips = chipMessage?.actions ?? [];
 
-  // A chip is a short cut for typing: send its label as a normal Message, then put focus in the
-  // box (the buttons go away, so focus must not get lost).
-  function pick(chip: ChatAction) {
-    thread.send(chip.label);
+  // A tap sends the chip's label as the Message, plus WHICH chip it was (the Agent Message's seq
+  // and the chip's index). The server copies the real chip from its own saved reply (AR-13). Then
+  // put focus in the box (the buttons go away, so focus must not get lost).
+  function pick(chip: ChatAction, index: number) {
+    if (chipMessage) thread.send(chip.label, { seq: chipMessage.seq, index });
     document.getElementById(COMPOSER_ID)?.focus();
   }
 

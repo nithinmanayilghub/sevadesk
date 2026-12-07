@@ -609,3 +609,49 @@ describe("Service chips (story 6.4)", () => {
     expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
   });
 });
+
+describe("Price chips (story 6.5)", () => {
+  const ACCEPT = { type: "price" as const, quote_id: "33333333-3333-7333-8333-333333333333", label: "Accept ₹499" };
+  const NO = { type: "action" as const, action: "no" as const, label: "No" };
+  const priced = (seq: number) =>
+    message(seq, "Please check the price below.", { author_type: "agent", client_message_id: null, actions: [ACCEPT, NO] });
+  type Sent = { body: { body: string; client_message_id: string; chip?: { seq: number; index: number } } };
+  const sentBody = (call = 0) => (POST.mock.calls[call] as unknown as [string, Sent])[1].body;
+
+  test("shows Accept and No chips with the price note", async () => {
+    // Behaviour: the Price is a chip built by code, with the note under it (UX-DR8).
+    loads([message(1, "Hi"), priced(2)]);
+    panel();
+    expect(await screen.findByRole("button", { name: "Accept ₹499" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "No" })).toBeInTheDocument();
+    expect(screen.getByText("Final price after inspection. Parts extra.")).toBeInTheDocument();
+  });
+
+  test("no price note under Service chips", async () => {
+    const FAN = { type: "service" as const, service_id: "11111111-1111-7111-8111-111111111111", label: "Fan repair" };
+    loads([message(1, "Hi"), message(2, "Which Service?", { author_type: "agent", actions: [FAN] })]);
+    panel();
+    await screen.findByRole("button", { name: "Fan repair" });
+    expect(screen.queryByText("Final price after inspection. Parts extra.")).not.toBeInTheDocument();
+  });
+
+  test("tapping Accept sends the label and the chip seq and index", async () => {
+    // Behaviour: only WHICH chip goes to the server, never the quote id (AR-13).
+    loads([message(1, "Hi"), priced(2)]);
+    saves();
+    panel();
+    fireEvent.click(await screen.findByRole("button", { name: "Accept ₹499" }));
+    expect(sentBody()).toEqual({ body: "Accept ₹499", client_message_id: expect.any(String), chip: { seq: 2, index: 0 } });
+  });
+
+  test("a typed message sends no chip", async () => {
+    loads([message(1, "Hi"), priced(2)]);
+    saves();
+    panel();
+    await screen.findByRole("button", { name: "Accept ₹499" });
+    type("Accept ₹499");
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findAllByText("Accept ₹499");
+    expect(sentBody()).not.toHaveProperty("chip");
+  });
+});

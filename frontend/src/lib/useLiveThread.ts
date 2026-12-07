@@ -16,7 +16,7 @@
 import { useRef, useState } from "react";
 import type { components } from "@/api/schema";
 import { usePoll } from "@/api/usePoll";
-import { type ChatItem, chatItems, mergePoll, replyPending, type Sent } from "./chatPoll";
+import { type ChatItem, type ChipRef, chatItems, mergePoll, replyPending, type Sent } from "./chatPoll";
 import { useLoad } from "./useLoad";
 import { type Post, useSends } from "./useSends";
 
@@ -37,7 +37,7 @@ export type LiveThread = {
   data: ChatPollOut | null; // the newest answer (Messages, snapshot, cursor) once ready
   items: ChatItem[]; // what to draw, sorted by seq
   sent: Sent[];
-  send: (body: string) => void;
+  send: (body: string, chip?: ChipRef) => void; // chip: a chip tap on the Chat Page (story 6.5)
   retry: (clientMessageId: string, body: string) => void;
   reconnecting: boolean; // 3 failed polls in a row
   replyPending: boolean; // the Agent is still writing a reply (story 6.1)

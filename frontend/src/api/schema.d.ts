@@ -616,6 +616,24 @@ export interface components {
             password: string;
         };
         /**
+         * ActionChip
+         * @description A plain choice under an Agent reply, like "No" (Story 6.5). Stories 6.6/6.7 add more.
+         */
+        ActionChip: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "action";
+            /**
+             * Action
+             * @constant
+             */
+            action: "no";
+            /** Label */
+            label: string;
+        };
+        /**
          * BookingOptionsOut
          * @description What the booking form needs before the Slots (story 5.2). The Slots come per Service.
          */
@@ -753,6 +771,22 @@ export interface components {
             /** Cursor */
             cursor: string | null;
         };
+        /**
+         * ChatSendIn
+         * @description A Customer send on the Chat Page. chip is set when the Message came from a chip tap.
+         *
+         *     The team reply keeps SendMessageIn: a team member never taps an Agent chip.
+         */
+        ChatSendIn: {
+            /** Body */
+            body: string;
+            /**
+             * Client Message Id
+             * Format: uuid
+             */
+            client_message_id: string;
+            chip?: components["schemas"]["ChipRef"] | null;
+        };
         /** ChatServiceOut */
         ChatServiceOut: {
             /** Name */
@@ -771,6 +805,20 @@ export interface components {
             conversation_state: string;
             /** Reply Pending */
             reply_pending: boolean;
+        };
+        /**
+         * ChipRef
+         * @description Which chip the Customer tapped: the Agent Message (seq) and its place in the row (index).
+         *
+         *     Only these two numbers come from the browser. inbox copies the real chip from its own saved
+         *     Message, so a forged quote_id or Price can never get in (AR-13). index le=9: no reply has
+         *     more than a few chips, and a small bound keeps junk out.
+         */
+        ChipRef: {
+            /** Seq */
+            seq: number;
+            /** Index */
+            index: number;
         };
         /** ClosedDayIn */
         ClosedDayIn: {
@@ -1029,7 +1077,7 @@ export interface components {
             /** Client Message Id */
             client_message_id: string | null;
             /** Actions */
-            actions: components["schemas"]["ServiceChip"][];
+            actions: (components["schemas"]["ServiceChip"] | components["schemas"]["PriceChip"] | components["schemas"]["ActionChip"])[];
             /**
              * Created At
              * Format: date-time
@@ -1091,6 +1139,27 @@ export interface components {
             customer_phone: string;
         };
         /**
+         * PriceChip
+         * @description "Accept ₹X" under the Agent reply that shows a Price (Story 6.5, UX-DR8).
+         *
+         *     Code builds it from a bookings quote; the model never sees it (AR-13). A tap sends only
+         *     WHICH chip (ChipRef), and inbox copies this chip, quote_id included, from its own row.
+         */
+        PriceChip: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "price";
+            /**
+             * Quote Id
+             * Format: uuid
+             */
+            quote_id: string;
+            /** Label */
+            label: string;
+        };
+        /**
          * Role
          * @enum {string}
          */
@@ -1111,8 +1180,8 @@ export interface components {
          */
         ServiceChip: {
             /**
-             * Type
-             * @constant
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
              */
             type: "service";
             /**
@@ -2440,7 +2509,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SendMessageIn"];
+                "application/json": components["schemas"]["ChatSendIn"];
             };
         };
         responses: {
