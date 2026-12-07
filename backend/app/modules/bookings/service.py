@@ -13,6 +13,10 @@
 #   book_for_customer: Role check, capacity lock, its own rows, THEN the caller's callback.
 # - list_calendar (story 5.4, FR-26): the jobs of a day or a week. A Technician-only User gets
 #   only their own (AR-7). The Customer facts come through the caller's callback, like above.
+# - quote_price, current_quote, accept_quote (Story 6.5, AR-13): the Price quote in a chat.
+#   Code makes it from the Service Price; only a chip tap accepts it. No Role check (the Agent
+#   has no User), no capacity lock (a quote holds no Slot), no version bump (the chips travel
+#   on the Agent reply, and that reply bumps).
 #
 # Every capacity write (book, cancel, complete, delete) gets its repository from ONE private
 # step, _capacity_writer: Role check, THEN the capacity lock. So the lock order is written
@@ -35,8 +39,8 @@ from app.core.versions import mark_conversation_changed
 # Import the modules, not the functions, so every call goes through <module>_service.<name>.
 from app.modules.accounts import service as accounts_service
 from app.modules.accounts.schemas import Actor, Permission
-from app.modules.bookings.models import Booking
-from app.modules.bookings.repository import BookingRepository
+from app.modules.bookings.models import Booking, PriceQuote
+from app.modules.bookings.repository import BookingRepository, QuoteRepository
 from app.modules.bookings.schemas import (
     BookingChoice,
     BookingFor,
@@ -48,6 +52,7 @@ from app.modules.bookings.schemas import (
     CustomerFacts,
     CustomerMove,
     FreeSlotsOut,
+    QuoteOut,
     SlotOut,
 )
 from app.modules.bookings.slots import free_slots, window_days
@@ -415,3 +420,65 @@ def booking_options(session: Session, actor: Actor) -> BookingOptionsOut:
         services=business_service.list_active_services(session),
         technicians=accounts_service.active_technicians(session),
     )
+
+
+# ---------------------------------------------------------------- Price quotes (Story 6.5)
+# How long a quote lasts. AR-24 lets each story fix its number. 24 hours covers "see the Price
+# today, pick a time later today or tomorrow". A Booking Request (Story 6.6) has its own 12 h.
+QUOTE_TTL = timedelta(hours=24)
+
+
+def _quote_out(row: PriceQuote) -> QuoteOut:
+    return QuoteOut(
+        quote_id=row.id,
+        service_id=row.service_id,
+        price_paise=row.price_paise,
+        expires_at=row.expires_at,
+        accepted=row.accepted_at is not None,
+    )
+
+
+def quote_price(session: Session, conversation_id: uuid.UUID, service_id: uuid.UUID) -> QuoteOut:
+    """The open quote for this chat and Service. Makes one if there is none (AR-13).
+
+    1. The Service must be active and ours: else NotFound. Checked every time, so a Service
+       deactivated after a quote gets no Price chip.
+    2. An unexpired quote for this chat and Service already exists: give it again. So a
+       Customer who asks twice sees the same Price, and the table does not fill up.
+       This check-then-insert is safe because only ONE Agent turn runs per chat at a time (the
+       Redis lock in agent/reply.py). If that lock ever expired mid-turn, two turns could make two
+       quotes; the older chip would then accept nothing, and the next turn shows the newest one.
+    3. Else a new quote with the Service's Price NOW, open for QUOTE_TTL.
+    No commit here: the Agent's short transaction owns it.
+    """
+    service = business_service.get_active_service(session, service_id)  # step 1
+    now = business_service.business_clock(session).now
+    quotes = QuoteRepository(session)
+    row = quotes.newest_open(conversation_id, service_id, now)  # step 2
+    if row is None:  # step 3
+        row = quotes.add(
+            PriceQuote(
+                conversation_id=conversation_id,
+                service_id=service.service_id,
+                price_paise=service.price_paise,
+                expires_at=now + QUOTE_TTL,
+            )
+        )
+    return _quote_out(row)
+
+
+def current_quote(session: Session, conversation_id: uuid.UUID, service_id: uuid.UUID) -> QuoteOut | None:
+    """The newest unexpired quote for this chat and Service, accepted or not. None if none."""
+    now = business_service.business_clock(session).now
+    row = QuoteRepository(session).newest_open(conversation_id, service_id, now)
+    return None if row is None else _quote_out(row)
+
+
+def accept_quote(session: Session, conversation_id: uuid.UUID, quote_id: uuid.UUID) -> bool:
+    """A chip tap accepts this quote (AR-13). True when it is accepted after this call.
+
+    False for an expired quote, an unknown id, or another chat's quote. One guarded UPDATE
+    (QuoteRepository.accept), so a double tap is safe. Only the chip-tap path calls this.
+    """
+    now = business_service.business_clock(session).now
+    return QuoteRepository(session).accept(quote_id, conversation_id, now)

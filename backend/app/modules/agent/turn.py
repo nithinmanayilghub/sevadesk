@@ -10,6 +10,8 @@
 #
 # Code, not the AI, decides the step, the tools, and the chips: the turn asks the BookingFlow
 # (flow.py) and never works them out itself.
+# Code also makes and accepts the Price quote (quotes.settle_quote, Story 6.5): before call 1, and
+# after a save that completed the details. The AI never sees the Price and cannot accept it.
 # hand_off ends the turn at once: a person takes the chat, with the Handoff copy.
 #
 # Limits, so a turn always ends on time and on budget:
@@ -29,6 +31,7 @@ from app.modules.agent.flow import BookingFlow, Step
 from app.modules.agent.metered import NoAIReply, metered_reply
 from app.modules.agent.pricing import cost_micro_usd
 from app.modules.agent.prompts import REPLY_PROMPT
+from app.modules.agent.quotes import settle_quote
 from app.modules.agent.tools import TOOLS, run_tool, tools_for
 
 # Read at call time, so tests can change it.
@@ -66,7 +69,10 @@ def run_turn(
     """Act, then speak. The caller is inside the chat's tenant_scope, with NO transaction open
     (AR-4): the tool call opens its own short one. Raises NoAIReply (with a reason) when there is
     no reply, like metered_reply; hand_off raises NoAIReply("hand_off")."""
-    flow = facts.flow
+    # Code acts on the Price quote first (Story 6.5): a tapped Accept, or a new quote at price.
+    # So call 1 already sees the step that follows (price -> slot after an accept).
+    flow = _settle_or_tool_failed(conversation_id, facts.flow, facts.tapped_quote_id)
+    record.step_after = flow.step
     tools = tools_for(flow.allowed_tools)
 
     def call(current: BookingFlow, steps: list[ToolStep], may_call_tools: bool) -> AIReply:
@@ -110,8 +116,9 @@ def run_turn(
         # costs money. inbox saves nothing (no reply is owed during a Handoff).
         raise NoAIReply("hand_off")
 
-    # The flow again, from the save's real result (nothing saved: the flow stays as it was).
-    flow = flow.after_save(outcome.missing)
+    # The flow again, from the save's real result (nothing saved: the flow stays as it was). A save
+    # that completed the details reaches price: code makes the quote now, so this reply has the chips.
+    flow = _settle_or_tool_failed(conversation_id, flow.after_save(outcome.missing), None)
     record.step_after = flow.step
 
     # AI call 2: speak, tools off.
@@ -119,3 +126,14 @@ def run_turn(
     if spoken.tool_call is not None:
         raise NoAIReply("ai_failed")  # a second tool call: never run (at most 1 per turn)
     return TurnResult(spoken.text.strip(), flow.chips())
+
+
+def _settle_or_tool_failed(
+    conversation_id: uuid.UUID, flow: BookingFlow, tapped_quote_id: uuid.UUID | None
+) -> BookingFlow:
+    """settle_quote, with its database errors turned into the turn's tool_failed (FR-22 copy)."""
+    try:
+        return settle_quote(conversation_id, flow, tapped_quote_id)
+    except SQLAlchemyError, NotFound:
+        # Its transaction already rolled back. No details: they could hold data (AD-13).
+        raise NoAIReply("tool_failed") from None

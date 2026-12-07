@@ -28,6 +28,7 @@ def test_migration_creates_expected_tables(client):
         "conversations",
         "messages",
         "bookings",
+        "price_quotes",
     }
 
 

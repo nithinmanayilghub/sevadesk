@@ -46,6 +46,7 @@ from app.modules.business.dependencies import ChatBusinessDep
 from app.modules.inbox import poll, reply_dispatch, service
 from app.modules.inbox.schemas import (
     ChatPollOut,
+    ChatSendIn,
     ConversationBookingIn,
     ConversationStateOut,
     CustomerOut,
@@ -105,7 +106,7 @@ def list_chat_messages(
     responses={404: _ERROR, 422: _ERROR, 429: _ERROR, 503: _ERROR},
 )
 def send_chat_message(
-    body: SendMessageIn,
+    body: ChatSendIn,
     request: Request,
     response: Response,
     background_tasks: BackgroundTasks,

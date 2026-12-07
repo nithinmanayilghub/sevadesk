@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 
 from app.core.repository import TenantRepository
 from app.core.tenancy import current_business_id
-from app.modules.bookings.models import Booking
+from app.modules.bookings.models import Booking, PriceQuote
 from app.modules.bookings.status import is_live  # THE live rule lives in status.py
 
 # The first number of the capacity lock's two-number key. Any fixed number works: it keeps our
@@ -85,3 +85,49 @@ class BookingRepository(TenantRepository[Booking]):
         """(starts_at, ends_at) of every live Booking that overlaps [start, end)."""
         query = self._select().where(is_live(now), Booking.starts_at < end, Booking.ends_at > start)
         return [(row.starts_at, row.ends_at) for row in self.session.scalars(query)]
+
+
+class QuoteRepository(TenantRepository[PriceQuote]):
+    """Database access for price_quotes (Story 6.5). Tenant-filtered like every repository."""
+
+    model = PriceQuote
+
+    def newest_open(self, conversation_id: uuid.UUID, service_id: uuid.UUID, now: datetime) -> PriceQuote | None:
+        """The newest unexpired quote for this chat AND this Service, accepted or not.
+
+        The Service is part of the question: a quote for Fan repair says nothing about AC repair.
+        uuid7 ids grow with time, so "newest" is the biggest id.
+        """
+        query = self._select().where(
+            PriceQuote.conversation_id == conversation_id,
+            PriceQuote.service_id == service_id,
+            PriceQuote.expires_at > now,
+        )
+        return self.session.scalars(query.order_by(PriceQuote.id.desc()).limit(1)).first()
+
+    def accept(self, quote_id: uuid.UUID, conversation_id: uuid.UUID, now: datetime) -> bool:
+        """Accept a quote. True when it is accepted after this call (now, or by an earlier tap).
+
+        One guarded UPDATE: the checks and the write are one step, so two taps at once cannot
+        both "win" and a quote that expires in between is never accepted (AR-14).
+          UPDATE price_quotes SET accepted_at = now
+          WHERE id = :q AND conversation_id = :c AND accepted_at IS NULL AND expires_at > now
+        0 rows changed: the quote is expired, unknown, another chat's, or ALREADY accepted. Only
+        the last one is still a yes (a double tap), so we look once more to tell them apart.
+        """
+        changed = self.update_where(
+            {"accepted_at": now},
+            PriceQuote.id == quote_id,
+            PriceQuote.conversation_id == conversation_id,
+            PriceQuote.accepted_at.is_(None),
+            PriceQuote.expires_at > now,
+        )
+        if changed == 1:
+            return True
+        query = self._select().where(
+            PriceQuote.id == quote_id,
+            PriceQuote.conversation_id == conversation_id,
+            PriceQuote.accepted_at.is_not(None),
+            PriceQuote.expires_at > now,
+        )
+        return self.session.scalars(query.limit(1)).first() is not None

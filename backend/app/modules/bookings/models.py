@@ -73,3 +73,38 @@ class Booking(TenantModel):
     # Only for requests: after this moment the request no longer holds its Slot (AD-9).
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PriceQuote(TenantModel):
+    """One Price the Agent's code showed in one chat, for one Service (Story 6.5, AR-13).
+
+    The Price is copied from the Service when the quote is made, so a later Price change does
+    not change what the Customer saw. The quote ends at expires_at. Only a chip tap accepts it
+    (accepted_at is set); no tool and no model text can.
+    """
+
+    __tablename__ = "price_quotes"
+    __table_args__ = (
+        UniqueConstraint("business_id", "id"),  # the tenant-table rule (core/repository.py)
+        # ON DELETE CASCADE: a quote means nothing without its chat. So a Customer delete in
+        # inbox removes the quotes too, and bookings never has to touch conversations.
+        ForeignKeyConstraint(
+            ["business_id", "conversation_id"],
+            ["conversations.business_id", "conversations.id"],
+            ondelete="CASCADE",
+        ),
+        # Services are never deleted (only deactivated), so this link stays valid.
+        ForeignKeyConstraint(["business_id", "service_id"], ["services.business_id", "services.id"]),
+        CheckConstraint("price_paise > 0", name="price_valid"),
+        # Every read is "this chat's quotes".
+        Index("ix_price_quotes_business_id_conversation_id", "business_id", "conversation_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    conversation_id: Mapped[uuid.UUID]
+    service_id: Mapped[uuid.UUID]
+    price_paise: Mapped[int]  # whole paise (AR-5), copied from the Service
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # NULL = not accepted. Set once, by the guarded UPDATE in QuoteRepository.accept.
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

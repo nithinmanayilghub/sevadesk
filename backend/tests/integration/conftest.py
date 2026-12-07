@@ -253,8 +253,9 @@ def chat(sign_up_owner):
     token = new_token()
 
     class Chat:
-        def send(self, body: str) -> None:
-            send(business_id, token, body)
+        def send(self, body: str, chip=None) -> None:
+            # chip: a ChipRef for a chip tap (Story 6.5); None for typed text.
+            send(business_id, token, body, chip=chip)
 
         @property
         def conversation_id(self) -> uuid.UUID:

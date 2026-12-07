@@ -5,15 +5,17 @@
 // saves the Message once even if the first try did arrive (idempotent send).
 import { useState } from "react";
 import type { components } from "@/api/schema";
-import type { Sent } from "./chatPoll";
+import type { ChipRef, Sent } from "./chatPoll";
 
 type MessageOut = components["schemas"]["MessageOut"];
 type ErrorBody = components["schemas"]["ErrorBody"];
 
 // One POST of one Message, as openapi-fetch answers it. The caller picks the route.
+// chip: set for a chip tap on the Chat Page (story 6.5). The Inbox's post ignores it.
 export type Post = (
   body: string,
   clientMessageId: string,
+  chip?: ChipRef,
 ) => Promise<{ data?: MessageOut; error?: unknown; response: Response }>;
 
 // A 4xx (except 429 "too fast") fails the same way every time: Retry would not help.
@@ -32,17 +34,21 @@ function reasonOf(error: unknown): string | undefined {
 export function useSends(
   post: Post,
   { onSent }: { onSent?: (message: MessageOut) => void } = {},
-): { sent: Sent[]; send: (body: string) => void; retry: (clientMessageId: string, body: string) => void } {
+): {
+  sent: Sent[];
+  send: (body: string, chip?: ChipRef) => void;
+  retry: (clientMessageId: string, body: string) => void;
+} {
   const [sent, setSent] = useState<Sent[]>([]);
 
   function update(clientMessageId: string, change: Partial<Sent>) {
     setSent((current) => current.map((item) => (item.clientMessageId === clientMessageId ? { ...item, ...change } : item)));
   }
 
-  async function deliver(clientMessageId: string, body: string) {
+  async function deliver(clientMessageId: string, body: string, chip: ChipRef | undefined) {
     update(clientMessageId, { status: "sending" });
     try {
-      const { data, error, response } = await post(body, clientMessageId);
+      const { data, error, response } = await post(body, clientMessageId, chip);
       if (data) {
         update(clientMessageId, { status: "sent", message: data });
         onSent?.(data);
@@ -54,11 +60,17 @@ export function useSends(
     }
   }
 
-  function send(body: string) {
+  function send(body: string, chip?: ChipRef) {
     const clientMessageId = crypto.randomUUID();
-    setSent((current) => [...current, { clientMessageId, body, status: "sending" }]);
-    void deliver(clientMessageId, body);
+    setSent((current) => [...current, { clientMessageId, body, status: "sending", chip }]);
+    void deliver(clientMessageId, body, chip);
   }
 
-  return { sent, send, retry: (clientMessageId, body) => void deliver(clientMessageId, body) };
+  // A retry sends the SAME chip as the first try: a failed tap on Accept is still a tap.
+  function retry(clientMessageId: string, body: string) {
+    const chip = sent.find((item) => item.clientMessageId === clientMessageId)?.chip;
+    void deliver(clientMessageId, body, chip);
+  }
+
+  return { sent, send, retry };
 }

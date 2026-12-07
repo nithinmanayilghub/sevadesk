@@ -26,5 +26,6 @@ def _load(version: str) -> Prompt:
 
 
 # The prompt the Agent replies with. Read once, when the module loads.
-# reply.v1.md and reply.v2.md stay: old Langfuse traces name them.
-REPLY_PROMPT = _load("reply.v3")
+# reply.v1.md to reply.v3.md stay: old Langfuse traces name them. v4 (Story 6.5): the price and
+# slot steps.
+REPLY_PROMPT = _load("reply.v4")

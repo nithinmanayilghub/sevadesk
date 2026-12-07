@@ -8,9 +8,9 @@ import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_core import PydanticCustomError
 
 from app.modules.bookings.schemas import BookingChoice
@@ -68,9 +68,51 @@ class ServiceChip(BaseModel):
     label: str
 
 
-# One chip. Story 6.5 adds PriceChip and turns this into
-# Annotated[ServiceChip | PriceChip, Field(discriminator="type")] (a union picked by "type").
-ChatAction = ServiceChip
+class PriceChip(BaseModel):
+    """ "Accept ₹X" under the Agent reply that shows a Price (Story 6.5, UX-DR8).
+
+    Code builds it from a bookings quote; the model never sees it (AR-13). A tap sends only
+    WHICH chip (ChipRef), and inbox copies this chip, quote_id included, from its own row.
+    """
+
+    type: Literal["price"]
+    quote_id: uuid.UUID
+    label: str
+
+
+class ActionChip(BaseModel):
+    """A plain choice under an Agent reply, like "No" (Story 6.5). Stories 6.6/6.7 add more."""
+
+    type: Literal["action"]
+    action: Literal["no"]
+    label: str
+
+
+# One chip: a union picked by its "type" field (a discriminated union). Pydantic reads "type"
+# first and then checks only that one class, so the error for a bad chip is short and clear.
+# SlotChip joins in Story 6.6.
+ChatAction = Annotated[ServiceChip | PriceChip | ActionChip, Field(discriminator="type")]
+
+
+class ChipRef(BaseModel):
+    """Which chip the Customer tapped: the Agent Message (seq) and its place in the row (index).
+
+    Only these two numbers come from the browser. inbox copies the real chip from its own saved
+    Message, so a forged quote_id or Price can never get in (AR-13). No upper bound on index:
+    _tapped_chip checks the range, and any index past the chips is plain text, not an error.
+    """
+
+    seq: int = Field(ge=1)
+    index: int = Field(ge=0)
+
+
+class ChatSendIn(SendMessageIn):
+    """A Customer send on the Chat Page. chip is set when the Message came from a chip tap.
+
+    The team reply keeps SendMessageIn: a team member never taps an Agent chip.
+    """
+
+    chip: ChipRef | None = None
 
 
 class MessageOut(BaseModel):
@@ -81,7 +123,9 @@ class MessageOut(BaseModel):
     body: str
     lang: str  # en | hi
     client_message_id: uuid.UUID | None
-    actions: list[ChatAction]  # chips under an Agent reply (story 6.4); [] for other Messages
+    # Chips under an Agent reply (story 6.4). On a Customer Message: the chip they tapped,
+    # copied by the server (Story 6.5). [] otherwise.
+    actions: list[ChatAction]
     created_at: datetime
 
 

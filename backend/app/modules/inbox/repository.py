@@ -255,6 +255,11 @@ class MessageRepository(TenantRepository[Message]):
         )
         return list(self.session.scalars(query))
 
+    def by_seq(self, conversation_id: uuid.UUID, seq: int) -> Message | None:
+        """The Message at this place in the chat, or None. Tenant-filtered (AD-3)."""
+        query = self._select().where(Message.conversation_id == conversation_id, Message.seq == seq)
+        return self.session.scalars(query).one_or_none()
+
     def find_by_client_id(self, conversation_id: uuid.UUID, client_message_id: uuid.UUID) -> Message | None:
         query = self._select().where(
             Message.conversation_id == conversation_id, Message.client_message_id == client_message_id

@@ -15,6 +15,8 @@
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from app.modules.bookings.schemas import QuoteOut
+
 Step = Literal["collect", "price", "slot", "sent"]
 
 # Which tools the AI may ask for at each step (AR-13). The turn offers only these, and run_tool
@@ -40,16 +42,23 @@ class BookingFlow:
     """Where one booking chat stands. Frozen: a change makes a new flow (after_save).
 
     missing: the booking details still to collect, names only, in inbox's order.
-    services: the Business's active Services (for the Service chips and the prompt)."""
+    services: the Business's active Services (for the Service chips and the prompt).
+    quote: the open Price quote for the chosen Service, or None (Story 6.5). It feeds the step
+      and the Price chip only, never the prompt: the model never sees the Price (AR-13)."""
 
     missing: tuple[str, ...]
     services: tuple[ServiceFact, ...]
+    quote: QuoteOut | None = None
 
     @property
     def step(self) -> Step:
-        # Only collect and price can happen today: Stories 6.5 and 6.6 add the quote and Booking
-        # facts that lead to slot and sent.
-        return "collect" if self.missing else "price"
+        # Missing details come first: a Service turned off after an accept is missing again.
+        # Story 6.6 adds the Booking Request fact that leads to sent.
+        if self.missing:
+            return "collect"
+        if self.quote is None or not self.quote.accepted:
+            return "price"
+        return "slot"
 
     @property
     def allowed_tools(self) -> frozenset[str]:
@@ -59,15 +68,33 @@ class BookingFlow:
     def chips(self) -> list[dict[str, str]]:
         """The chips (tap buttons) under the reply. Built by code, never by the AI (UX-DR9).
 
-        Service chips only while collecting and the Service is still missing. No Services -> no chips."""
-        if self.step != "collect" or "service_id" not in self.missing:
-            return []
-        return [{"type": "service", "service_id": s.service_id, "label": s.name} for s in self.services]
+        - collect, Service still missing: one chip per Service. No Services -> no chips.
+        - price, with a quote: "Accept ₹X" (carries the quote id) and "No" (UX-DR8). A tap sends
+          only which chip; inbox copies this chip back from the saved reply (AR-13).
+        - anything else: no chips."""
+        if self.step == "collect" and "service_id" in self.missing:
+            return [{"type": "service", "service_id": s.service_id, "label": s.name} for s in self.services]
+        if self.step == "price" and self.quote is not None:
+            return [
+                {
+                    "type": "price",
+                    "quote_id": str(self.quote.quote_id),
+                    "label": f"Accept {format_rupees(self.quote.price_paise)}",
+                },
+                {"type": "action", "action": "no", "label": "No"},
+            ]
+        return []
 
     def after_save(self, missing: list[str] | None) -> BookingFlow:
         """The flow after a save. missing: the save's REAL missing list; None = nothing was saved,
-        so nothing changes (story 6.11: the reply must match what really happened)."""
-        return self if missing is None else replace(self, missing=tuple(missing))
+        so nothing changes (story 6.11: the reply must match what really happened).
+        A save also drops the quote: it may have changed the Service, and a quote belongs to one
+        Service. The turn then reads the quote again for the Service chosen now (settle_quote)."""
+        return self if missing is None else replace(self, missing=tuple(missing), quote=None)
+
+    def with_quote(self, quote: QuoteOut | None) -> BookingFlow:
+        """The flow after code made or accepted a quote (Story 6.5)."""
+        return replace(self, quote=quote)
 
     def prompt_blanks(self) -> dict[str, str]:
         """The flow's blanks in the reply prompt (context.system_prompt adds the Business facts).
@@ -78,3 +105,17 @@ class BookingFlow:
             "missing_details": ", ".join(self.missing) or "none",
             "services": ("\n" + services) if services else "none (do not ask which Service)",
         }
+
+
+def format_rupees(paise: int) -> str:
+    """Money the Indian way: ₹1,499 and ₹1,00,000 (last 3 digits, then groups of 2).
+
+    No ".00" for whole rupees, like the frontend's formatRupees (frontend/src/lib/money.ts)."""
+    rupees, rest = divmod(paise, 100)
+    digits = str(rupees)
+    head, groups = digits[:-3], [digits[-3:]]
+    while head:
+        groups.insert(0, head[-2:])
+        head = head[:-2]
+    text = "₹" + ",".join(groups)
+    return text if rest == 0 else f"{text}.{rest:02d}"

@@ -6,6 +6,8 @@ import type { components } from "@/api/schema";
 
 type MessageOut = components["schemas"]["MessageOut"];
 type ChatPollOut = components["schemas"]["ChatPollOut"];
+// Which chip a tap came from: the Agent Message (seq) and the chip's place in it (index).
+export type ChipRef = components["schemas"]["ChipRef"];
 
 // One Message this page sent. "sent" holds the Message the server saved.
 // "failed" holds the server's reason (if it gave one), and whether a retry can work.
@@ -16,6 +18,8 @@ export type Sent = {
   message?: MessageOut;
   reason?: string;
   canRetry?: boolean;
+  // Story 6.5: which chip this send came from. A retry sends it again, so a tap stays a tap.
+  chip?: ChipRef;
 };
 
 export type ChatItem = { kind: "saved"; message: MessageOut } | { kind: "sent"; item: Sent };
