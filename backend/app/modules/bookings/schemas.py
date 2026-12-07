@@ -127,3 +127,16 @@ class CustomerMove(BaseModel):
 
     from_customer_id: uuid.UUID
     to_customer_id: uuid.UUID
+
+
+class QuoteOut(BaseModel):
+    """One Price quote in one chat (Story 6.5). The agent module builds the Price chip from it.
+
+    It never goes to the model, and its id and Price never go into a log or trace (AR-13, AD-13).
+    """
+
+    quote_id: uuid.UUID
+    service_id: uuid.UUID
+    price_paise: int  # copied from the Service when the quote was made
+    expires_at: datetime  # UTC; after this moment the quote is gone
+    accepted: bool  # True only after a real chip tap
