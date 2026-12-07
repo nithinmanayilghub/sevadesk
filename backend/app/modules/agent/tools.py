@@ -7,10 +7,10 @@
 #   save_booking_details  -> inbox stores the details; the result says what is still missing.
 #   hand_off              -> a person takes the chat. The turn handles it (no transaction here).
 # Facts (Services, open days) are no longer tools: code reads them first (agent/context.py).
-# Chips are no longer a tool: code builds them (agent/steps.py).
+# Chips are no longer a tool: code builds them (agent/flow.py).
 #
 # Rules:
-# - Only the tools the chat's step allows (steps.ALLOWED_TOOLS) are offered, and run_tool refuses
+# - Only the tools the chat's step allows (BookingFlow.allowed_tools) are offered, and run_tool refuses
 #   any other: the AI cannot be talked into a tool its step does not allow.
 # - One short transaction per tool call (AR-4), with a 2 s limit on waiting for a lock (R4).
 #   A database error is NOT caught here: the turn turns it into the FR-22 fallback.
@@ -25,7 +25,6 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_engine, set_lock_timeout
 from app.modules.agent.ai import ToolCall, ToolSpec, ToolStep
-from app.modules.agent.steps import ALLOWED_TOOLS, Step
 from app.modules.inbox import service as inbox_service
 from app.modules.inbox.schemas import BookingDetailsIn
 
@@ -65,9 +64,9 @@ TOOLS: tuple[ToolSpec, ...] = (
 )
 
 
-def tools_for(step: Step) -> tuple[ToolSpec, ...]:
-    """The tools the AI is offered at this step, in TOOLS order."""
-    return tuple(tool for tool in TOOLS if tool.name in ALLOWED_TOOLS[step])
+def tools_for(allowed: frozenset[str]) -> tuple[ToolSpec, ...]:
+    """The tools the AI is offered (allowed: BookingFlow.allowed_tools), in TOOLS order."""
+    return tuple(tool for tool in TOOLS if tool.name in allowed)
 
 
 @dataclass(frozen=True)
@@ -83,7 +82,7 @@ class ToolOutcome:
 
 def run_tool(conversation_id: uuid.UUID, call: ToolCall, allowed: frozenset[str]) -> ToolOutcome:
     """Run one tool call in its own transaction. The caller is inside the chat's tenant_scope.
-    allowed: the tool names the chat's step allows (steps.ALLOWED_TOOLS[step]).
+    allowed: the tool names the chat's step allows (BookingFlow.allowed_tools).
 
     A ToolStep with is_error=True means the CALL was wrong (not allowed now, unknown tool, bad
     arguments). A field error inside save_booking_details is a normal result: the model must read it."""

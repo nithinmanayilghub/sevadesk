@@ -36,7 +36,6 @@ from app.core.tenancy import tenant_scope
 from app.modules.agent.ai import AIModel
 from app.modules.agent.context import read_facts
 from app.modules.agent.metered import NoAIReply
-from app.modules.agent.steps import current_step
 from app.modules.agent.turn import TurnRecord, run_turn
 from app.modules.inbox import service as inbox_service
 from app.modules.inbox.schemas import MessageOut
@@ -133,7 +132,7 @@ def _answer_locked(
         since = datetime.now(UTC) - CHAT_LIMIT_WINDOW
         over_limit = inbox_service.agent_replies_since(session, conversation_id, since) >= MAX_AGENT_REPLIES_PER_CHAT
 
-    step = current_step(facts.missing)
+    step = facts.flow.step
     record = TurnRecord(step_before=step, step_after=step)
     if over_limit:
         return _turn_finished(record, "chat_limit")
