@@ -45,7 +45,18 @@ class TurnFacts:
 
 def as_turns(history: list[MessageOut]) -> list[Turn]:
     # The Customer on one side; the Agent, a team member, or the system on the other.
-    return [Turn("customer" if m.author_type == "customer" else "business", m.body) for m in history]
+    return [Turn("customer" if m.author_type == "customer" else "business", _turn_text(m)) for m in history]
+
+
+# What the AI reads for a tapped Accept chip (Story 6.5 review). The saved body is the chip's label
+# ("Accept ₹499"), which holds the Price: the model must never see it, not even in the history.
+TAPPED_ACCEPT_TEXT = "(tapped the Accept button)"
+
+
+def _turn_text(message: MessageOut) -> str:
+    if message.author_type == "customer" and _price_chip(message) is not None:
+        return TAPPED_ACCEPT_TEXT
+    return message.body
 
 
 def cap_history(turns: list[Turn]) -> list[Turn]:
@@ -78,7 +89,7 @@ def read_facts(session: Session, conversation_id: uuid.UUID, history: list[Messa
             quote=_open_quote(session, conversation_id),
         ),
         open_days=[(_WEEKDAYS[day.weekday()], hours[day] is not None) for day in days],
-        tapped_quote_id=_tapped_quote_id(history),
+        tapped_quote_id=tapped_quote_id(history),
     )
 
 
@@ -88,13 +99,24 @@ def _open_quote(session: Session, conversation_id: uuid.UUID) -> QuoteOut | None
     return None if service_id is None else bookings_service.current_quote(session, conversation_id, service_id)
 
 
-def _tapped_quote_id(history: list[MessageOut]) -> uuid.UUID | None:
-    """The quote id of an Accept chip on the newest Message, if it is the Customer's tap.
-    Only the newest Message counts: an older tap was already handled by an older turn."""
-    newest = history[-1] if history else None
-    if newest is None or newest.author_type != "customer":
-        return None
-    return next((chip.quote_id for chip in newest.actions if isinstance(chip, PriceChip)), None)
+def tapped_quote_id(history: list[MessageOut]) -> uuid.UUID | None:
+    """The quote id of the newest Accept tap in this turn's Customer Messages, or None.
+
+    This turn answers every Customer Message since the last Business-side Message, so a tap
+    followed fast by typed text ("ok") still counts. A tap before a Business-side Message was
+    already answered by an older turn, so the search stops there."""
+    for message in reversed(history):
+        if message.author_type != "customer":
+            return None
+        price = _price_chip(message)
+        if price is not None:
+            return price.quote_id
+    return None
+
+
+def _price_chip(message: MessageOut) -> PriceChip | None:
+    """The Accept chip a Customer Message carries (copied by inbox from our own reply), or None."""
+    return next((chip for chip in message.actions if isinstance(chip, PriceChip)), None)
 
 
 def system_prompt(facts: TurnFacts, flow: BookingFlow) -> str:

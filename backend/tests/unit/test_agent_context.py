@@ -1,9 +1,20 @@
 # Unit tests for the turn's facts (story 6.11, AR-13): the history cap and the system prompt.
 # read_facts itself needs a database: tests/integration/test_agent_facts.py.
 # The flow's own blanks (step, missing, Services) are tested in test_agent_flow.py.
+import uuid
+
 from app.modules.agent.ai import Turn
-from app.modules.agent.context import HISTORY_CHAR_LIMIT, TurnFacts, cap_history, system_prompt
+from app.modules.agent.context import (
+    HISTORY_CHAR_LIMIT,
+    TAPPED_ACCEPT_TEXT,
+    TurnFacts,
+    as_turns,
+    cap_history,
+    system_prompt,
+    tapped_quote_id,
+)
 from app.modules.agent.flow import BookingFlow, ServiceFact
+from app.modules.inbox.schemas import MessageOut, PriceChip
 
 FAN = ServiceFact("s1", "Fan repair")
 
@@ -53,3 +64,39 @@ def test_system_prompt_follows_the_flow_it_is_given():
     text = system_prompt(facts(), flow(missing=()))
     assert "Current step: price" in text
     assert "Still missing: none" in text
+
+
+# ---------------------------------------------------------------- Price chip taps (Story 6.5 review)
+QUOTE_ID = uuid.uuid4()
+ACCEPT = PriceChip(type="price", quote_id=QUOTE_ID, label="Accept ₹499")
+
+
+def msg(seq: int, author: str, body: str, actions=()) -> MessageOut:
+    return MessageOut(
+        seq=seq,
+        author_type=author,
+        body=body,
+        lang="en",
+        client_message_id=None,
+        actions=list(actions),
+        created_at="2026-12-07T10:00:00Z",
+    )
+
+
+def test_tapped_price_message_reaches_the_ai_without_the_amount():
+    # Behaviour: the model never sees the Price, not even in the chat history (AR-13).
+    turns = as_turns([msg(1, "agent", "Please check the price."), msg(2, "customer", "Accept ₹499", [ACCEPT])])
+    assert turns[-1] == Turn("customer", TAPPED_ACCEPT_TEXT)
+    assert "499" not in TAPPED_ACCEPT_TEXT
+
+
+def test_tap_then_typed_text_still_counts():
+    # Behaviour: a tap followed fast by "ok" is one turn; the tap is not lost.
+    history = [msg(1, "agent", "Price?"), msg(2, "customer", "Accept ₹499", [ACCEPT]), msg(3, "customer", "ok")]
+    assert tapped_quote_id(history) == QUOTE_ID
+
+
+def test_tap_before_a_business_message_does_not_count():
+    # Behaviour: a tap already answered by an older turn is not used again.
+    history = [msg(1, "customer", "Accept ₹499", [ACCEPT]), msg(2, "agent", "Thanks"), msg(3, "customer", "ok")]
+    assert tapped_quote_id(history) is None

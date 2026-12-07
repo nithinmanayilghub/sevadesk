@@ -445,6 +445,9 @@ def quote_price(session: Session, conversation_id: uuid.UUID, service_id: uuid.U
        deactivated after a quote gets no Price chip.
     2. An unexpired quote for this chat and Service already exists: give it again. So a
        Customer who asks twice sees the same Price, and the table does not fill up.
+       This check-then-insert is safe because only ONE Agent turn runs per chat at a time (the
+       Redis lock in agent/reply.py). If that lock ever expired mid-turn, two turns could make two
+       quotes; the older chip would then accept nothing, and the next turn shows the newest one.
     3. Else a new quote with the Service's Price NOW, open for QUOTE_TTL.
     No commit here: the Agent's short transaction owns it.
     """

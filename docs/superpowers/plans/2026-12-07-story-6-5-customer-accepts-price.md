@@ -187,6 +187,12 @@ Frontend: in PowerShell, `cd frontend; npx vitest run <path>`.
 
 Turn order in `run_turn` (before AI call 1): (a) tapped chip is `type == "price"` → `accept_tapped`; (b) `flow = flow.with_quote(...)`; (c) `flow.step == "price"` and no quote → `ensure_quote`. After a tool save (`flow.after_save`): same check. `record.step_after` and `flow.chips()` use the final flow. `read_facts` puts the quote into `facts.flow`, so `reply._answer_locked` needs no change.
 
+> **As built (differs from the Interfaces above):**
+> - `accept_tapped` and `ensure_quote` became ONE function, `quotes.settle_quote(conversation_id, flow, tapped_quote_id) -> BookingFlow`, with private `_accept` and `_make_quote`. A tap accepts only when `tapped_quote_id` equals `flow.quote.quote_id` (the chat's current open quote): stricter than "any tapped Price chip".
+> - `TurnFacts.tapped` became `tapped_quote_id: uuid.UUID | None`, found by `context.tapped_quote_id(history)`: the newest Accept tap among the Customer Messages since the last Business-side Message (so a tap then a quick "ok" still counts).
+> - Whole-branch review fixes: `after_save` drops the quote (a save may change the Service); `as_turns` shows a tapped Accept as `TAPPED_ACCEPT_TEXT`, so the Price never reaches the model through the history; inbox saves a copied chip's own label as the body; `ChipRef.index` has no upper bound (any index past the chips is plain text, 201).
+> - Task 2's `_tapped_chip(messages, conversation_id, chip)` reads `newest_seqs` itself.
+
 `reply.v4.md` = v3 plus, replacing the "At step price" line:
 - At step price: all details are saved. The Customer sees the Price under your reply, with an Accept button and a No button. Ask them to check the Price and tap Accept to go on. Never write the Price or any amount yourself.
 - If the Customer says no, asks for a lower price, or asks about the price: do not change the Price and do not promise a discount. Say the team can answer price questions, and offer to connect them to the team. If they agree, call hand_off.

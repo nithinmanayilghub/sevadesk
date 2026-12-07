@@ -87,3 +87,19 @@ def test_tap_with_bad_index_or_seq_is_plain_text(client, shop, chip):
     response = client.post(messages_url(shop.slug), json=body)
     assert response.status_code == 201, response.text
     assert response.json()["actions"] == []
+
+
+def test_tap_saves_the_chips_own_label(priced_chat):
+    # Review fix: a crafted body cannot sit next to a real chip; the server saves the chip's label.
+    business_id, token, agent_seq = priced_chat
+    tapped = send(business_id, token, "Accept ₹1", ChipRef(seq=agent_seq, index=0))
+    assert tapped.body == "Accept ₹499"
+
+
+def test_index_above_nine_is_plain_text_too(client, shop):
+    # Review fix: any index past the chips is plain text (201), not a 422.
+    assert post(client, shop.slug).status_code == 201
+    body = {"body": "hi", "client_message_id": str(uuid.uuid4()), "chip": {"seq": 1, "index": 10}}
+    response = client.post(messages_url(shop.slug), json=body)
+    assert response.status_code == 201, response.text
+    assert response.json()["actions"] == []

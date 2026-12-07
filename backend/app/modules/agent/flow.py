@@ -87,8 +87,10 @@ class BookingFlow:
 
     def after_save(self, missing: list[str] | None) -> BookingFlow:
         """The flow after a save. missing: the save's REAL missing list; None = nothing was saved,
-        so nothing changes (story 6.11: the reply must match what really happened)."""
-        return self if missing is None else replace(self, missing=tuple(missing))
+        so nothing changes (story 6.11: the reply must match what really happened).
+        A save also drops the quote: it may have changed the Service, and a quote belongs to one
+        Service. The turn then reads the quote again for the Service chosen now (settle_quote)."""
+        return self if missing is None else replace(self, missing=tuple(missing), quote=None)
 
     def with_quote(self, quote: QuoteOut | None) -> BookingFlow:
         """The flow after code made or accepted a quote (Story 6.5)."""

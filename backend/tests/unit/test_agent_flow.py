@@ -159,3 +159,16 @@ def test_prompt_blanks_never_hold_the_price():
 def test_format_rupees(paise, text):
     # Behaviour: Indian digit groups (last 3, then 2s), no ".00" for whole rupees.
     assert format_rupees(paise) == text
+
+
+def test_save_drops_the_quote():
+    # Review fix: a save may change the Service, so the old quote no longer counts. settle_quote
+    # reads the quote again for the Service chosen now.
+    after = flow(missing=("service_id",), quote=quote(accepted=True)).after_save([])
+    assert after.quote is None
+    assert after.step == "price"
+
+
+def test_save_that_saved_nothing_keeps_the_quote():
+    before = flow(missing=(), quote=quote())
+    assert before.after_save(None) == before

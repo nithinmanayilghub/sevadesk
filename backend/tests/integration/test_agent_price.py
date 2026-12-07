@@ -23,6 +23,7 @@ from app.modules.agent.ai import ToolCall
 from app.modules.bookings import service as bookings_service
 from app.modules.bookings.models import PriceQuote
 from app.modules.business import service as business_service
+from app.modules.business.models import Service
 from app.modules.inbox.schemas import ChipRef
 from app.modules.inbox.service import AGENT_FALLBACK_TEXT
 
@@ -162,3 +163,30 @@ def test_quote_db_error_is_tool_failed(chat, monkeypatch, caplog):
     assert system_bodies(chat) == [AGENT_FALLBACK_TEXT]
     assert fallback_reasons(caplog) == ["tool_failed"]
     assert quotes(chat) == []
+
+
+def test_new_service_this_turn_gets_its_own_price(chat):
+    # Review fix: Service A had a quote; the Owner turns A off; the Customer picks B in this turn.
+    # The reply shows B's Price, never A's old chip.
+    chat.send("That is all")
+    save_all_details(chat)
+    chat.answer(1)
+    [old] = quotes(chat)
+    with Session(get_engine()) as session, session.begin():
+        session.get(Service, old.service_id).is_active = False
+    other = add_service(chat.business_id, "Fan repair")  # 49900 paise too, so the label is the same
+    chat.send("Fan repair then")
+    chat.answer(newest(chat).seq, FakeAI(script=[ToolCall("c1", "save_booking_details", {"service_id": other})]))
+    old_row, new_row = quotes(chat)
+    assert str(new_row.service_id) == other
+    assert newest(chat).actions == [price_chip(new_row.id), NO_CHIP]
+
+
+def test_tap_then_quick_typed_text_still_accepts(chat):
+    # Review fix: Accept, then "ok" before the job runs: one turn answers both, and the tap counts.
+    at_price(chat)
+    chat.send("Accept ₹499", chip=ChipRef(seq=newest(chat).seq, index=0))
+    chat.send("ok")
+    chat.answer(newest(chat).seq)
+    [quote] = quotes(chat)
+    assert quote.accepted_at is not None

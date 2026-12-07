@@ -424,6 +424,9 @@ def receive_message(session: Session, channel: Channel, data: ChatSendIn) -> tup
 
     # 4. A chip tap: copy the real chip from our own saved Agent reply (Story 6.5, AR-13).
     actions = _tapped_chip(messages, conversation.id, data.chip)
+    # A copied chip also gives the text: its own label. So a crafted body ("Accept ₹1") can never
+    # sit next to a real chip, and the team reads exactly what the Customer tapped.
+    body = actions[0]["label"] if actions else data.body
 
     # 5. Save it with the next number, and tell open screens.
     saved = _append(
@@ -431,8 +434,8 @@ def receive_message(session: Session, channel: Channel, data: ChatSendIn) -> tup
         conversation,
         Message(
             author_type="customer",
-            body=data.body,
-            lang=detect_lang(data.body),
+            body=body,
+            lang=detect_lang(body),
             client_message_id=data.client_message_id,
             actions=actions,
         ),

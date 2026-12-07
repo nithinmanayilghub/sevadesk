@@ -98,12 +98,12 @@ class ChipRef(BaseModel):
     """Which chip the Customer tapped: the Agent Message (seq) and its place in the row (index).
 
     Only these two numbers come from the browser. inbox copies the real chip from its own saved
-    Message, so a forged quote_id or Price can never get in (AR-13). index le=9: no reply has
-    more than a few chips, and a small bound keeps junk out.
+    Message, so a forged quote_id or Price can never get in (AR-13). No upper bound on index:
+    _tapped_chip checks the range, and any index past the chips is plain text, not an error.
     """
 
     seq: int = Field(ge=1)
-    index: int = Field(ge=0, le=9)
+    index: int = Field(ge=0)
 
 
 class ChatSendIn(SendMessageIn):
