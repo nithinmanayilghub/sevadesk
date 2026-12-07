@@ -20,6 +20,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Any
 
 from opentelemetry import trace
 from pydantic_core import PydanticCustomError
@@ -48,6 +49,8 @@ from app.modules.inbox.schemas import (
     DETAIL_FIELDS,
     BookingDetailsIn,
     BookingDetailsStatus,
+    ChatSendIn,
+    ChipRef,
     ConversationBookingIn,
     ConversationStateOut,
     CustomerOut,
@@ -261,6 +264,14 @@ def missing_booking_details(session: Session, conversation_id: uuid.UUID) -> lis
     return [field for field in DETAIL_FIELDS if not have[field]]
 
 
+def chosen_service_id(session: Session, conversation_id: uuid.UUID) -> uuid.UUID | None:
+    """The Service saved for this chat, or None (Story 6.5). The Agent asks bookings for its quote.
+
+    It may be a Service that was turned off since: missing_booking_details then lists
+    service_id again, so the chat goes back to the collect step and no Price is shown."""
+    return ConversationRepository(session).get_or_raise(conversation_id).service_id
+
+
 def _is_active_service(session: Session, service_id: uuid.UUID) -> bool:
     try:
         business_service.get_active_service(session, service_id)
@@ -390,7 +401,7 @@ def _save_phone(session: Session, conversation: Conversation, raw: str) -> str |
     return None
 
 
-def receive_message(session: Session, channel: Channel, data: SendMessageIn) -> tuple[MessageOut, ReplyJob | None]:
+def receive_message(session: Session, channel: Channel, data: ChatSendIn) -> tuple[MessageOut, ReplyJob | None]:
     """Save one Customer Message, or return it if this client_message_id was already saved.
 
     Also returns the agent_reply job to enqueue after the commit, or None when no reply is owed
@@ -411,7 +422,10 @@ def receive_message(session: Session, channel: Channel, data: SendMessageIn) -> 
     if wait is not None:
         raise TooManyMessages(retry_after=wait)  # the rollback undoes anything step 1 made
 
-    # 4. Save it with the next number, and tell open screens.
+    # 4. A chip tap: copy the real chip from our own saved Agent reply (Story 6.5, AR-13).
+    actions = _tapped_chip(messages, conversation.id, data.chip)
+
+    # 5. Save it with the next number, and tell open screens.
     saved = _append(
         session,
         conversation,
@@ -420,10 +434,33 @@ def receive_message(session: Session, channel: Channel, data: SendMessageIn) -> 
             body=data.body,
             lang=detect_lang(data.body),
             client_message_id=data.client_message_id,
+            actions=actions,
         ),
     )
-    # 5. Ask the Agent for a reply, if the Agent has this chat (AR-12).
+    # 6. Ask the Agent for a reply, if the Agent has this chat (AR-12).
     return saved, _reply_job(conversation, messages.newest_seqs(conversation.id))
+
+
+def _tapped_chip(messages: MessageRepository, conversation_id: uuid.UUID, chip: ChipRef | None) -> list[dict[str, Any]]:
+    """The chip the Customer tapped, copied from OUR saved Agent reply. [] when it is not valid.
+
+    The browser sends only seq + index, never the chip itself. So a forged quote_id or Price
+    cannot get in: we copy only what the server saved (AR-13). The tap counts only when:
+    - the Message at seq is an Agent reply,
+    - it is the newest Business-side Message (a newer Agent, team, or system Message makes
+      its chips stale: the chat has moved on), and
+    - index points at one of its chips.
+    Anything else (a stale or forged tap) is not an error: the Message is saved as plain text.
+    The caller holds the Conversation row lock, so no reply can be saved in between.
+    """
+    if chip is None:
+        return []
+    row = messages.by_seq(conversation_id, chip.seq)
+    if row is None or row.author_type != "agent":
+        return []
+    if chip.seq != messages.newest_seqs(conversation_id).reply or chip.index >= len(row.actions):
+        return []
+    return [row.actions[chip.index]]
 
 
 def _append(session: Session, conversation: Conversation, message: Message) -> MessageOut:

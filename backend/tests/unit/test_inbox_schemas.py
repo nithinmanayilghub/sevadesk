@@ -3,10 +3,18 @@
 import uuid
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from pydantic_core import PydanticCustomError
 
-from app.modules.inbox.schemas import PhoneBookingIn, SendMessageIn, detect_lang, normalize_phone
+from app.modules.inbox.schemas import (
+    ActionChip,
+    ChatAction,
+    PhoneBookingIn,
+    PriceChip,
+    SendMessageIn,
+    detect_lang,
+    normalize_phone,
+)
 
 
 def body_error(body: str) -> str:
@@ -142,3 +150,14 @@ def test_empty_service_or_time_says_what_to_pick(changes, message):
     # Regression (story 5.2 review): "Book" before picking showed Pydantic's raw text
     # ("Input should be a valid UUID, invalid length: ..."), which a shop owner cannot read.
     assert phone_in_error(**changes) == message
+
+
+def test_chat_action_union_picks_by_type():
+    # Behaviour: the "type" field picks the chip class; a price chip without its quote_id is refused.
+    read = TypeAdapter(ChatAction).validate_python
+    quote_id = uuid.uuid4()
+    price = read({"type": "price", "quote_id": str(quote_id), "label": "Accept ₹499"})
+    assert price == PriceChip(type="price", quote_id=quote_id, label="Accept ₹499")
+    assert read({"type": "action", "action": "no", "label": "No"}) == ActionChip(type="action", action="no", label="No")
+    with pytest.raises(ValidationError):
+        read({"type": "price", "label": "Accept ₹499"})

@@ -306,3 +306,17 @@ def test_phone_saved_by_an_overlapping_job_is_not_an_error(sign_up_owner, monkey
     assert status.saved == ["phone"]
     assert status.errors == {}
     assert chat_rows(chat)[1].id == known_id
+
+
+def test_chosen_service_id_is_the_saved_service(sign_up_owner):
+    # Behaviour (Story 6.5): the Agent learns which Service the chat chose; None before a choice.
+    _, business_id, service_id = make_shop(sign_up_owner)
+    chat = new_chat(business_id)
+
+    def chosen() -> uuid.UUID | None:
+        with Session(get_engine()) as session, tenant_scope(business_id):
+            return inbox_service.chosen_service_id(session, chat)
+
+    assert chosen() is None
+    save(business_id, chat, service_id=str(service_id))
+    assert chosen() == service_id

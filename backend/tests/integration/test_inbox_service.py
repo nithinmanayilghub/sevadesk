@@ -15,13 +15,13 @@ from app.core.tokens import new_token
 from app.modules.inbox import poll, service
 from app.modules.inbox.models import Conversation, Customer, Message, VisitorToken
 from app.modules.inbox.repository import ConversationRepository
-from app.modules.inbox.schemas import MessageOut, SendMessageIn
+from app.modules.inbox.schemas import ChatSendIn, MessageOut
 from app.modules.inbox.webchat import WebchatChannel
 
 
 def send(business_id: uuid.UUID, token: str, body: str = "Fan not working", client_id: uuid.UUID | None = None):
     """One send, as one request would do it: its own transaction, inside the Business."""
-    data = SendMessageIn(body=body, client_message_id=client_id or uuid.uuid4())
+    data = ChatSendIn(body=body, client_message_id=client_id or uuid.uuid4())
     with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
         message, _ = service.receive_message(session, WebchatChannel(token), data)
         return message
@@ -239,7 +239,7 @@ def test_another_channel_needs_no_service_change(sign_up_owner):
     channel = FakeChannel()
     for body in ("one", "two"):
         with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
-            service.receive_message(session, channel, SendMessageIn(body=body, client_message_id=uuid.uuid4()))
+            service.receive_message(session, channel, ChatSendIn(body=body, client_message_id=uuid.uuid4()))
     with Session(get_engine()) as session, tenant_scope(business_id):
         answer = poll.poll_conversation(session, channel.find_conversation(session), 0)
         assert [m.body for m in answer.messages] == ["one", "two"]
