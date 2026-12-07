@@ -28,7 +28,7 @@ from app.modules.agent.metered import NoAIReply, metered_reply
 from app.modules.agent.pricing import cost_micro_usd
 from app.modules.agent.prompts import REPLY_PROMPT
 from app.modules.agent.steps import ALLOWED_TOOLS, Step, chips_for, current_step
-from app.modules.agent.tools import run_tool, tools_for
+from app.modules.agent.tools import TOOLS, run_tool, tools_for
 
 # Read at call time, so tests can change it.
 FINAL_RESERVE_SECONDS = 3.0
@@ -94,7 +94,8 @@ def run_turn(
         # The adapters refuse this too. Checked here as well, so the limit never depends on every
         # adapter getting it right.
         raise NoAIReply("ai_failed")
-    record.tool = acted.tool_call.name
+    known = {tool.name for tool in TOOLS}
+    record.tool = acted.tool_call.name if acted.tool_call.name in known else "unknown"
     if acted.tool_call.name == "hand_off":
         raise NoAIReply("hand_off")  # inbox sends the Handoff copy; a person takes the chat
     try:

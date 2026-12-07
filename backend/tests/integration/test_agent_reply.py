@@ -549,3 +549,14 @@ def test_tool_not_allowed_in_the_turn_still_gets_a_reply(chat):
     assert ai.may_call_tools == [True, False]
     assert ai.offered == [["hand_off"], ["hand_off"]]
     assert chat.agent_bodies() == ["Fake reply: My new phone is 98765 43210"]
+
+
+def test_turn_log_hides_a_made_up_tool_name(chat, caplog):
+    # Regression: a tool name the AI made up never reaches the logs (AD-13).
+    chat.send("Hi")
+    ai = FakeAI(script=[ToolCall("c1", "Fake Tool", {})])
+    with caplog.at_level(logging.INFO):
+        chat.answer(1, ai)
+    [line] = turn_lines(caplog)
+    assert line.tool == "unknown"
+    assert line.outcome == "replied"
