@@ -23,7 +23,7 @@ def test_message_text_never_reaches_tempo(chat, spans, monkeypatch):
     # Langfuse got the generation, in the job's trace, with the phone number masked.
     (generation,) = [s for s in exporter.get_finished_spans() if s.name == "agent_reply"]
     assert generation.context.trace_id == job.get_span_context().trace_id
-    assert "98765" not in str(dict(generation.attributes))
+    assert "98765 43210" not in str(dict(generation.attributes))
     # Tempo's side has no Langfuse span and no Langfuse attribute.
     tempo = spans.finished()
     assert tempo, "the job span should be recorded"

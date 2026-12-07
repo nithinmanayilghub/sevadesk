@@ -74,7 +74,7 @@ def test_generation_records_model_version_usage_cost(traced):
 def test_generation_input_is_masked(traced):
     traced(StubAI(AIReply("ok", 1, 1)), [Turn("customer", PHONE_TEXT)])
     span = generation(traced.exporter)
-    assert "98765" not in all_text(span)
+    assert "98765 43210" not in all_text(span)
     assert "[PHONE]" in span.attributes["langfuse.observation.input"]
 
 
@@ -96,7 +96,7 @@ def test_failed_call_is_recorded_as_error(traced):
     assert span.attributes["langfuse.observation.level"] == "ERROR"
     assert json.loads(span.attributes["langfuse.observation.usage_details"]) == {"input": 50, "output": 0}
     assert "Customer said" not in all_text(span)
-    assert "98765" not in all_text(span)
+    assert "98765 43210" not in all_text(span)
 
 
 @pytest.mark.parametrize("public_key", [None, ""], ids=["no_key", "blank_key"])
@@ -126,7 +126,8 @@ def test_logs_cost_without_text(traced, caplog, ai, outcome):
     assert (record.input_tokens, record.output_tokens) == (3, 2)
     assert record.cost_usd == pytest.approx(3 * 0.10 / 1e6 + 2 * 0.50 / 1e6)
     assert record.latency_ms >= 0
-    assert all("98765" not in str(vars(r)) for r in caplog.records)
+    # The whole phone: "98765" alone also matches a random thread id in the record.
+    assert all("98765 43210" not in str(vars(r)) for r in caplog.records)
 
 
 def test_blank_secret_key_means_off(monkeypatch):

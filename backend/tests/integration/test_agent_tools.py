@@ -102,7 +102,8 @@ def test_tool_call_leaves_no_pii_in_logs_or_spans(sign_up_owner, spans, caplog):
         call(business_id, chat, "save_booking_details", phone="98765 43210", address="Flat 4, MG Road")
     logged = caplog.text + " ".join(str(record.__dict__) for record in caplog.records)
     traced = " ".join(str(dict(span.attributes)) + str(span.events) for span in spans.finished())
-    for secret in ("98765", "MG Road"):
+    # The whole phone, as typed and as stored: "98765" alone also matches a random thread id.
+    for secret in ("98765 43210", "9876543210", "MG Road"):
         assert secret not in logged
         assert secret not in traced
     assert any(getattr(record, "tool", None) == "save_booking_details" for record in caplog.records)
