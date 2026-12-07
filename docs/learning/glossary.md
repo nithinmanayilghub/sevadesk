@@ -283,3 +283,8 @@ Plain-word meanings. Newest terms at the bottom.
 - **Arrange, Act, Assert** - The three parts of a test: build the world, do one action, check the result.
 - **False pass** - A test that passes for the wrong reason, so it would also pass without the fix. Always watch a new test fail first.
 - **pytest fixture** - A helper object pytest gives to a test when the test names it as a parameter, for example `caplog` (catches log lines) or `chat` (our ready-made Business and visitor).
+- **Price quote** - One Price that the shop's code showed in one chat, for one Service (Story 6.5). Code copies it from the Service Price, so a later Price change does not change it. It lasts 24 hours. Only a chip tap accepts it.
+- **Chip reference (ChipRef)** - What the browser sends for a chip tap: the number of the Agent message (`seq`) and the chip's place under it (`index`). Never the chip itself, so the Customer cannot fake a quote or a Price.
+- **Discriminated union** - One type that can be one of several shapes, where one field (here `type`) says which shape it is. Pydantic reads that field first, then checks only that shape.
+- **ON DELETE CASCADE** - A database rule on a link: when the parent row is deleted, the database deletes the child rows too. A quote goes away with its chat.
+- **TTL (time to live)** - How long something stays valid before it expires. A quote's TTL is 24 hours.

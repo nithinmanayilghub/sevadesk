@@ -14,7 +14,7 @@ from app.modules.agent.context import (
     tapped_quote_id,
 )
 from app.modules.agent.flow import BookingFlow, ServiceFact
-from app.modules.inbox.schemas import MessageOut, PriceChip
+from app.modules.inbox.schemas import ActionChip, MessageOut, PriceChip
 
 FAN = ServiceFact("s1", "Fan repair")
 
@@ -99,4 +99,11 @@ def test_tap_then_typed_text_still_counts():
 def test_tap_before_a_business_message_does_not_count():
     # Behaviour: a tap already answered by an older turn is not used again.
     history = [msg(1, "customer", "Accept ₹499", [ACCEPT]), msg(2, "agent", "Thanks"), msg(3, "customer", "ok")]
+    assert tapped_quote_id(history) is None
+
+
+def test_no_tap_is_not_an_accept():
+    # Behaviour: a "No" tap is not an accept: only a Price chip carries a quote id.
+    no = ActionChip(type="action", action="no", label="No")
+    history = [msg(1, "agent", "Price?"), msg(2, "customer", "No", [no])]
     assert tapped_quote_id(history) is None
