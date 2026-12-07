@@ -162,7 +162,7 @@ def test_ai_failure_logs_the_class_name_only(slots, langfuse, caplog):
     assert slots.taken == [BUSINESS]  # a failed call still counts: the provider may bill it
     failed = [r for r in caplog.records if r.getMessage() == "agent reply failed"]
     assert len(failed) == 1 and failed[0].error == "NotFoundError"
-    assert "98765" not in caplog.text
+    assert "98765 43210" not in caplog.text
 
 
 GUARDED_CALLS = ("take_ai_call(", "reserve_spend(", "settle_spend(", "traced_reply(")

@@ -518,7 +518,10 @@ def test_turn_log_has_no_customer_text(chat, caplog):
         chat.answer(1, FakeAI(script=[ToolCall("c1", "save_booking_details", {"name": "Zorawar"})]))
     [line] = turn_lines(caplog)
     assert "Zorawar" not in str(line.__dict__)
-    assert "98765" not in str(line.__dict__)
+    # Look for the whole phone, as typed and as stored. "98765" alone also matches a random
+    # thread id in the log record (CI failed on thread 131598765761024).
+    for phone in ("98765 43210", "9876543210"):
+        assert phone not in str(line.__dict__)
 
 
 # ---------------------------------------------------------------- review fixes (story 6.11)
