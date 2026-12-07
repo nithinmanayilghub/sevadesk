@@ -5,6 +5,8 @@
 # Every read goes through a front door (inbox.service, business.service), and only for THIS
 # Conversation: never the stored name or chats of a Customer matched by phone (AR-10).
 # Services carry an id and a name only, never a Price; open days say open or closed, never times.
+# Story 6.5: the open Price quote goes into the flow (for the step and the Price chip only, never
+# the prompt), and the quote id of a tapped Accept chip goes into the facts.
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
@@ -14,9 +16,11 @@ from sqlalchemy.orm import Session
 from app.modules.agent.ai import Turn
 from app.modules.agent.flow import BookingFlow, ServiceFact
 from app.modules.agent.prompts import REPLY_PROMPT
+from app.modules.bookings import service as bookings_service
+from app.modules.bookings.schemas import QuoteOut
 from app.modules.business import service as business_service
 from app.modules.inbox import service as inbox_service
-from app.modules.inbox.schemas import MessageOut
+from app.modules.inbox.schemas import MessageOut, PriceChip
 
 # The most characters of chat history the AI sees (on top of inbox's 30-Message limit). It keeps
 # the prompt, and so the monthly-budget reserve, small. 8000 characters is about 2000 English tokens.
@@ -28,12 +32,15 @@ _WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 @dataclass(frozen=True)
 class TurnFacts:
     """What the Agent knows at the start of a turn. turns: the capped chat history.
-    flow: where the booking stands (agent/flow.py). open_days: (weekday, open)."""
+    flow: where the booking stands (agent/flow.py). open_days: (weekday, open).
+    tapped_quote_id: the quote of the Accept chip the Customer tapped in their newest Message, or
+    None. inbox copied that chip from our own saved reply, so the browser could not forge it."""
 
     business_name: str
     turns: list[Turn]
     flow: BookingFlow
     open_days: list[tuple[str, bool]]
+    tapped_quote_id: uuid.UUID | None = None
 
 
 def as_turns(history: list[MessageOut]) -> list[Turn]:
@@ -68,9 +75,26 @@ def read_facts(session: Session, conversation_id: uuid.UUID, history: list[Messa
             services=tuple(
                 ServiceFact(str(s.service_id), s.name) for s in business_service.list_active_services(session)
             ),
+            quote=_open_quote(session, conversation_id),
         ),
         open_days=[(_WEEKDAYS[day.weekday()], hours[day] is not None) for day in days],
+        tapped_quote_id=_tapped_quote_id(history),
     )
+
+
+def _open_quote(session: Session, conversation_id: uuid.UUID) -> QuoteOut | None:
+    """The open quote for the chat's chosen Service, or None (no Service yet, or no open quote)."""
+    service_id = inbox_service.chosen_service_id(session, conversation_id)
+    return None if service_id is None else bookings_service.current_quote(session, conversation_id, service_id)
+
+
+def _tapped_quote_id(history: list[MessageOut]) -> uuid.UUID | None:
+    """The quote id of an Accept chip on the newest Message, if it is the Customer's tap.
+    Only the newest Message counts: an older tap was already handled by an older turn."""
+    newest = history[-1] if history else None
+    if newest is None or newest.author_type != "customer":
+        return None
+    return next((chip.quote_id for chip in newest.actions if isinstance(chip, PriceChip)), None)
 
 
 def system_prompt(facts: TurnFacts, flow: BookingFlow) -> str:

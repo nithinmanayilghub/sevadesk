@@ -15,13 +15,19 @@ from app.core.tokens import new_token
 from app.modules.inbox import poll, service
 from app.modules.inbox.models import Conversation, Customer, Message, VisitorToken
 from app.modules.inbox.repository import ConversationRepository
-from app.modules.inbox.schemas import ChatSendIn, MessageOut
+from app.modules.inbox.schemas import ChatSendIn, ChipRef, MessageOut
 from app.modules.inbox.webchat import WebchatChannel
 
 
-def send(business_id: uuid.UUID, token: str, body: str = "Fan not working", client_id: uuid.UUID | None = None):
+def send(
+    business_id: uuid.UUID,
+    token: str,
+    body: str = "Fan not working",
+    client_id: uuid.UUID | None = None,
+    chip: ChipRef | None = None,
+):
     """One send, as one request would do it: its own transaction, inside the Business."""
-    data = ChatSendIn(body=body, client_message_id=client_id or uuid.uuid4())
+    data = ChatSendIn(body=body, client_message_id=client_id or uuid.uuid4(), chip=chip)
     with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
         message, _ = service.receive_message(session, WebchatChannel(token), data)
         return message
