@@ -17,14 +17,12 @@
 # Limits, so a turn always ends on time and on budget:
 # - FINAL_RESERVE_SECONDS: when less time than this is left, call 1 has tools OFF: there would be
 #   no time left for the speak call.
-# - A database error in a tool (e.g. a lock wait over 2 s) ends the turn: FR-22 fallback.
+# - Every write is a code action (actions.run_action). A database error there (e.g. a lock wait
+#   over 2 s) ends the turn with the FR-22 fallback; a take-over mid-turn ends it with no reply.
 import time
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy.exc import SQLAlchemyError
-
-from app.core.errors import NotFound
 from app.modules.agent.ai import AIModel, AIReply, ToolStep
 from app.modules.agent.context import TurnFacts, system_prompt
 from app.modules.agent.flow import BookingFlow, Step
@@ -33,6 +31,7 @@ from app.modules.agent.pricing import cost_micro_usd
 from app.modules.agent.prompts import REPLY_PROMPT
 from app.modules.agent.quotes import settle_quote
 from app.modules.agent.tools import TOOLS, run_tool, tools_for
+from app.modules.inbox.schemas import ChatAction
 
 # Read at call time, so tests can change it.
 FINAL_RESERVE_SECONDS = 3.0
@@ -43,7 +42,7 @@ class TurnResult:
     """The turn's answer. text: never blank. actions: chips for the reply."""
 
     text: str
-    actions: list[dict[str, str]]
+    actions: list[ChatAction]
 
 
 @dataclass
@@ -68,10 +67,11 @@ def run_turn(
 ) -> TurnResult:
     """Act, then speak. The caller is inside the chat's tenant_scope, with NO transaction open
     (AR-4): the tool call opens its own short one. Raises NoAIReply (with a reason) when there is
-    no reply, like metered_reply; hand_off raises NoAIReply("hand_off")."""
+    no reply, like metered_reply; hand_off raises NoAIReply("hand_off"), and so does a code action
+    after a person took the chat."""
     # Code acts on the Price quote first (Story 6.5): a tapped Accept, or a new quote at price.
     # So call 1 already sees the step that follows (price -> slot after an accept).
-    flow = _settle_or_tool_failed(conversation_id, facts.flow, facts.tapped_quote_id)
+    flow = settle_quote(conversation_id, facts.flow, facts.tapped_chip)
     record.step_after = flow.step
     tools = tools_for(flow.allowed_tools)
 
@@ -105,20 +105,13 @@ def run_turn(
     record.tool = acted.tool_call.name if acted.tool_call.name in known else "unknown"
     if acted.tool_call.name == "hand_off":
         raise NoAIReply("hand_off")  # inbox sends the Handoff copy; a person takes the chat
-    try:
-        outcome = run_tool(conversation_id, acted.tool_call, flow.allowed_tools)
-    except SQLAlchemyError, NotFound:
-        # The tool's transaction already rolled back. NotFound: the chat was deleted mid-turn.
-        # No details: they could hold data (AD-13).
-        raise NoAIReply("tool_failed") from None
-    if outcome.stop:
-        # A person took the chat during this turn. No speak call: its reply would be dropped, and it
-        # costs money. inbox saves nothing (no reply is owed during a Handoff).
-        raise NoAIReply("hand_off")
+    # A person who took the chat during this turn ends it here (NoAIReply "hand_off"): no speak
+    # call, since its reply would be dropped and it costs money.
+    outcome = run_tool(conversation_id, acted.tool_call, flow.allowed_tools)
 
     # The flow again, from the save's real result (nothing saved: the flow stays as it was). A save
     # that completed the details reaches price: code makes the quote now, so this reply has the chips.
-    flow = _settle_or_tool_failed(conversation_id, flow.after_save(outcome.missing), None)
+    flow = settle_quote(conversation_id, flow.after_save(outcome.missing), None)
     record.step_after = flow.step
 
     # AI call 2: speak, tools off.
@@ -126,14 +119,3 @@ def run_turn(
     if spoken.tool_call is not None:
         raise NoAIReply("ai_failed")  # a second tool call: never run (at most 1 per turn)
     return TurnResult(spoken.text.strip(), flow.chips())
-
-
-def _settle_or_tool_failed(
-    conversation_id: uuid.UUID, flow: BookingFlow, tapped_quote_id: uuid.UUID | None
-) -> BookingFlow:
-    """settle_quote, with its database errors turned into the turn's tool_failed (FR-22 copy)."""
-    try:
-        return settle_quote(conversation_id, flow, tapped_quote_id)
-    except SQLAlchemyError, NotFound:
-        # Its transaction already rolled back. No details: they could hold data (AD-13).
-        raise NoAIReply("tool_failed") from None

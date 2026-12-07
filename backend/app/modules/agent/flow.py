@@ -12,10 +12,12 @@
 #
 # The step is DERIVED from saved data each turn, never stored (like reply_pending, AD-7): no column
 # to keep in sync, no migration. Pure code here: no database, so tests are fast and simple.
+import uuid
 from dataclasses import dataclass, replace
 from typing import Literal
 
 from app.modules.bookings.schemas import QuoteOut
+from app.modules.inbox.schemas import ActionChip, ChatAction, PriceChip, ServiceChip
 
 Step = Literal["collect", "price", "slot", "sent"]
 
@@ -33,7 +35,7 @@ ALLOWED_TOOLS: dict[Step, frozenset[str]] = {
 class ServiceFact:
     """One active Service, as the Agent may know it: id and name. Never a Price (AD-8)."""
 
-    service_id: str
+    service_id: uuid.UUID
     name: str
 
 
@@ -65,7 +67,7 @@ class BookingFlow:
         """The tool names the AI may ask for now."""
         return ALLOWED_TOOLS[self.step]
 
-    def chips(self) -> list[dict[str, str]]:
+    def chips(self) -> list[ChatAction]:
         """The chips (tap buttons) under the reply. Built by code, never by the AI (UX-DR9).
 
         - collect, Service still missing: one chip per Service. No Services -> no chips.
@@ -73,15 +75,15 @@ class BookingFlow:
           only which chip; inbox copies this chip back from the saved reply (AR-13).
         - anything else: no chips."""
         if self.step == "collect" and "service_id" in self.missing:
-            return [{"type": "service", "service_id": s.service_id, "label": s.name} for s in self.services]
+            return [ServiceChip(type="service", service_id=s.service_id, label=s.name) for s in self.services]
         if self.step == "price" and self.quote is not None:
             return [
-                {
-                    "type": "price",
-                    "quote_id": str(self.quote.quote_id),
-                    "label": f"Accept {format_rupees(self.quote.price_paise)}",
-                },
-                {"type": "action", "action": "no", "label": "No"},
+                PriceChip(
+                    type="price",
+                    quote_id=self.quote.quote_id,
+                    label=f"Accept {format_rupees(self.quote.price_paise)}",
+                ),
+                ActionChip(type="action", action="no", label="No"),
             ]
         return []
 

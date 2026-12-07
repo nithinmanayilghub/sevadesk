@@ -288,3 +288,5 @@ Plain-word meanings. Newest terms at the bottom.
 - **Discriminated union** - One type that can be one of several shapes, where one field (here `type`) says which shape it is. Pydantic reads that field first, then checks only that shape.
 - **ON DELETE CASCADE** - A database rule on a link: when the parent row is deleted, the database deletes the child rows too. A quote goes away with its chat.
 - **TTL (time to live)** - How long something stays valid before it expires. A quote's TTL is 24 hours.
+- **Code action** - A write that the Agent's CODE makes during a turn: the save tool, accepting a quote, making a quote (and the Booking Request in Story 6.6). Each one runs through `agent/actions.py` `run_action`: its own short transaction, a 2 s lock limit, and one way to fail (a person took the chat: no reply; a database error: the FR-22 copy).
+- **ChatTaken** - The inbox signal "the Agent no longer has this chat" (a person took it, or it was deleted). `lock_chat_for_agent` raises it. Every code action calls that check before it writes (FR-21).

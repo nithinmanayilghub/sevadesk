@@ -4,6 +4,7 @@
 import uuid
 
 import pytest
+from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 from tests.integration.booking_helpers import owner_actor
 from tests.integration.test_chat_messages import messages_url, post
@@ -12,7 +13,7 @@ from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
 from app.core.tokens import new_token
 from app.modules.inbox import service
-from app.modules.inbox.schemas import ChatSendIn, ChipRef, MessageOut, SendMessageIn
+from app.modules.inbox.schemas import ChatAction, ChatSendIn, ChipRef, MessageOut, SendMessageIn
 from app.modules.inbox.webchat import VISITOR_COOKIE, WebchatChannel
 
 PRICE_CHIP = {"type": "price", "quote_id": str(uuid.uuid4()), "label": "Accept ₹499"}
@@ -34,7 +35,8 @@ def conversation_of(business_id, token: str) -> uuid.UUID:
 def agent_reply(business_id, conversation_id, upto_seq: int, actions: list[dict] | None = None) -> int:
     """Save an Agent reply with these chips. Returns its seq."""
     with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
-        return service.save_agent_reply(session, conversation_id, upto_seq, "Fan repair is ₹499.", actions).seq
+        chips = [TypeAdapter(ChatAction).validate_python(action) for action in actions or []]
+        return service.save_agent_reply(session, conversation_id, upto_seq, "Fan repair is ₹499.", chips).seq
 
 
 @pytest.fixture

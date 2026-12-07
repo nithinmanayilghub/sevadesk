@@ -49,6 +49,7 @@ from app.modules.inbox.schemas import (
     DETAIL_FIELDS,
     BookingDetailsIn,
     BookingDetailsStatus,
+    ChatAction,
     ChatSendIn,
     ChipRef,
     ConversationBookingIn,
@@ -154,6 +155,25 @@ def _may_answer(conversation: Conversation | None, seqs: NewestSeqs, upto_seq: i
     return conversation is not None and reply_pending(conversation.state, seqs) and seqs.customer == upto_seq
 
 
+class ChatTaken(Exception):
+    """The Agent no longer has this chat: a person took it, or it was deleted (FR-21). Raised by
+    lock_chat_for_agent. The Agent's code action runner ends the turn with no reply: none is owed."""
+
+
+def lock_chat_for_agent(session: Session, conversation_id: uuid.UUID) -> Conversation:
+    """THE check before any Agent write (FR-21): lock the chat's row, then make sure the Agent
+    still has the chat. Raises ChatTaken when it does not, so the caller's whole transaction
+    rolls back and writes nothing.
+
+    The row lock makes check-and-write one step: a Take over waits for the same lock, so it cannot
+    slip in between. Lock order (AD-15): call it AFTER any capacity lock the write needs (the
+    capacity lock comes first, the Conversation row last)."""
+    conversation = ConversationRepository(session).lock(conversation_id)
+    if conversation is None or conversation.state != "agent":
+        raise ChatTaken()
+    return conversation
+
+
 def agent_history(session: Session, conversation_id: uuid.UUID, upto_seq: int) -> list[MessageOut] | None:
     """The chat the Agent should answer (the newest HISTORY_LIMIT Messages, oldest first), or
     None if the job for upto_seq must not answer. No lock: this is only an early check, so a
@@ -170,7 +190,7 @@ def save_agent_reply(
     conversation_id: uuid.UUID,
     upto_seq: int,
     body: str,
-    actions: list[dict[str, str]] | None = None,
+    actions: list[ChatAction] | None = None,
 ) -> MessageOut | None:
     """Save the Agent's reply, or None if it must be dropped (FR-21, AR-12).
 
@@ -181,7 +201,8 @@ def save_agent_reply(
     conversation = ConversationRepository(session).lock(conversation_id)
     if not _may_answer(conversation, MessageRepository(session).newest_seqs(conversation_id), upto_seq):
         return None
-    message = Message(author_type="agent", body=body, lang=detect_lang(body), actions=actions or [])
+    saved_actions = [action.model_dump(mode="json") for action in actions or []]
+    message = Message(author_type="agent", body=body, lang=detect_lang(body), actions=saved_actions)
     return _append(session, conversation, message)
 
 
@@ -239,7 +260,6 @@ def save_fallback_reply(session: Session, conversation_id: uuid.UUID, upto_seq: 
 # The Agent's save tool calls save_booking_details; its prompt shows missing_booking_details.
 # No value is ever logged or traced (AD-13).
 
-STOP_ERROR = {"stop": "A person has this chat now. Do not save."}
 PHONE_ERROR = "Not a valid Indian mobile number. Ask the Customer again."
 PHONE_ALREADY_SET = "A phone is already saved for this chat. The team can change it."
 SERVICE_ERROR = "Not one of this Business's Services. Use a service_id from the Services list."
@@ -286,8 +306,9 @@ def save_booking_details(
     """Save what the Customer told the Agent. Each field is checked alone: good ones are saved,
     bad ones go to errors with what the Agent should do. None or blank = not given.
 
-    Only while the Agent has the chat (FR-21): otherwise errors == STOP_ERROR and nothing is
-    saved. Saving the same values twice changes nothing (a retried tool call is harmless).
+    Only while the Agent has the chat (FR-21): otherwise it raises ChatTaken, and the caller's
+    transaction rolls back, so nothing is saved.
+    Saving the same values twice changes nothing (a retried tool call is harmless).
 
     Lock order (AD-15): the phone FIRST (it may take the capacity lock, then Customer, visitor
     token, and Conversation rows, like a Customer delete), and only THEN this Conversation's row.
@@ -297,14 +318,13 @@ def save_booking_details(
     # the row lock below, before the other fields are written.
     conversation = conversations.get(conversation_id)
     if conversation is None or conversation.state != "agent":
-        return BookingDetailsStatus(saved=[], errors=STOP_ERROR, missing=[])
+        raise ChatTaken()
     given = {field: value.strip() for field, value in details.model_dump().items() if value and value.strip()}
     saved: list[str] = []
     errors: dict[str, str] = {}
 
-    # The phone is saved inside a savepoint (a mark inside this transaction we can go back to).
-    # A person may take the chat while the phone saves; then the phone (or the move) is undone.
-    phone_save = session.begin_nested()
+    # A person may take the chat while the phone saves. Then lock_chat_for_agent below raises
+    # ChatTaken, and the caller's transaction rolls back: the phone (or the move) is undone too.
     if "phone" in given:
         error = _save_phone(session, conversation, given["phone"])
         if error is None:
@@ -312,11 +332,7 @@ def save_booking_details(
         else:
             errors["phone"] = error
 
-    conversation = conversations.lock(conversation_id)
-    if conversation is None or conversation.state != "agent":
-        phone_save.rollback()
-        return BookingDetailsStatus(saved=[], errors=STOP_ERROR, missing=[])
-    phone_save.commit()  # keep the phone: the Agent still has the chat, and we hold its row lock
+    conversation = lock_chat_for_agent(session, conversation_id)  # after the phone's capacity lock
     customer = CustomerRepository(session).get_or_raise(conversation.customer_id)
 
     if "name" in given:
@@ -378,8 +394,7 @@ def _save_phone(session: Session, conversation: Conversation, raw: str) -> str |
         session.refresh(conversation, ["customer_id"])
         chat_customer = lock_customer(session, conversation.customer_id)
         if chat_customer is None:
-            error.append(STOP_ERROR["stop"])  # the Customer was deleted during this turn
-            return None
+            raise ChatTaken()  # the Customer, and so this chat, was deleted during this turn
         if chat_customer.customer.phone is not None:
             if chat_customer.customer.phone != phone:
                 error.append(PHONE_ALREADY_SET)
