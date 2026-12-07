@@ -265,7 +265,7 @@ Plain-word meanings. Newest terms at the bottom.
 - **Fail closed** - When a safety check cannot run, act as if it said "no". If Redis cannot count the cap, the Agent makes no AI call.
 - **Tool (AI)** - A function the AI may ASK us to run. The AI sends a tool call (a name and arguments); our code runs it and sends back the result. The AI never runs code itself (story 6.4).
 - **Tool call / tool result** - The AI's request to run one tool, and the text our code sends back. For OpenAI, the request is in `tool_calls` and the result goes back as a `{"role": "tool"}` message.
-- **Turn (Agent)** - Everything the Agent does to answer the newest Customer Messages: one or more AI calls, and the tool calls between them. At most 4 tool calls, so at most 5 AI calls.
+- **Turn (Agent)** - Everything the Agent does to answer the newest Customer Messages: one or more AI calls, and the tool calls between them. Since story 6.11: act, then speak, with at most 1 tool call and at most 3 AI calls (2 today).
 - **Savepoint** - A mark inside a transaction. You can undo everything after the mark and keep what came before it. Used to undo a phone save when a person took the chat during the save.
 - **FOR NO KEY UPDATE** - A row lock that blocks other writers but still lets Postgres check foreign keys that point at the row. We lock Customers this way, so a send to a chat does not deadlock with a phone link.
 - **Lock timeout** - The longest a statement waits for a row lock before it fails. Each tool call waits at most 2 s, so one turn cannot hang.
@@ -276,3 +276,10 @@ Plain-word meanings. Newest terms at the bottom.
 - **Reserve, then settle** - Before a call, hold back the most it can cost; after it, add (real cost − reserve). Like a hotel that holds money on your card at check-in and charges the real bill at check-out. A job that dies in between keeps its reserve counted: we count too much, never too little.
 - **Fail safe / fail closed** - When something breaks, choose the outcome that cannot cost money: Redis down → no AI call; unknown bill → keep the reserve; paid model with no price → the worker does not start.
 - **Chat turn limit (`chat_limit`)** - At most 40 Agent replies per chat in 24 h, counted from the Messages (no new table). Over it, a person takes over, with no AI call.
+- **Step (booking flow)** - Where a chat is in the booking: `collect` (details missing), `price`, `slot`, `sent`. Code works it out from saved data each turn; it is never stored (story 6.11).
+- **Act, then speak** - One turn in two AI calls: call 1 may ask for one tool; code runs it; call 2 (tools off) writes the reply after it sees the real result. So the reply can never claim a save that failed.
+- **Pre-fetched facts** - What the AI needs (Services, open days, missing details), read by code before the AI call. Asking for a fact with a tool costs a whole AI call.
+- **Defence in depth** - Two separate checks for the same rule, so one mistake or trick does not get through. Here: the AI is offered only the step's tools, and `run_tool` checks the step again.
+- **Arrange, Act, Assert** - The three parts of a test: build the world, do one action, check the result.
+- **False pass** - A test that passes for the wrong reason, so it would also pass without the fix. Always watch a new test fail first.
+- **pytest fixture** - A helper object pytest gives to a test when the test names it as a parameter, for example `caplog` (catches log lines) or `chat` (our ready-made Business and visitor).
