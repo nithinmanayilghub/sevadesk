@@ -8,7 +8,8 @@
 # At most 1 tool call and 2 AI calls today; Story 6.7 adds one rewrite call (3 in all, AR-12).
 # Each AI call counts against the daily cap and the monthly wallet (metered_reply).
 #
-# Code, not the AI, decides the step (steps.current_step) and the chips (steps.chips_for).
+# Code, not the AI, decides the step, the tools, and the chips: the turn asks the BookingFlow
+# (flow.py) and never works them out itself.
 # hand_off ends the turn at once: a person takes the chat, with the Handoff copy.
 #
 # Limits, so a turn always ends on time and on budget:
@@ -24,10 +25,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.errors import NotFound
 from app.modules.agent.ai import AIModel, AIReply, ToolStep
 from app.modules.agent.context import TurnFacts, system_prompt
+from app.modules.agent.flow import BookingFlow, Step
 from app.modules.agent.metered import NoAIReply, metered_reply
 from app.modules.agent.pricing import cost_micro_usd
 from app.modules.agent.prompts import REPLY_PROMPT
-from app.modules.agent.steps import ALLOWED_TOOLS, Step, chips_for, current_step
 from app.modules.agent.tools import TOOLS, run_tool, tools_for
 
 # Read at call time, so tests can change it.
@@ -65,15 +66,15 @@ def run_turn(
     """Act, then speak. The caller is inside the chat's tenant_scope, with NO transaction open
     (AR-4): the tool call opens its own short one. Raises NoAIReply (with a reason) when there is
     no reply, like metered_reply; hand_off raises NoAIReply("hand_off")."""
-    step = current_step(facts.missing)
-    tools = tools_for(step)
+    flow = facts.flow
+    tools = tools_for(flow.allowed_tools)
 
-    def call(missing: list[str], steps: list[ToolStep], may_call_tools: bool) -> AIReply:
+    def call(current: BookingFlow, steps: list[ToolStep], may_call_tools: bool) -> AIReply:
         ai_reply = metered_reply(
             ai,
             business_id,
             REPLY_PROMPT.version,
-            system_prompt(facts, missing),
+            system_prompt(facts, current),
             facts.turns,
             turn_deadline,
             tools=tools,
@@ -86,10 +87,10 @@ def run_turn(
 
     # AI call 1: act.
     may_call_tools = turn_deadline - time.monotonic() > FINAL_RESERVE_SECONDS
-    acted = call(facts.missing, [], may_call_tools)
+    acted = call(flow, [], may_call_tools)
     if acted.tool_call is None:
         # Never blank: metered_reply raises for a reply with no text and no tool call.
-        return TurnResult(acted.text.strip(), chips_for(step, facts.missing, facts.services))
+        return TurnResult(acted.text.strip(), flow.chips())
     if not may_call_tools:
         # The adapters refuse this too. Checked here as well, so the limit never depends on every
         # adapter getting it right.
@@ -99,7 +100,7 @@ def run_turn(
     if acted.tool_call.name == "hand_off":
         raise NoAIReply("hand_off")  # inbox sends the Handoff copy; a person takes the chat
     try:
-        outcome = run_tool(conversation_id, acted.tool_call, ALLOWED_TOOLS[step])
+        outcome = run_tool(conversation_id, acted.tool_call, flow.allowed_tools)
     except SQLAlchemyError, NotFound:
         # The tool's transaction already rolled back. NotFound: the chat was deleted mid-turn.
         # No details: they could hold data (AD-13).
@@ -109,12 +110,12 @@ def run_turn(
         # costs money. inbox saves nothing (no reply is owed during a Handoff).
         raise NoAIReply("hand_off")
 
-    # The step again, from the save's real result (nothing saved: the facts' list still holds).
-    missing = facts.missing if outcome.missing is None else outcome.missing
-    record.step_after = current_step(missing)
+    # The flow again, from the save's real result (nothing saved: the flow stays as it was).
+    flow = flow.after_save(outcome.missing)
+    record.step_after = flow.step
 
     # AI call 2: speak, tools off.
-    spoken = call(missing, [outcome.step], False)
+    spoken = call(flow, [outcome.step], False)
     if spoken.tool_call is not None:
         raise NoAIReply("ai_failed")  # a second tool call: never run (at most 1 per turn)
-    return TurnResult(spoken.text.strip(), chips_for(record.step_after, missing, facts.services))
+    return TurnResult(spoken.text.strip(), flow.chips())

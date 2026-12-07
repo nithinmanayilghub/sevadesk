@@ -6,15 +6,14 @@
 # Conversation: never the stored name or chats of a Customer matched by phone (AR-10).
 # Services carry an id and a name only, never a Price; open days say open or closed, never times.
 import uuid
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 
 from sqlalchemy.orm import Session
 
 from app.modules.agent.ai import Turn
+from app.modules.agent.flow import BookingFlow, ServiceFact
 from app.modules.agent.prompts import REPLY_PROMPT
-from app.modules.agent.steps import ServiceFact, current_step
 from app.modules.business import service as business_service
 from app.modules.inbox import service as inbox_service
 from app.modules.inbox.schemas import MessageOut
@@ -29,12 +28,11 @@ _WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 @dataclass(frozen=True)
 class TurnFacts:
     """What the Agent knows at the start of a turn. turns: the capped chat history.
-    missing: the booking details still to collect, names only. open_days: (weekday, open)."""
+    flow: where the booking stands (agent/flow.py). open_days: (weekday, open)."""
 
     business_name: str
     turns: list[Turn]
-    missing: list[str]
-    services: list[ServiceFact]
+    flow: BookingFlow
     open_days: list[tuple[str, bool]]
 
 
@@ -65,20 +63,21 @@ def read_facts(session: Session, conversation_id: uuid.UUID, history: list[Messa
     return TurnFacts(
         business_name=business_service.business_name(session),
         turns=cap_history(as_turns(history)),
-        missing=inbox_service.missing_booking_details(session, conversation_id),
-        services=[ServiceFact(str(s.service_id), s.name) for s in business_service.list_active_services(session)],
+        flow=BookingFlow(
+            missing=tuple(inbox_service.missing_booking_details(session, conversation_id)),
+            services=tuple(
+                ServiceFact(str(s.service_id), s.name) for s in business_service.list_active_services(session)
+            ),
+        ),
         open_days=[(_WEEKDAYS[day.weekday()], hours[day] is not None) for day in days],
     )
 
 
-def system_prompt(facts: TurnFacts, missing: Sequence[str]) -> str:
-    """The system prompt for one AI call. missing is passed apart from facts: after a save in
-    this turn, the second call must see the NEW missing list and step (story 6.11)."""
-    services = "\n".join(f"- {s.service_id}: {s.name}" for s in facts.services)
+def system_prompt(facts: TurnFacts, flow: BookingFlow) -> str:
+    """The system prompt for one AI call. flow is passed apart from facts: after a save in this
+    turn, the second call must see the NEW flow (story 6.11)."""
     return REPLY_PROMPT.render(
         business_name=facts.business_name,
-        step=current_step(missing),
-        missing_details=", ".join(missing) or "none",
-        services=("\n" + services) if services else "none (do not ask which Service)",
+        **flow.prompt_blanks(),
         open_days=", ".join(f"{day}: {'open' if is_open else 'closed'}" for day, is_open in facts.open_days),
     )

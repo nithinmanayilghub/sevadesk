@@ -162,9 +162,12 @@ the team. Someone will reply here." `inbox` keeps the one table "reason → copy
 - **Purpose:** code decides what comes next; the AI only words it.
 - **Reuses:** `inbox.service.missing_booking_details` (the per-chat details, migration 0013),
   `bookings` reads (quote and Booking status, Stories 6.5 and 6.6).
-- **New:** `agent/steps.py`: `current_step(facts) -> Step` (a pure function: easy to test, no
-  database) and `chips_for(step, facts)`. One table "step → allowed tools":
-  `collect: save_booking_details, hand_off`; `price`, `slot`, `sent: hand_off`.
+- **New:** `agent/flow.py`: one frozen `BookingFlow` (pure: easy to test, no database), built once
+  per turn from the facts. The turn asks it for `.step`, `.allowed_tools`, `.chips()` and
+  `.prompt_blanks()`, and calls `.after_save(missing)` after a save; callers never work out the
+  step themselves (refactor 2026-12-07, was `steps.py` with `current_step`/`chips_for`). One table
+  "step → allowed tools": `collect: save_booking_details, hand_off`; `price`, `slot`, `sent: hand_off`.
+  Stories 6.5 and 6.6 add the quote and Booking facts to `BookingFlow`.
 - **Owner:** `agent`. **Tables:** none. The step is derived, never stored (D4).
 
 ### Layer 3 — Facts, tools, and chip actions

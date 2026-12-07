@@ -13,7 +13,7 @@ from tests.integration.test_inbox_list import new_chat
 from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
 from app.modules.agent.ai import ToolCall
-from app.modules.agent.steps import ALLOWED_TOOLS
+from app.modules.agent.flow import ALLOWED_TOOLS
 from app.modules.agent.tools import TOOLS, ToolOutcome, run_tool, tools_for
 from app.modules.inbox.models import Conversation
 
@@ -40,8 +40,8 @@ def test_two_tools_are_defined():
 
 def test_tools_for_steps():
     # Behaviour: the AI is offered only the tools its step allows.
-    assert [tool.name for tool in tools_for("collect")] == ["save_booking_details", "hand_off"]
-    assert [tool.name for tool in tools_for("price")] == ["hand_off"]
+    assert [tool.name for tool in tools_for(ALLOWED_TOOLS["collect"])] == ["save_booking_details", "hand_off"]
+    assert [tool.name for tool in tools_for(ALLOWED_TOOLS["price"])] == ["hand_off"]
 
 
 def test_tool_not_allowed_for_step_is_an_error(sign_up_owner):

@@ -1,18 +1,22 @@
 # Unit tests for the turn's facts (story 6.11, AR-13): the history cap and the system prompt.
-# read_facts itself needs a database: tests/integration/test_agent_context.py.
+# read_facts itself needs a database: tests/integration/test_agent_facts.py.
+# The flow's own blanks (step, missing, Services) are tested in test_agent_flow.py.
 from app.modules.agent.ai import Turn
 from app.modules.agent.context import HISTORY_CHAR_LIMIT, TurnFacts, cap_history, system_prompt
-from app.modules.agent.steps import ServiceFact
+from app.modules.agent.flow import BookingFlow, ServiceFact
 
 FAN = ServiceFact("s1", "Fan repair")
 
 
-def facts(services=(FAN,), missing=("phone",)) -> TurnFacts:
+def flow(missing=("phone",)) -> BookingFlow:
+    return BookingFlow(missing=tuple(missing), services=(FAN,))
+
+
+def facts() -> TurnFacts:
     return TurnFacts(
         business_name="Test Shop",
         turns=[Turn("customer", "Hi")],
-        missing=list(missing),
-        services=list(services),
+        flow=flow(),
         open_days=[("Mon", True), ("Sun", False)],
     )
 
@@ -35,19 +39,17 @@ def test_newest_message_kept_even_when_too_long():
     assert cap_history(turns) == [turns[-1]]
 
 
-def test_system_prompt_lists_services_without_price():
-    text = system_prompt(facts(), ["phone"])
-    assert "- s1: Fan repair" in text
-    assert "Mon: open, Sun: closed" in text
+def test_system_prompt_has_business_facts_and_flow_blanks():
+    text = system_prompt(facts(), flow())
     assert "Test Shop" in text
+    assert "Mon: open, Sun: closed" in text
+    assert "- s1: Fan repair" in text
+    assert "Current step: collect" in text
+    assert "{" not in text  # every blank was filled
 
 
-def test_system_prompt_says_none_without_services():
-    assert "Services: none (do not ask which Service)" in system_prompt(facts(services=()), ["service_id"])
-
-
-def test_system_prompt_step_follows_missing():
-    # Behaviour: after a save, the prompt shows the NEW step and what is still missing.
-    text = system_prompt(facts(), [])
+def test_system_prompt_follows_the_flow_it_is_given():
+    # Behaviour: after a save, the 2nd call shows the NEW step, not the facts' old one (story 6.11).
+    text = system_prompt(facts(), flow(missing=()))
     assert "Current step: price" in text
     assert "Still missing: none" in text
