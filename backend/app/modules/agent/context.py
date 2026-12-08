@@ -96,7 +96,12 @@ def read_facts(session: Session, conversation_id: uuid.UUID, history: list[Messa
         service_id = inbox_service.chosen_service_id(session, conversation_id)
         after = offered_until(history) if _is_other_times(tapped) else None
         if service_id is not None:
-            flow = flow.with_slots(read_slot_times(session, service_id, after), slot_taken=False)
+            times = read_slot_times(session, service_id, after)
+            if not times and after is not None:
+                # Every later time is gone: show the earlier free ones again, never "no free time"
+                # while times are free (Story 6.6 review).
+                times = read_slot_times(session, service_id, None)
+            flow = flow.with_slots(times, slot_taken=False)
     return TurnFacts(
         business_name=business_service.business_name(session),
         turns=cap_history(as_turns(history)),

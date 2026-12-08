@@ -27,6 +27,10 @@ Step = Literal["collect", "price", "slot", "sent"]
 # At most this many time chips under one reply (UX-DR8). More times -> an "Other times" chip.
 SLOT_CHIPS = 4
 
+# Fixed English names for the chip labels: strftime("%a") would follow the server's language setting.
+_WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
 # A Booking in these states means the team owns the job now: the chat is at "sent".
 # An expired, declined or cancelled one does not: the Customer may pick a time again.
 _SENT_STATES: frozenset[BookingState] = frozenset({"requested", "confirmed"})
@@ -151,7 +155,8 @@ class BookingFlow:
             "step": self.step,
             "missing_details": ", ".join(self.missing) or "none",
             "services": ("\n" + services) if services else "none (do not ask which Service)",
-            "free_times": "shown as buttons" if self.slot_times else "none",
+            # Only at slot are the times on screen: at price and sent there are no time buttons.
+            "free_times": "shown as buttons" if self.step == "slot" and self.slot_times else "none",
         }
 
 
@@ -167,7 +172,7 @@ def slot_label(starts_at: datetime, tz: ZoneInfo, today: date) -> str:
         return f"Today {clock}"
     if local.date() == today + timedelta(days=1):
         return f"Tomorrow {clock}"
-    return f"{local:%a} {local.day} {local:%b}, {clock}"
+    return f"{_WEEKDAYS[local.weekday()]} {local.day} {_MONTHS[local.month - 1]}, {clock}"
 
 
 def format_rupees(paise: int) -> str:

@@ -20,7 +20,7 @@ from app.modules.agent.context import read_slot_times
 from app.modules.agent.flow import BookingFlow, SlotTime
 from app.modules.agent.metered import NoAIReply
 from app.modules.bookings import service as bookings_service
-from app.modules.bookings.schemas import RequestChoice
+from app.modules.bookings.schemas import BookingState, RequestChoice
 from app.modules.bookings.service import SlotUnavailable, TooManyOpenRequests
 from app.modules.inbox import service as inbox_service
 from app.modules.inbox.schemas import ChatAction, SlotChip
@@ -40,19 +40,21 @@ def settle_request(conversation_id: uuid.UUID, flow: BookingFlow, tapped: ChatAc
         return flow
     choice = RequestChoice(quote_id=flow.quote.quote_id, starts_at=tapped.starts_at)
 
-    def request(session: Session) -> None:
-        bookings_service.create_request(
+    def request(session: Session) -> BookingState:
+        out = bookings_service.create_request(
             session, choice, lambda: inbox_service.lock_chat_for_request(session, conversation_id)
         )
+        return out.state
 
     try:
-        run_action(request)
+        # The REAL state of the saved (or repeated) request: the turn never claims more than it did.
+        state = run_action(request)
     except SlotUnavailable:
         return flow.with_slots(_fresh_times(conversation_id), slot_taken=True)
     except TooManyOpenRequests as error:
         logger.warning("booking request refused", extra={"limit": error.limit})
         raise NoAIReply("hand_off") from None
-    return flow.with_booking("requested")
+    return flow.with_booking(state)
 
 
 def _fresh_times(conversation_id: uuid.UUID) -> tuple[SlotTime, ...]:

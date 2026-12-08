@@ -110,15 +110,20 @@ class QuoteRepository(TenantRepository[PriceQuote]):
     model = PriceQuote
 
     def newest_open(self, conversation_id: uuid.UUID, service_id: uuid.UUID, now: datetime) -> PriceQuote | None:
-        """The newest unexpired quote for this chat AND this Service, accepted or not.
+        """The newest unexpired quote for this chat AND this Service, accepted or not, that has
+        not made a Booking yet.
 
         The Service is part of the question: a quote for Fan repair says nothing about AC repair.
+        A quote that made a Booking is used up (Story 6.6 review): one quote, one Booking
+        (UNIQUE quote_id). When that request expires or is declined, the chat gets a NEW quote.
         uuid7 ids grow with time, so "newest" is the biggest id.
         """
+        used = select(Booking.id).where(Booking.quote_id == PriceQuote.id).exists()
         query = self._select().where(
             PriceQuote.conversation_id == conversation_id,
             PriceQuote.service_id == service_id,
             PriceQuote.expires_at > now,
+            ~used,
         )
         return self.session.scalars(query.order_by(PriceQuote.id.desc()).limit(1)).first()
 

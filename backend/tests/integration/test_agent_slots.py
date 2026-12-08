@@ -5,12 +5,12 @@
 # The shop: the chat fixture's Business (one Owner = the one Technician), a 60-min Service from
 # save_all_details, open Mon-Sat 10:00-18:00 in India. "Now" is Mon 30 Nov 2026 00:00 IST.
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from tests.integration.booking_helpers import book, fixed_clock, owner_actor  # noqa: F401
+from tests.integration.booking_helpers import NOW, book, fixed_clock, owner_actor  # noqa: F401
 from tests.integration.test_agent_price import SystemRecordingAI, newest, quotes
 from tests.integration.test_agent_reply import RecordingAI, StubAI, save_all_details, system_bodies, turn_lines
 from tests.integration.test_chat_poll import conversation_of
@@ -184,3 +184,36 @@ def test_reply_failure_keeps_booking(chat):
     assert booking.state == "requested"
     with tenant_scope(chat.business_id), Session(get_engine()) as session:
         assert bookings_service.chat_booking_state(session, chat.conversation_id) == "requested"
+
+
+def test_after_request_expires_customer_gets_new_price_and_can_book(chat, monkeypatch):
+    # Regression (final review): the team did not answer in 12 h, so the request expired. The quote
+    # (24 h) is used up: the Customer sees a NEW Price, accepts it, taps a time, and a new request
+    # is really saved. Never "request sent" with no Booking.
+    at_slot(chat)
+    tap(chat, 0)
+    monkeypatch.setattr(business_service, "_now", lambda: NOW + timedelta(hours=13))
+    chat.send("hi, any update?")
+    chat.answer(newest(chat).seq)
+    old_quote, new_quote = quotes(chat)
+    assert newest(chat).actions[0] == {"type": "price", "quote_id": str(new_quote.id), "label": "Accept ₹499"}
+    chat.send("Accept ₹499", chip=ChipRef(seq=newest(chat).seq, index=0))
+    chat.answer(newest(chat).seq)
+    tap(chat, 0)
+    states = sorted(b.state for b in bookings_of(chat))
+    assert states == ["requested", "requested"]  # the old row is effectively expired (worked out on read)
+    assert {b.quote_id for b in bookings_of(chat)} == {old_quote.id, new_quote.id}
+
+
+def test_other_times_with_no_later_time_shows_the_earlier_ones(chat):
+    # Regression (final review): every time after the shown ones was taken. "Other times" must
+    # show the earlier free times again, never "no free time" while times are free.
+    # Open 10:00-13:00, a 60-min Service, starts every 30 min: 10:00 10:30 11:00 11:30 12:00.
+    three_hours = CLOSED_WEEK | {"monday": {"start_time": "10:00", "end_time": "13:00"}}
+    first = starts(at_slot(chat, three_hours))  # the first 4, then "Other times"
+    assert len(first) == 4 and newest(chat).actions[-1] == OTHER_TIMES
+    book(chat.business_id, quotes(chat)[0].service_id, first[-1] + timedelta(minutes=30), "confirmed")
+    tap(chat, 4)
+    again = starts(newest(chat).actions)
+    assert again and set(again) <= set(first)  # 12:00 is gone, and so is 11:30 (it overlaps)
+    assert TALK_TO_TEAM not in newest(chat).actions

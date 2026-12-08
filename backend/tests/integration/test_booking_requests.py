@@ -206,7 +206,6 @@ def test_expired_request_does_not_count(shop, monkeypatch):
     chat, quote_id = ready_chat(business_id, service_id)
     request(business_id, chat, quote_id, MON_10 + timedelta(days=1))
     move_clock(monkeypatch, NOW + timedelta(hours=13))
-    sql("UPDATE price_quotes SET expires_at = :t WHERE id = :q", t=NOW, q=quote_id)
     second = quote(business_id, chat, service_id).quote_id
     assert accept(business_id, chat, second)
     assert request(business_id, chat, second, MON_10 + timedelta(days=2)).state == "requested"
@@ -266,3 +265,16 @@ def test_customer_delete_with_request(shop):
     request(business_id, chat, quote_id)
     delete(business_id, customer_of(chat))
     assert bookings_of(chat) == []
+
+
+def test_used_quote_is_not_open_after_its_request(shop, monkeypatch):
+    # Regression (final review): a quote that made a Booking is used up. After the request expires
+    # (12 h) the quote is still unexpired (24 h), but the chat must NOT reuse it: that tap would
+    # return the old expired Booking (UNIQUE quote_id) and book nothing. A new Price comes instead.
+    business_id, service_id = shop
+    chat, quote_id = ready_chat(business_id, service_id)
+    request(business_id, chat, quote_id, MON_10 + timedelta(days=1))
+    move_clock(monkeypatch, NOW + timedelta(hours=13))
+    with Session(get_engine()) as session, tenant_scope(business_id):
+        assert bookings_service.current_quote(session, chat, service_id) is None
+    assert quote(business_id, chat, service_id).quote_id != quote_id

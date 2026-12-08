@@ -265,3 +265,13 @@ def test_free_times_blank():
     # Behaviour: the prompt knows only IF times are shown, never the times themselves.
     assert at_slot(slot_times(2)).prompt_blanks()["free_times"] == "shown as buttons"
     assert at_slot(()).prompt_blanks()["free_times"] == "none"
+
+
+def test_free_times_blank_only_at_slot():
+    # Regression (final review): times read at price, or kept after the request, are not on screen.
+    # The prompt must not say "shown as buttons" there, or the AI asks the Customer to tap nothing.
+    times = slot_times(2)
+    at_price = flow(missing=(), quote=quote(accepted=False)).with_slots(times, slot_taken=False)
+    sent = at_slot(times).with_booking("requested")
+    assert at_price.prompt_blanks()["free_times"] == "none"
+    assert sent.prompt_blanks()["free_times"] == "none"
