@@ -8,6 +8,7 @@ from app.modules.agent.ai import Turn
 from app.modules.agent.context import (
     HISTORY_CHAR_LIMIT,
     TAPPED_ACCEPT_TEXT,
+    TAPPED_SLOT_TEXT,
     TurnFacts,
     as_turns,
     cap_history,
@@ -134,3 +135,11 @@ def test_offered_until():
     ]
     assert offered_until(history) == slot(6).starts_at
     assert offered_until([msg(1, "agent", "Hi"), msg(2, "customer", "ok")]) is None
+
+
+def test_tapped_slot_message_reaches_the_ai_without_the_time():
+    # Behaviour: the model never sees the tapped time, not even in the history (AR-13).
+    tap = slot(1)
+    turns = as_turns([msg(1, "agent", "Pick a time."), msg(2, "customer", "Tomorrow 10:00 am", [tap])])
+    assert turns[-1] == Turn("customer", TAPPED_SLOT_TEXT)
+    assert "10:00" not in TAPPED_SLOT_TEXT

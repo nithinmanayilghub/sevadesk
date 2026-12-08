@@ -53,11 +53,16 @@ def as_turns(history: list[MessageOut]) -> list[Turn]:
 # What the AI reads for a tapped Accept chip (Story 6.5 review). The saved body is the chip's label
 # ("Accept ₹499"), which holds the Price: the model must never see it, not even in the history.
 TAPPED_ACCEPT_TEXT = "(tapped the Accept button)"
+# The same for a tapped Slot chip (Story 6.6 review): its saved body is the label ("Tomorrow 10:00 am"),
+# and the model must never see a time, not even in the history.
+TAPPED_SLOT_TEXT = "(tapped a time button)"
 
 
 def _turn_text(message: MessageOut) -> str:
     if message.author_type == "customer" and _price_chip(message) is not None:
         return TAPPED_ACCEPT_TEXT
+    if message.author_type == "customer" and any(isinstance(chip, SlotChip) for chip in message.actions):
+        return TAPPED_SLOT_TEXT
     return message.body
 
 
