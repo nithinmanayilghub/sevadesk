@@ -7,12 +7,13 @@ BLANKS = {
     "missing_details": "phone",
     "services": "- s1: Fan repair",
     "open_days": "Mon: open",
+    "free_times": "shown as buttons",
 }
 
 
-def test_reply_prompt_is_v4():
+def test_reply_prompt_is_v5():
     # Behaviour: a changed prompt is a new file, so each trace names the prompt that made it (AR-17).
-    assert REPLY_PROMPT.version == "reply.v4"
+    assert REPLY_PROMPT.version == "reply.v5"
 
 
 def test_render_fills_every_blank():
@@ -45,7 +46,16 @@ def test_prompt_names_only_the_two_tools():
 
 def test_price_step_never_lets_the_ai_write_the_price():
     # Behaviour (Story 6.5, AR-13): code shows the Price on a chip; the AI must never write any amount, and
-    # must not promise a discount. At slot, it only thanks and says the team confirms the time.
+    # must not promise a discount.
     assert "Never write the Price or any amount yourself." in REPLY_PROMPT.template
     assert "do not promise a discount" in REPLY_PROMPT.template
     assert "At step slot:" in REPLY_PROMPT.template
+
+
+def test_slot_and_sent_steps_never_let_the_ai_write_a_time():
+    # Behaviour (Story 6.6, AR-13): code shows the times as buttons; the AI never writes a time or a date.
+    assert "Free times: {free_times}" in REPLY_PROMPT.template
+    assert "At step sent:" in REPLY_PROMPT.template
+    assert "Never write a time or a date yourself." in REPLY_PROMPT.template
+    assert "Never write a visit time or date. The times are buttons made by the system." in REPLY_PROMPT.template
+    assert "Never offer a visit time." not in REPLY_PROMPT.template

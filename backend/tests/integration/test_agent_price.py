@@ -99,7 +99,8 @@ def test_details_completed_this_turn_get_price_chips(chat):
 
 
 def test_tap_accept_marks_quote_accepted(chat, caplog):
-    # Behaviour: a real tap accepts the quote; the step moves price -> slot; the reply has no chips.
+    # Behaviour: a real tap accepts the quote; the step moves price -> slot; the Price chips go away.
+    # (Story 6.6 puts time chips there: see test_agent_slots.py.)
     at_price(chat)
     with caplog.at_level(logging.INFO):
         tap_accept(chat, newest(chat).seq)
@@ -107,7 +108,7 @@ def test_tap_accept_marks_quote_accepted(chat, caplog):
     assert quote.accepted_at is not None
     assert (turn_lines(caplog)[-1].step_before, turn_lines(caplog)[-1].step_after) == ("price", "slot")
     assert newest(chat).author_type == "agent"
-    assert newest(chat).actions == []
+    assert not any(action["type"] == "price" for action in newest(chat).actions)
 
 
 def test_typed_accept_text_does_not_accept(chat):

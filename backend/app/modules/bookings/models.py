@@ -43,6 +43,12 @@ class Booking(TenantModel):
         # Story 5.2: the Service this job is for, in the SAME Business. Services are never deleted
         # (only deactivated), so this link stays valid for old Bookings.
         ForeignKeyConstraint(["business_id", "service_id"], ["services.business_id", "services.id"]),
+        # Story 6.6: a Booking Request points at the accepted quote it came from, and at the
+        # browser that asked (for the anti-hoarding counts). Both in the SAME Business.
+        ForeignKeyConstraint(["business_id", "quote_id"], ["price_quotes.business_id", "price_quotes.id"]),
+        ForeignKeyConstraint(["business_id", "visitor_token_id"], ["visitor_tokens.business_id", "visitor_tokens.id"]),
+        # One quote makes at most one Booking: a repeated Slot tap finds the first one (AR-14).
+        UniqueConstraint("quote_id"),
         CheckConstraint(f"state IN {_in(BOOKING_STATES)}", name="state_valid"),
         CheckConstraint("ends_at > starts_at", name="ends_after_starts"),
         CheckConstraint("price_paise > 0", name="price_valid"),
@@ -73,6 +79,11 @@ class Booking(TenantModel):
     # Only for requests: after this moment the request no longer holds its Slot (AD-9).
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Story 6.6, only on a Booking Request (NULL on phone-in and team Bookings):
+    quote_id: Mapped[uuid.UUID | None]  # the accepted Price quote; its Price is price_paise
+    address: Mapped[str | None] = mapped_column(Text)  # copied from the chat; personal data (AD-13)
+    visitor_token_id: Mapped[uuid.UUID | None]  # the browser that asked
+    client_ip_hash: Mapped[str | None] = mapped_column(Text)  # SHA-256 of its IP, never the IP
 
 
 class PriceQuote(TenantModel):

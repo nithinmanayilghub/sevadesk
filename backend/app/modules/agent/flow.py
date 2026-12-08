@@ -3,7 +3,8 @@
 #   collect -> details are still missing (name, phone, address, problem, Service)
 #   price   -> all details saved; next the Customer sees and accepts a Price (Story 6.5)
 #   slot    -> Price accepted; next the Customer picks a time (Story 6.6)
-#   sent    -> a Booking Request is open; the team confirms it (Story 6.6)
+#   sent    -> a Booking Request is open (or confirmed); the team owns the job (Story 6.6).
+#              Checked FIRST: a sent chat stays sent even if a detail changes later.
 #
 # ONE module owns this concept. A turn builds a BookingFlow once from its facts, then ASKS it for
 # everything the step decides: the step, the tools the AI may use, the chips under the reply, and
@@ -14,12 +15,25 @@
 # to keep in sync, no migration. Pure code here: no database, so tests are fast and simple.
 import uuid
 from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta
 from typing import Literal
+from zoneinfo import ZoneInfo
 
-from app.modules.bookings.schemas import QuoteOut
-from app.modules.inbox.schemas import ActionChip, ChatAction, PriceChip, ServiceChip
+from app.modules.bookings.schemas import BookingState, QuoteOut
+from app.modules.inbox.schemas import ActionChip, ChatAction, PriceChip, ServiceChip, SlotChip
 
 Step = Literal["collect", "price", "slot", "sent"]
+
+# At most this many time chips under one reply (UX-DR8). More times -> an "Other times" chip.
+SLOT_CHIPS = 4
+
+# Fixed English names for the chip labels: strftime("%a") would follow the server's language setting.
+_WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+# A Booking in these states means the team owns the job now: the chat is at "sent".
+# An expired, declined or cancelled one does not: the Customer may pick a time again.
+_SENT_STATES: frozenset[BookingState] = frozenset({"requested", "confirmed"})
 
 # Which tools the AI may ask for at each step (AR-13). The turn offers only these, and run_tool
 # refuses any other. hand_off is always allowed: the Customer may ask for a person at any time.
@@ -40,22 +54,38 @@ class ServiceFact:
 
 
 @dataclass(frozen=True)
+class SlotTime:
+    """One free time the Agent may offer: when it starts, and its label for the chip (Story 6.6)."""
+
+    starts_at: datetime
+    label: str
+
+
+@dataclass(frozen=True)
 class BookingFlow:
     """Where one booking chat stands. Frozen: a change makes a new flow (after_save).
 
     missing: the booking details still to collect, names only, in inbox's order.
     services: the Business's active Services (for the Service chips and the prompt).
     quote: the open Price quote for the chosen Service, or None (Story 6.5). It feeds the step
-      and the Price chip only, never the prompt: the model never sees the Price (AR-13)."""
+      and the Price chip only, never the prompt: the model never sees the Price (AR-13).
+    booking_state: the effective state of the chat's newest Booking, or None (Story 6.6).
+    slot_times: the free times to offer at the slot step, soonest first (Story 6.6).
+    slot_taken: True when the Customer's tapped time was just taken (Story 6.6)."""
 
     missing: tuple[str, ...]
     services: tuple[ServiceFact, ...]
     quote: QuoteOut | None = None
+    booking_state: BookingState | None = None
+    slot_times: tuple[SlotTime, ...] = ()
+    slot_taken: bool = False
 
     @property
     def step(self) -> Step:
-        # Missing details come first: a Service turned off after an accept is missing again.
-        # Story 6.6 adds the Booking Request fact that leads to sent.
+        # An open (or confirmed) Request comes FIRST: the team owns the job now, whatever else.
+        if self.booking_state in _SENT_STATES:
+            return "sent"
+        # Then missing details: a Service turned off after an accept is missing again.
         if self.missing:
             return "collect"
         if self.quote is None or not self.quote.accepted:
@@ -73,7 +103,9 @@ class BookingFlow:
         - collect, Service still missing: one chip per Service. No Services -> no chips.
         - price, with a quote: "Accept ₹X" (carries the quote id) and "No" (UX-DR8). A tap sends
           only which chip; inbox copies this chip back from the saved reply (AR-13).
-        - anything else: no chips."""
+        - slot: the first SLOT_CHIPS free times, plus "Other times" when there are more.
+          No free time at all -> only "Talk to the team" (Story 6.6).
+        - anything else (sent included): no chips."""
         if self.step == "collect" and "service_id" in self.missing:
             return [ServiceChip(type="service", service_id=s.service_id, label=s.name) for s in self.services]
         if self.step == "price" and self.quote is not None:
@@ -85,6 +117,15 @@ class BookingFlow:
                 ),
                 ActionChip(type="action", action="no", label="No"),
             ]
+        if self.step == "slot":
+            if not self.slot_times:
+                return [ActionChip(type="action", action="talk_to_team", label="Talk to the team")]
+            chips: list[ChatAction] = [
+                SlotChip(type="slot", starts_at=t.starts_at, label=t.label) for t in self.slot_times[:SLOT_CHIPS]
+            ]
+            if len(self.slot_times) > SLOT_CHIPS:
+                chips.append(ActionChip(type="action", action="other_times", label="Other times"))
+            return chips
         return []
 
     def after_save(self, missing: list[str] | None) -> BookingFlow:
@@ -98,15 +139,40 @@ class BookingFlow:
         """The flow after code made or accepted a quote (Story 6.5)."""
         return replace(self, quote=quote)
 
+    def with_slots(self, slot_times: tuple[SlotTime, ...], slot_taken: bool) -> BookingFlow:
+        """The flow with the free times to offer, and whether the tapped time was taken (Story 6.6)."""
+        return replace(self, slot_times=slot_times, slot_taken=slot_taken)
+
+    def with_booking(self, state: BookingState | None) -> BookingFlow:
+        """The flow after code made a Booking Request, or read the chat's newest Booking (Story 6.6)."""
+        return replace(self, booking_state=state)
+
     def prompt_blanks(self) -> dict[str, str]:
         """The flow's blanks in the reply prompt (context.system_prompt adds the Business facts).
-        Service ids and names only: never a Price (AD-8)."""
+        Service ids and names only: never a Price (AD-8), never a Slot time (the chips show them)."""
         services = "\n".join(f"- {s.service_id}: {s.name}" for s in self.services)
         return {
             "step": self.step,
             "missing_details": ", ".join(self.missing) or "none",
             "services": ("\n" + services) if services else "none (do not ask which Service)",
+            # Only at slot are the times on screen: at price and sent there are no time buttons.
+            "free_times": "shown as buttons" if self.step == "slot" and self.slot_times else "none",
         }
+
+
+def slot_label(starts_at: datetime, tz: ZoneInfo, today: date) -> str:
+    """A short time label for a Slot chip, in the Business's time zone (Story 6.6):
+    "Today 4:30 pm", "Tomorrow 10:00 am", or "Thu 10 Dec, 12:00 pm".
+
+    today: the Business's date now (passed in, so this stays pure and easy to test)."""
+    local = starts_at.astimezone(tz)
+    hour = local.hour % 12 or 12  # 0 -> 12 am, 13 -> 1 pm
+    clock = f"{hour}:{local.minute:02d} {'am' if local.hour < 12 else 'pm'}"
+    if local.date() == today:
+        return f"Today {clock}"
+    if local.date() == today + timedelta(days=1):
+        return f"Tomorrow {clock}"
+    return f"{_WEEKDAYS[local.weekday()]} {local.day} {_MONTHS[local.month - 1]}, {clock}"
 
 
 def format_rupees(paise: int) -> str:

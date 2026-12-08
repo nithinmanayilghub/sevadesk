@@ -17,6 +17,9 @@
 #   Code makes it from the Service Price; only a chip tap accepts it. No Role check (the Agent
 #   has no User), no capacity lock (a quote holds no Slot), no version bump (the chips travel
 #   on the Agent reply, and that reply bumps).
+# - create_request (Story 6.6, AR-14): a Slot chip tap saves a requested Booking. Capacity lock
+#   first, then the caller's chat lock, then quote checks, anti-hoarding, and the recount.
+#   free_slots_for_chat and chat_booking_state: what the Agent and the Chat Page read.
 #
 # Every capacity write (book, cancel, complete, delete) gets its repository from ONE private
 # step, _capacity_writer: Role check, THEN the capacity lock. So the lock order is written
@@ -29,8 +32,10 @@
 import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from typing import Literal
 
 from opentelemetry import trace
+from sqlalchemy import ColumnElement
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, FieldError, NotFound
@@ -39,7 +44,7 @@ from app.core.versions import mark_conversation_changed
 # Import the modules, not the functions, so every call goes through <module>_service.<name>.
 from app.modules.accounts import service as accounts_service
 from app.modules.accounts.schemas import Actor, Permission
-from app.modules.bookings.models import Booking, PriceQuote
+from app.modules.bookings.models import Booking, BookingState, PriceQuote
 from app.modules.bookings.repository import BookingRepository, QuoteRepository
 from app.modules.bookings.schemas import (
     BookingChoice,
@@ -53,6 +58,8 @@ from app.modules.bookings.schemas import (
     CustomerMove,
     FreeSlotsOut,
     QuoteOut,
+    RequestChoice,
+    RequestFor,
     SlotOut,
 )
 from app.modules.bookings.slots import free_slots, window_days
@@ -191,8 +198,8 @@ def _capacity_writer(session: Session, actor: Actor, permission: Permission) -> 
 def _locked_repository(session: Session) -> BookingRepository:
     """A BookingRepository that holds the capacity lock. The ONLY place that takes it.
 
-    Callers (a code guard checks this list): _capacity_writer, after the Role check, and
-    link_customer_phone, which has no User to check."""
+    Callers (a code guard checks this list): _capacity_writer, after the Role check; and
+    link_customer_phone and create_request, which have no User to check."""
     bookings = BookingRepository(session)
     bookings.take_capacity_lock()
     return bookings
@@ -482,3 +489,137 @@ def accept_quote(session: Session, conversation_id: uuid.UUID, quote_id: uuid.UU
     """
     now = business_service.business_clock(session).now
     return QuoteRepository(session).accept(quote_id, conversation_id, now)
+
+
+# ---------------------------------------------------------------- Booking Requests (Story 6.6)
+# How long a request holds its Slot while the team decides (spec: 12 h).
+REQUEST_TTL = timedelta(hours=12)
+# Anti-hoarding (AR-14, AR-24: this story fixes the numbers). Counted inside the capacity lock,
+# so two taps at once cannot both slip past. "Open" = requested and not expired.
+MAX_OPEN_REQUESTS_PER_CHAT = 1
+MAX_OPEN_REQUESTS_PER_VISITOR = 2  # one browser, across its chats
+MAX_OPEN_REQUESTS_PER_IP = 10  # higher: Indian carriers put many phones behind one IP (CGNAT)
+
+RequestLimit = Literal["chat", "visitor", "ip"]
+
+
+class TooManyOpenRequests(AppError):
+    """409: this chat, browser, or IP already holds its maximum of open requests (AR-14).
+
+    limit says which one, for the Agent's log line. Never an id or an IP hash in it (AD-13)."""
+
+    def __init__(self, limit: RequestLimit):
+        super().__init__(
+            code="too_many_open_requests",
+            message="You already have open booking requests. The team will reply here.",
+            status_code=409,
+        )
+        self.limit: RequestLimit = limit
+
+
+def free_slots_for_chat(session: Session, service_id: uuid.UUID) -> list[SlotOut]:
+    """The free Slots of one Service for the Agent's Slot chips (Story 6.6), earliest first.
+
+    No Role check: the Agent has no User (like link_customer_phone). The SAME code path as the
+    recount in create_request (_free_slots), so a chip shows exactly the times a tap can book.
+    An inactive or unknown Service gives NotFound."""
+    service = business_service.get_active_service(session, service_id)
+    return _free_slots(session, service, business_service.business_clock(session))
+
+
+def chat_booking_state(session: Session, conversation_id: uuid.UUID) -> BookingState | None:
+    """The effective state of the chat's newest Booking, or None (Story 6.6).
+
+    For the Agent's step (a live request = "sent") and for the Chat Page snapshot. "Expired" is
+    worked out on read (status_of), like everywhere else."""
+    row = BookingRepository(session).newest_for_chat(conversation_id)
+    if row is None:
+        return None
+    return status_of(row, business_service.business_clock(session).now, ()).state
+
+
+def create_request(session: Session, choice: RequestChoice, lock_chat: Callable[[], RequestFor]) -> BookingOut:
+    """Save a Booking Request for a tapped Slot (Story 6.6, FR-16a, FR-18, AR-13, AR-14).
+
+    The same seam as book_for_customer: bookings owns the lock order (AD-15), the caller gives
+    its step as a callback. For the Agent's code only, so there is no Role check (no User).
+    1. The capacity lock FIRST, before any read: requests and bookings of one Business go in line.
+    2. lock_chat(): inbox locks the chat row and checks the Agent still has it (else ChatTaken).
+       The chat row comes AFTER the capacity lock, the order a Customer delete uses too.
+    3. The quote must be this chat's, accepted, and unexpired: else NotFound.
+    4. A Booking from this quote already exists (a repeated tap): give it back. Checked before
+       the recount, because its own Slot would look taken.
+    5. Anti-hoarding: the chat, the browser, and the IP each below their limit of open requests.
+    6. The recount: the time must be one of the free Slots RIGHT NOW (else SlotUnavailable).
+    7. Save it: requested, no Technician yet, the Price from the QUOTE, open for REQUEST_TTL.
+    No commit here: the Agent's short transaction owns it (AR-4)."""
+    bookings = _locked_repository(session)  # step 1
+    who = lock_chat()  # step 2
+    now = business_service.business_clock(session).now
+    quote = QuoteRepository(session).usable(choice.quote_id, who.conversation_id, now)  # step 3
+    if quote is None:
+        raise NotFound()
+    existing = bookings.by_quote(quote.id)  # step 4
+    if existing is not None:
+        return _request_out(existing, now)
+    _check_open_requests(bookings, who, now)  # step 5
+
+    service = business_service.get_active_service(session, quote.service_id)  # step 6
+    clock = business_service.business_clock(session)
+    if choice.starts_at not in {slot.start for slot in _free_slots(session, service, clock)}:
+        raise SlotUnavailable()
+
+    starts_at = choice.starts_at.astimezone(UTC)  # step 7
+    row = bookings.add(
+        Booking(
+            state="requested",
+            starts_at=starts_at,
+            ends_at=starts_at + timedelta(minutes=service.duration_minutes),
+            customer_id=who.customer_id,
+            conversation_id=who.conversation_id,
+            technician_membership_id=None,  # Staff pick one when they confirm (Story 6.9)
+            service_id=service.service_id,
+            price_paise=quote.price_paise,  # what the Customer accepted, not today's Price
+            expires_at=now + REQUEST_TTL,
+            quote_id=quote.id,
+            address=who.address,
+            visitor_token_id=who.visitor_token_id,
+            client_ip_hash=who.client_ip_hash,
+        )
+    )
+    _record_write(session, row, "booking.requested", {"from_conversation": True})
+    return _request_out(row, now)
+
+
+def _check_open_requests(bookings: BookingRepository, who: RequestFor, now: datetime) -> None:
+    """Step 5 of create_request. The caller holds the capacity lock, so the counts stay true."""
+    limits: list[tuple[RequestLimit, ColumnElement[bool] | None, int]] = [
+        ("chat", Booking.conversation_id == who.conversation_id, MAX_OPEN_REQUESTS_PER_CHAT),
+        ("visitor", Booking.visitor_token_id == who.visitor_token_id, MAX_OPEN_REQUESTS_PER_VISITOR),
+        # A chat saved before Story 6.6 has no IP hash: then only the other two limits apply.
+        (
+            "ip",
+            None if who.client_ip_hash is None else Booking.client_ip_hash == who.client_ip_hash,
+            MAX_OPEN_REQUESTS_PER_IP,
+        ),
+    ]
+    for limit, where, maximum in limits:
+        if where is not None and bookings.open_requests(now, where) >= maximum:
+            raise TooManyOpenRequests(limit)
+
+
+def _request_out(row: Booking, now: datetime) -> BookingOut:
+    """A request as other modules see it. No User asked, so no actions."""
+    status = status_of(row, now, ())
+    return BookingOut(
+        booking_id=row.id,
+        state=status.state,
+        actions=[],
+        starts_at=row.starts_at,
+        ends_at=row.ends_at,
+        service_id=row.service_id,
+        customer_id=row.customer_id,
+        conversation_id=row.conversation_id,
+        technician_membership_id=row.technician_membership_id,
+        price_paise=row.price_paise,
+    )

@@ -7,20 +7,22 @@
 # Services carry an id and a name only, never a Price; open days say open or closed, never times.
 # Story 6.5: the open Price quote goes into the flow (for the step and the Price chip only, never
 # the prompt), and the chip the Customer tapped goes into the facts (tapped_chip).
+# Story 6.6: the chat's newest Booking state and the free times go into the flow (for the step and
+# the Slot chips only: the prompt learns only IF times are shown, never which).
 import uuid
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
 from app.modules.agent.ai import Turn
-from app.modules.agent.flow import BookingFlow, ServiceFact
+from app.modules.agent.flow import BookingFlow, ServiceFact, SlotTime, slot_label
 from app.modules.agent.prompts import REPLY_PROMPT
 from app.modules.bookings import service as bookings_service
 from app.modules.bookings.schemas import QuoteOut
 from app.modules.business import service as business_service
 from app.modules.inbox import service as inbox_service
-from app.modules.inbox.schemas import ChatAction, MessageOut, PriceChip
+from app.modules.inbox.schemas import ActionChip, ChatAction, MessageOut, PriceChip, SlotChip
 
 # The most characters of chat history the AI sees (on top of inbox's 30-Message limit). It keeps
 # the prompt, and so the monthly-budget reserve, small. 8000 characters is about 2000 English tokens.
@@ -51,11 +53,16 @@ def as_turns(history: list[MessageOut]) -> list[Turn]:
 # What the AI reads for a tapped Accept chip (Story 6.5 review). The saved body is the chip's label
 # ("Accept ₹499"), which holds the Price: the model must never see it, not even in the history.
 TAPPED_ACCEPT_TEXT = "(tapped the Accept button)"
+# The same for a tapped Slot chip (Story 6.6 review): its saved body is the label ("Tomorrow 10:00 am"),
+# and the model must never see a time, not even in the history.
+TAPPED_SLOT_TEXT = "(tapped a time button)"
 
 
 def _turn_text(message: MessageOut) -> str:
     if message.author_type == "customer" and _price_chip(message) is not None:
         return TAPPED_ACCEPT_TEXT
+    if message.author_type == "customer" and any(isinstance(chip, SlotChip) for chip in message.actions):
+        return TAPPED_SLOT_TEXT
     return message.body
 
 
@@ -78,17 +85,61 @@ def read_facts(session: Session, conversation_id: uuid.UUID, history: list[Messa
     today = business_service.business_clock(session).today
     days = [today + timedelta(days=offset) for offset in range(7)]
     hours = business_service.open_hours(session, days)
+    missing = tuple(inbox_service.missing_booking_details(session, conversation_id))
+    booking_state = bookings_service.chat_booking_state(session, conversation_id)
+    tapped = tapped_chip(history)
+    flow = BookingFlow(
+        missing=missing,
+        services=tuple(ServiceFact(s.service_id, s.name) for s in business_service.list_active_services(session)),
+        quote=_open_quote(session, conversation_id),
+        booking_state=booking_state,
+    )
+    # The free times, read only when this turn may show them: every detail saved (so the Service is
+    # chosen AND still active) and no open Request. Read before an Accept tap is settled, so the
+    # reply after Accept already has its Slot chips (the step moves price -> slot in this turn).
+    if not missing and flow.step != "sent":
+        service_id = inbox_service.chosen_service_id(session, conversation_id)
+        after = offered_until(history) if _is_other_times(tapped) else None
+        if service_id is not None:
+            times = read_slot_times(session, service_id, after)
+            if not times and after is not None:
+                # Every later time is gone: show the earlier free ones again, never "no free time"
+                # while times are free (Story 6.6 review).
+                times = read_slot_times(session, service_id, None)
+            flow = flow.with_slots(times, slot_taken=False)
     return TurnFacts(
         business_name=business_service.business_name(session),
         turns=cap_history(as_turns(history)),
-        flow=BookingFlow(
-            missing=tuple(inbox_service.missing_booking_details(session, conversation_id)),
-            services=tuple(ServiceFact(s.service_id, s.name) for s in business_service.list_active_services(session)),
-            quote=_open_quote(session, conversation_id),
-        ),
+        flow=flow,
         open_days=[(_WEEKDAYS[day.weekday()], hours[day] is not None) for day in days],
-        tapped_chip=tapped_chip(history),
+        tapped_chip=tapped,
     )
+
+
+def read_slot_times(session: Session, service_id: uuid.UUID, after: datetime | None) -> tuple[SlotTime, ...]:
+    """The free times of this Service, soonest first, each with its chip label (Story 6.6).
+    after: keep only times that start after it ("Other times"), or None for all.
+    The same Slot list a tap is recounted against (bookings._free_slots, AD-9)."""
+    clock = business_service.business_clock(session)
+    return tuple(
+        SlotTime(slot.start, slot_label(slot.start, clock.tz, clock.today))
+        for slot in bookings_service.free_slots_for_chat(session, service_id)
+        if after is None or slot.start > after
+    )
+
+
+def offered_until(history: list[MessageOut]) -> datetime | None:
+    """The latest time in the newest Agent reply that showed Slot chips, or None (Story 6.6).
+    "Other times" then shows the times after it."""
+    for message in reversed(history):
+        times = [chip.starts_at for chip in message.actions if isinstance(chip, SlotChip)]
+        if message.author_type == "agent" and times:
+            return max(times)
+    return None
+
+
+def _is_other_times(chip: ChatAction | None) -> bool:
+    return isinstance(chip, ActionChip) and chip.action == "other_times"
 
 
 def _open_quote(session: Session, conversation_id: uuid.UUID) -> QuoteOut | None:

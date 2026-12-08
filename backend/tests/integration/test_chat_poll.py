@@ -44,7 +44,7 @@ def test_first_poll_returns_all_and_a_cursor(client, shop):
     answer = poll(client, shop.slug)
     assert answer["changed"] is True
     assert seqs(answer) == [1, 2]
-    assert answer["snapshot"] == {"conversation_state": "agent", "reply_pending": True}
+    assert answer["snapshot"] == {"conversation_state": "agent", "reply_pending": True, "booking_state": None}
     assert answer["cursor"] is not None
 
 
@@ -274,3 +274,33 @@ def test_poll_fails_closed_without_redis(make_client, shop, monkeypatch, with_cu
         "code": "dependency_unavailable",
         "message": "Chat is not available right now. Please try again.",
     }
+
+
+def test_snapshot_has_booking_state(make_client, sign_up_owner, monkeypatch):
+    # Behaviour (Story 6.6): the snapshot carries the chat's Booking state, so the Chat Page can show
+    # "Request sent ✓". The request bumps the chat's version: a poll with the old cursor sees it.
+    # Imported here: these test files import this file (no import loop).
+    from tests.integration.booking_helpers import NOW, make_shop
+    from tests.integration.test_booking_requests import free_starts, request
+    from tests.integration.test_price_quotes import accept, quote
+
+    from app.modules.business import service as business_service
+
+    monkeypatch.setattr(business_service, "_now", lambda: NOW)
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    slug = _setup(owner)["chat_slug"]
+    customer = make_client()
+    post(customer, slug, "hi")
+    first = poll(customer, slug)
+    assert first["snapshot"]["booking_state"] is None
+
+    chat = conversation_of(business_id).id
+    with Session(get_engine()) as session, session.begin():
+        session.execute(update(Conversation).where(Conversation.id == chat).values(address="12 MG Road"))
+    quote_id = quote(business_id, chat, service_id).quote_id
+    assert accept(business_id, chat, quote_id)
+    request(business_id, chat, quote_id, min(free_starts(business_id, service_id)))
+
+    after = poll(customer, slug, first["cursor"])
+    assert after["changed"] is True
+    assert after["snapshot"]["booking_state"] == "requested"

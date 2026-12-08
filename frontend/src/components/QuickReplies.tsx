@@ -5,9 +5,10 @@
 // buttons again as part of the chat (and they go away without a "removed" announcement).
 // Keep this light (NFR-6): plain elements, no ui/button.
 //
-// Three kinds of chip (the server picks them; "type" says which): a Service, the Price ("Accept
-// ₹499"), and a plain action ("No"). A tap passes the chip's index: the server needs only WHICH
-// chip was tapped, never its quote id (AR-13).
+// Four kinds of chip (the server picks them; "type" says which): a Service, the Price ("Accept
+// ₹499"), a free time ("Tomorrow 10:00 am", Story 6.6), and a plain action ("No", "Other times",
+// "Talk to the team"). A tap passes the chip's index: the server needs only WHICH chip was
+// tapped, never its quote id or time (AR-13).
 import type { components } from "@/api/schema";
 import { PILL_BUTTON } from "./pillButton";
 

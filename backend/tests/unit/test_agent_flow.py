@@ -2,13 +2,22 @@
 # chat stands, which tools the AI may ask for, which chips go under the reply, and the step words
 # for the prompt. Tested only through BookingFlow's interface. Pure: no database.
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.modules.agent.flow import ALLOWED_TOOLS, BookingFlow, ServiceFact, format_rupees
+from app.modules.agent.flow import (
+    ALLOWED_TOOLS,
+    SLOT_CHIPS,
+    BookingFlow,
+    ServiceFact,
+    SlotTime,
+    format_rupees,
+    slot_label,
+)
 from app.modules.bookings.schemas import QuoteOut
-from app.modules.inbox.schemas import ActionChip, PriceChip, ServiceChip
+from app.modules.inbox.schemas import ActionChip, PriceChip, ServiceChip, SlotChip
 
 SERVICE_ID = uuid.UUID(int=1)
 FAN = ServiceFact(SERVICE_ID, "Fan repair")
@@ -91,6 +100,7 @@ def test_save_keeps_the_services():
 def test_prompt_blanks_list_step_missing_and_services_without_price():
     assert flow(missing=("phone", "address")).prompt_blanks() == {
         "step": "collect",
+        "free_times": "none",
         "missing_details": "phone, address",
         "services": f"\n- {SERVICE_ID}: Fan repair",
     }
@@ -101,6 +111,7 @@ def test_prompt_blanks_when_nothing_missing_and_no_services():
         "step": "price",
         "missing_details": "none",
         "services": "none (do not ask which Service)",
+        "free_times": "none",
     }
 
 
@@ -139,8 +150,9 @@ def test_no_price_chips_without_a_quote():
 
 
 def test_no_price_chips_at_slot():
-    # Behaviour: after an accept, the Price chips go away.
-    assert flow(missing=(), quote=quote(accepted=True)).chips() == []
+    # Behaviour: after an accept, the Price chips go away (Story 6.6 puts time chips there instead).
+    chips = flow(missing=(), quote=quote(accepted=True)).chips()
+    assert not any(isinstance(chip, PriceChip) for chip in chips)
 
 
 def test_with_quote_gives_the_flow_that_follows():
@@ -178,3 +190,88 @@ def test_save_that_saved_nothing_keeps_the_quote():
     # Behaviour: a tool that saved nothing leaves the quote and the step as they were.
     before = flow(missing=(), quote=quote())
     assert before.after_save(None) == before
+
+
+# ---------------------------------------------------------------- Slots and the Request (Story 6.6)
+KOLKATA = ZoneInfo("Asia/Kolkata")
+
+
+def slot_times(count: int) -> tuple[SlotTime, ...]:
+    start = datetime(2026, 12, 9, 4, 30, tzinfo=UTC)
+    return tuple(SlotTime(start + timedelta(hours=i), f"Slot {i}") for i in range(count))
+
+
+def at_slot(times: tuple[SlotTime, ...]) -> BookingFlow:
+    return flow(missing=(), quote=quote(accepted=True)).with_slots(times, slot_taken=False)
+
+
+def slot_chip(time: SlotTime) -> SlotChip:
+    return SlotChip(type="slot", starts_at=time.starts_at, label=time.label)
+
+
+@pytest.mark.parametrize("state", ["requested", "confirmed"])
+def test_requested_booking_is_sent_step(state):
+    # Behaviour: once a Request is open (or confirmed), the team owns the job: step "sent", no chips.
+    sent = flow(missing=(), quote=quote(accepted=True)).with_booking(state)
+    assert sent.step == "sent"
+    assert sent.with_slots(slot_times(2), slot_taken=False).chips() == []
+
+
+def test_expired_booking_is_not_sent():
+    # Behaviour: an expired Request frees the chat; with the accepted quote it goes back to picking a time.
+    assert flow(missing=(), quote=quote(accepted=True)).with_booking("expired").step == "slot"
+
+
+def test_slot_chips_at_most_four_then_other_times():
+    # Behaviour: 6 free times -> the first 4 as chips, then "Other times".
+    times = slot_times(6)
+    assert at_slot(times).chips() == [
+        *[slot_chip(t) for t in times[:4]],
+        ActionChip(type="action", action="other_times", label="Other times"),
+    ]
+
+
+def test_four_slots_no_other_times():
+    times = slot_times(4)
+    assert at_slot(times).chips() == [slot_chip(t) for t in times]
+
+
+def test_no_slots_talk_to_team():
+    # Behaviour: no free time at all -> only "Talk to the team".
+    assert at_slot(()).chips() == [ActionChip(type="action", action="talk_to_team", label="Talk to the team")]
+
+
+def test_slot_chips_cap_is_four():
+    assert SLOT_CHIPS == 4
+
+
+@pytest.mark.parametrize(
+    ("starts_at", "label"),
+    [
+        (datetime(2026, 12, 8, 16, 30, tzinfo=KOLKATA), "Today 4:30 pm"),
+        (datetime(2026, 12, 9, 10, 0, tzinfo=KOLKATA), "Tomorrow 10:00 am"),
+        (datetime(2026, 12, 10, 12, 0, tzinfo=KOLKATA), "Thu 10 Dec, 12:00 pm"),
+        (datetime(2026, 12, 8, 0, 30, tzinfo=KOLKATA), "Today 12:30 am"),
+        # A UTC time is shown in the Business's time zone: 18:30Z on 8 Dec is 00:00 on 9 Dec in India.
+        (datetime(2026, 12, 8, 18, 30, tzinfo=UTC), "Tomorrow 12:00 am"),
+    ],
+)
+def test_slot_label(starts_at, label):
+    # Behaviour: a short label a Customer can read, in the Business's own time zone.
+    assert slot_label(starts_at, KOLKATA, date(2026, 12, 8)) == label
+
+
+def test_free_times_blank():
+    # Behaviour: the prompt knows only IF times are shown, never the times themselves.
+    assert at_slot(slot_times(2)).prompt_blanks()["free_times"] == "shown as buttons"
+    assert at_slot(()).prompt_blanks()["free_times"] == "none"
+
+
+def test_free_times_blank_only_at_slot():
+    # Regression (final review): times read at price, or kept after the request, are not on screen.
+    # The prompt must not say "shown as buttons" there, or the AI asks the Customer to tap nothing.
+    times = slot_times(2)
+    at_price = flow(missing=(), quote=quote(accepted=False)).with_slots(times, slot_taken=False)
+    sent = at_slot(times).with_booking("requested")
+    assert at_price.prompt_blanks()["free_times"] == "none"
+    assert sent.prompt_blanks()["free_times"] == "none"

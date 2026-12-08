@@ -27,6 +27,7 @@ from app.core.tenancy import current_business_id, tenant_scope
 from app.core.versions import read_or_seed_version, read_version
 from app.modules.accounts import service as accounts_service
 from app.modules.accounts.schemas import Actor, Permission
+from app.modules.bookings import service as bookings_service
 from app.modules.business.dependencies import chat_business_scope
 from app.modules.inbox import service
 from app.modules.inbox.models import Conversation
@@ -102,7 +103,12 @@ def poll_conversation(session: Session, conversation: Conversation | None, after
     return ChatPollOut(
         changed=True,
         messages=[service.message_out(row) for row in rows],
-        snapshot=ChatSnapshot(conversation_state=conversation.state, reply_pending=pending),
+        snapshot=ChatSnapshot(
+            conversation_state=conversation.state,
+            reply_pending=pending,
+            # Read after the version too: a Request that commits later bumps it, so the next poll reads again.
+            booking_state=bookings_service.chat_booking_state(session, conversation.id),
+        ),
         cursor=ChatCursor(business_id=business_id, after_seq=next_seq, version=version).format(),
     )
 

@@ -29,7 +29,7 @@ def send(
     """One send, as one request would do it: its own transaction, inside the Business."""
     data = ChatSendIn(body=body, client_message_id=client_id or uuid.uuid4(), chip=chip)
     with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
-        message, _ = service.receive_message(session, WebchatChannel(token), data)
+        message, _ = service.receive_message(session, WebchatChannel(token), data, "127.0.0.1")
         return message
 
 
@@ -245,7 +245,9 @@ def test_another_channel_needs_no_service_change(sign_up_owner):
     channel = FakeChannel()
     for body in ("one", "two"):
         with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
-            service.receive_message(session, channel, ChatSendIn(body=body, client_message_id=uuid.uuid4()))
+            service.receive_message(
+                session, channel, ChatSendIn(body=body, client_message_id=uuid.uuid4()), "127.0.0.1"
+            )
     with Session(get_engine()) as session, tenant_scope(business_id):
         answer = poll.poll_conversation(session, channel.find_conversation(session), 0)
         assert [m.body for m in answer.messages] == ["one", "two"]

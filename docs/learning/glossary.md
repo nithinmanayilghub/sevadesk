@@ -290,3 +290,9 @@ Plain-word meanings. Newest terms at the bottom.
 - **TTL (time to live)** - How long something stays valid before it expires. A quote's TTL is 24 hours.
 - **Code action** - A write that the Agent's CODE makes during a turn: the save tool, accepting a quote, making a quote (and the Booking Request in Story 6.6). Each one runs through `agent/actions.py` `run_action`: its own short transaction, a 2 s lock limit, and one way to fail (a person took the chat: no reply; a database error: the FR-22 copy).
 - **ChatTaken** - The inbox signal "the Agent no longer has this chat" (a person took it, or it was deleted). `lock_chat_for_agent` raises it. Every code action calls that check before it writes (FR-21).
+- **Booking Request** - A Booking in state `requested`: the Customer tapped a time, and the team must confirm it. It holds its Slot for 12 hours, then it expires.
+- **Anti-hoarding** - Limits that stop one person from holding many times at once. SevaDesk allows 1 open request per chat, 2 per browser, and 10 per IP hash, counted inside the capacity lock.
+- **IP hash** - The SHA-256 scramble of the Customer's IP address. We keep the hash, not the IP, so the per-IP limit works without storing the address itself.
+- **Recount** - Checking again, while holding the lock, that a time is still free just before writing the Booking. A list shown earlier may be stale.
+- **Callback** - A function you give to other code so that it can call it at the right moment. `create_request` calls inbox's chat-lock step after it takes the capacity lock.
+- **Used-up quote** - A quote that already made a Booking. One quote makes at most one Booking, so the chat gets a new quote instead of reusing it.

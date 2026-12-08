@@ -527,11 +527,11 @@ describe("polling", () => {
     panel();
     await wait();
     await wait(10_000); // 2 failures
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.getByRole("status", { name: "Connection" })).toBeEmptyDOMElement();
     await wait(5000); // 3 failures
-    expect(screen.getByRole("status")).toHaveTextContent("Reconnecting…");
+    expect(screen.getByRole("status", { name: "Connection" })).toHaveTextContent("Reconnecting…");
     await wait(5000); // a success
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.getByRole("status", { name: "Connection" })).toBeEmptyDOMElement();
   });
 });
 
@@ -653,5 +653,36 @@ describe("Price chips (story 6.5)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await screen.findAllByText("Accept ₹499");
     expect(sentBody()).not.toHaveProperty("chip");
+  });
+});
+
+describe("Request sent banner (Story 6.6)", () => {
+  const SENT = "Request sent ✓ Ravi Electricals will confirm soon. You'll see the update here.";
+
+  function withBooking(bookingState: string | null) {
+    GET.mockResolvedValue({
+      data: {
+        changed: true,
+        messages: [message(1, "Today 10:00 am")],
+        snapshot: { conversation_state: "agent", reply_pending: false, booking_state: bookingState },
+        cursor: "c1",
+      },
+      response: new Response(null, { status: 200 }),
+    } as never);
+  }
+
+  test("shows the banner in a status region while a request is open", async () => {
+    // Behaviour: after the tap, the Customer sees the request was sent, and a screen reader says so.
+    withBooking("requested");
+    panel();
+    expect(await screen.findByText(SENT)).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Booking request" })).toHaveTextContent(SENT);
+  });
+
+  test("shows no banner without a request", async () => {
+    withBooking(null);
+    panel();
+    await screen.findByText("Today 10:00 am");
+    expect(screen.getByRole("status", { name: "Booking request" })).toBeEmptyDOMElement();
   });
 });

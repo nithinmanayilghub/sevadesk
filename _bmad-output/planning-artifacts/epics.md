@@ -1298,6 +1298,8 @@ So that the Business can confirm my job.
 **When** the Chat Page polls
 **Then** the Booking stays and the snapshot shows it (AR-4)
 
+**Notes for later stories (from Story 6.6):** Story 6.8 shows open requests to the team (state `requested`, no Technician yet; the address, quote, browser and IP hash are on the Booking). The hourly sweep still writes `expired`; the Chat Page and the Agent already work it out on read (12 h). The accepted quote lasts 24 h, so a chat that stays at `slot` for over 24 h goes back to `price` and shows a new Price.
+
 ### Story 6.7: The Agent never invents facts and hands off by itself
 
 As an Owner,

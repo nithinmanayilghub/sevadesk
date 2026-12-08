@@ -26,6 +26,10 @@ import { TypingIndicator } from "./TypingIndicator";
 
 const COMPOSER_ID = "chat-message";
 
+// The banner after a Slot tap (Story 6.6, UX-DR8). The time is in the chat already (the tapped chip).
+export const REQUEST_SENT_TEXT = (businessName: string) =>
+  `Request sent ✓ ${businessName} will confirm soon. You'll see the update here.`;
+
 export function ChatPanel({
   slug,
   businessName,
@@ -95,7 +99,7 @@ export function ChatPanel({
     <section aria-label="Chat" className="flex flex-col gap-3">
       {/* Always in the page, empty while all is well: a live region added together with its
           text is often not announced. */}
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" aria-label="Connection" className="text-sm text-muted-foreground">
         {thread.reconnecting ? "Reconnecting…" : ""}
       </p>
       {/* Always in the page, even empty (the same reason). role="log" = new lines are added at the end. */}
@@ -121,6 +125,12 @@ export function ChatPanel({
       </ol>
       {/* The Agent is writing: dots after 1 s, "Still working…" after 10 s (story 6.1, UX-DR22). */}
       <TypingIndicator pending={thread.replyPending} />
+      {/* "Request sent ✓" (Story 6.6): the snapshot says a Booking Request is open. Outside the
+          log and above the chips. Always in the page, empty when there is no request (a live
+          region added together with its text is often not announced). */}
+      <p role="status" aria-label="Booking request" className="text-sm font-medium">
+        {thread.data?.snapshot?.booking_state === "requested" ? REQUEST_SENT_TEXT(businessName) : ""}
+      </p>
 
       {thread.status === "loading" && (
         <div

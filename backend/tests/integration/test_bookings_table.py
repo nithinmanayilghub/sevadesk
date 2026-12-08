@@ -13,7 +13,7 @@ from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
 from app.modules.accounts.models import Membership
 from app.modules.accounts.repository import MembershipRepository, UserRepository
-from app.modules.bookings.models import Booking
+from app.modules.bookings.models import Booking, PriceQuote
 from app.modules.business.models import Service
 from app.modules.business.repository import BusinessRepository
 from app.modules.inbox.models import Conversation, Customer, VisitorToken
@@ -134,3 +134,47 @@ def test_booking_needs_a_service(db):
 def test_booking_cannot_point_at_another_business_service(db):
     session, a, b = db
     _refused(session, _booking(a, service_id=b.service_id))
+
+
+# ---------------------------------------------------------------- Story 6.6: Booking Requests
+
+
+def _quote(session: Session, tenant: Tenant) -> PriceQuote:
+    """An accepted quote in this tenant's chat (a Booking Request points at one)."""
+    quote = PriceQuote(
+        id=uuid.uuid7(),
+        business_id=tenant.business_id,
+        conversation_id=tenant.conversation_id,
+        service_id=tenant.service_id,
+        price_paise=49900,
+        expires_at=START + timedelta(days=1),
+        accepted_at=START,
+    )
+    session.add(quote)
+    session.flush()
+    return quote
+
+
+def _request(tenant: Tenant, **changes) -> Booking:
+    """A good Booking Request: no Technician yet, an expiry."""
+    return _booking(tenant, state="requested", technician_membership_id=None, expires_at=END, **changes)
+
+
+def test_one_quote_makes_at_most_one_booking(db):
+    # UNIQUE (quote_id), AR-14: a repeated Slot tap can never make a second Booking.
+    session, a, _ = db
+    quote = _quote(session, a)
+    session.add(_request(a, quote_id=quote.id))
+    session.flush()
+    _refused(session, _request(a, quote_id=quote.id))
+
+
+def test_quote_of_another_business_is_refused(db):
+    session, a, b = db
+    _refused(session, _request(a, quote_id=_quote(session, b).id))
+
+
+def test_visitor_token_of_another_business_is_refused(db):
+    session, a, b = db
+    other_token = session.get(Conversation, b.conversation_id).visitor_token_id
+    _refused(session, _request(a, visitor_token_id=other_token))
