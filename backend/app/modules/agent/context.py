@@ -36,7 +36,7 @@ class TurnFacts:
     """What the Agent knows at the start of a turn. turns: the capped chat history.
     flow: where the booking stands (agent/flow.py). open_days: (weekday, open).
     tapped_chip: the chip the Customer tapped in this turn's Messages, or None. inbox copied it
-    from our own saved reply, so the browser could not forge it. Code acts on it (quotes.py)."""
+    from our own saved reply, so the browser could not forge it. Code acts on it (settle.py)."""
 
     business_name: str
     turns: list[Turn]
@@ -94,10 +94,10 @@ def read_facts(session: Session, conversation_id: uuid.UUID, history: list[Messa
         quote=_open_quote(session, conversation_id),
         booking_state=booking_state,
     )
-    # The free times, read only when this turn may show them: every detail saved (so the Service is
-    # chosen AND still active) and no open Request. Read before an Accept tap is settled, so the
-    # reply after Accept already has its Slot chips (the step moves price -> slot in this turn).
-    if not missing and flow.step != "sent":
+    # The free times, read only at step slot (every detail saved, so the Service is chosen AND still
+    # active; an accepted quote; no open Request). After an Accept tap in this turn, settle.py reads
+    # them itself.
+    if flow.step == "slot":
         service_id = inbox_service.chosen_service_id(session, conversation_id)
         after = offered_until(history) if _is_other_times(tapped) else None
         if service_id is not None:
@@ -106,7 +106,7 @@ def read_facts(session: Session, conversation_id: uuid.UUID, history: list[Messa
                 # Every later time is gone: show the earlier free ones again, never "no free time"
                 # while times are free (Story 6.6 review).
                 times = read_slot_times(session, service_id, None)
-            flow = flow.with_slots(times, slot_taken=False)
+            flow = flow.with_slots(times)
     return TurnFacts(
         business_name=business_service.business_name(session),
         turns=cap_history(as_turns(history)),

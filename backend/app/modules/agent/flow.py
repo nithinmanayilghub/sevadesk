@@ -70,15 +70,13 @@ class BookingFlow:
     quote: the open Price quote for the chosen Service, or None (Story 6.5). It feeds the step
       and the Price chip only, never the prompt: the model never sees the Price (AR-13).
     booking_state: the effective state of the chat's newest Booking, or None (Story 6.6).
-    slot_times: the free times to offer at the slot step, soonest first (Story 6.6).
-    slot_taken: True when the Customer's tapped time was just taken (Story 6.6)."""
+    slot_times: the free times to offer at the slot step, soonest first (Story 6.6)."""
 
     missing: tuple[str, ...]
     services: tuple[ServiceFact, ...]
     quote: QuoteOut | None = None
     booking_state: BookingState | None = None
     slot_times: tuple[SlotTime, ...] = ()
-    slot_taken: bool = False
 
     @property
     def step(self) -> Step:
@@ -132,16 +130,16 @@ class BookingFlow:
         """The flow after a save. missing: the save's REAL missing list; None = nothing was saved,
         so nothing changes (story 6.11: the reply must match what really happened).
         A save also drops the quote: it may have changed the Service, and a quote belongs to one
-        Service. The turn then reads the quote again for the Service chosen now (settle_quote)."""
+        Service. The turn then reads the quote again for the Service chosen now (settle.settle_tap)."""
         return self if missing is None else replace(self, missing=tuple(missing), quote=None)
 
     def with_quote(self, quote: QuoteOut | None) -> BookingFlow:
         """The flow after code made or accepted a quote (Story 6.5)."""
         return replace(self, quote=quote)
 
-    def with_slots(self, slot_times: tuple[SlotTime, ...], slot_taken: bool) -> BookingFlow:
-        """The flow with the free times to offer, and whether the tapped time was taken (Story 6.6)."""
-        return replace(self, slot_times=slot_times, slot_taken=slot_taken)
+    def with_slots(self, slot_times: tuple[SlotTime, ...]) -> BookingFlow:
+        """The flow with the free times to offer at the slot step (Story 6.6)."""
+        return replace(self, slot_times=slot_times)
 
     def with_booking(self, state: BookingState | None) -> BookingFlow:
         """The flow after code made a Booking Request, or read the chat's newest Booking (Story 6.6)."""

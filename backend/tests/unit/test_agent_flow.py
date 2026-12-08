@@ -179,7 +179,7 @@ def test_format_rupees(paise, text):
 
 
 def test_save_drops_the_quote():
-    # Behaviour (review fix): a save may change the Service, so the old quote no longer counts. settle_quote
+    # Behaviour (review fix): a save may change the Service, so the old quote no longer counts. settle.settle_tap
     # reads the quote again for the Service chosen now.
     after = flow(missing=("service_id",), quote=quote(accepted=True)).after_save([])
     assert after.quote is None
@@ -202,7 +202,7 @@ def slot_times(count: int) -> tuple[SlotTime, ...]:
 
 
 def at_slot(times: tuple[SlotTime, ...]) -> BookingFlow:
-    return flow(missing=(), quote=quote(accepted=True)).with_slots(times, slot_taken=False)
+    return flow(missing=(), quote=quote(accepted=True)).with_slots(times)
 
 
 def slot_chip(time: SlotTime) -> SlotChip:
@@ -214,7 +214,7 @@ def test_requested_booking_is_sent_step(state):
     # Behaviour: once a Request is open (or confirmed), the team owns the job: step "sent", no chips.
     sent = flow(missing=(), quote=quote(accepted=True)).with_booking(state)
     assert sent.step == "sent"
-    assert sent.with_slots(slot_times(2), slot_taken=False).chips() == []
+    assert sent.with_slots(slot_times(2)).chips() == []
 
 
 def test_expired_booking_is_not_sent():
@@ -271,7 +271,7 @@ def test_free_times_blank_only_at_slot():
     # Regression (final review): times read at price, or kept after the request, are not on screen.
     # The prompt must not say "shown as buttons" there, or the AI asks the Customer to tap nothing.
     times = slot_times(2)
-    at_price = flow(missing=(), quote=quote(accepted=False)).with_slots(times, slot_taken=False)
+    at_price = flow(missing=(), quote=quote(accepted=False)).with_slots(times)
     sent = at_slot(times).with_booking("requested")
     assert at_price.prompt_blanks()["free_times"] == "none"
     assert sent.prompt_blanks()["free_times"] == "none"
