@@ -22,7 +22,11 @@ def upgrade() -> None:
     op.add_column("bookings", sa.Column("visitor_token_id", sa.Uuid(), nullable=True))
     op.add_column("bookings", sa.Column("client_ip_hash", sa.Text(), nullable=True))
     op.create_foreign_key(
-        "fk_bookings_business_id_price_quotes", "bookings", "price_quotes", ["business_id", "quote_id"], ["business_id", "id"]
+        "fk_bookings_business_id_price_quotes",
+        "bookings",
+        "price_quotes",
+        ["business_id", "quote_id"],
+        ["business_id", "id"],
     )
     op.create_unique_constraint("uq_bookings_quote_id", "bookings", ["quote_id"])
     op.create_foreign_key(
