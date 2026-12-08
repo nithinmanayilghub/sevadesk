@@ -122,7 +122,7 @@ def send_chat_message(
     # Set the cookie again on each send, so a regular Customer's 365 days start again.
     # Only a send does this: a GET still changes nothing it does not have to.
     set_visitor_cookie(response, token)
-    message, job = service.receive_message(session, WebchatChannel(token), body)
+    message, job = service.receive_message(session, WebchatChannel(token), body, client_ip(request))
     _enqueue_reply(background_tasks, job)
     return message
 

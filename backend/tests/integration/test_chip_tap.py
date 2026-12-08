@@ -23,7 +23,7 @@ NO_CHIP = {"type": "action", "action": "no", "label": "No"}
 def send(business_id, token: str, body: str, chip: ChipRef | None = None) -> MessageOut:
     data = ChatSendIn(body=body, client_message_id=uuid.uuid4(), chip=chip)
     with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
-        message, _ = service.receive_message(session, WebchatChannel(token), data)
+        message, _ = service.receive_message(session, WebchatChannel(token), data, "127.0.0.1")
         return message
 
 

@@ -106,6 +106,9 @@ class Conversation(TenantModel):
     address: Mapped[str | None] = mapped_column(Text)
     problem: Mapped[str | None] = mapped_column(Text)
     service_id: Mapped[uuid.UUID | None]
+    # A one-way SHA-256 hash of the IP of the newest Customer send (Story 6.6, core.client_ip.ip_hash).
+    # A Booking Request copies it, for the per-IP limit on open requests (AR-14). Never the raw IP.
+    client_ip_hash: Mapped[str | None] = mapped_column(Text)
 
 
 # "Needs Human first" (story 4.3): true for a handoff Conversation. One expression for the

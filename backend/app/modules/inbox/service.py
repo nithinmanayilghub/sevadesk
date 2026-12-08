@@ -26,6 +26,7 @@ from opentelemetry import trace
 from pydantic_core import PydanticCustomError
 from sqlalchemy.orm import Session
 
+from app.core.client_ip import ip_hash
 from app.core.errors import AppError, NotFound
 from app.core.rate_limit import AttemptLimiter
 from app.core.redis_client import get_redis
@@ -416,14 +417,20 @@ def _save_phone(session: Session, conversation: Conversation, raw: str) -> str |
     return None
 
 
-def receive_message(session: Session, channel: Channel, data: ChatSendIn) -> tuple[MessageOut, ReplyJob | None]:
+def receive_message(
+    session: Session, channel: Channel, data: ChatSendIn, client_ip: str
+) -> tuple[MessageOut, ReplyJob | None]:
     """Save one Customer Message, or return it if this client_message_id was already saved.
 
     Also returns the agent_reply job to enqueue after the commit, or None when no reply is owed
     (a person has the chat). A retry gets a job too: the job sees "already answered" and stops.
+    client_ip: the sender's IP (core.client_ip). Only its hash is saved, on the chat (Story 6.6).
     """
     # 1. The sender's Conversation, LOCKED: other writers to it wait until we commit.
     conversation = channel.open_conversation(session)
+    # The newest send's IP, as a one-way hash, for the per-IP limit on Booking Requests (AR-14).
+    # Also on a retry: it is the same browser, and its newest IP is the one that counts.
+    conversation.client_ip_hash = ip_hash(client_ip)
     messages = MessageRepository(session)
 
     # 2. A retry of a Message we already saved (the answer got lost): hand back the same one.

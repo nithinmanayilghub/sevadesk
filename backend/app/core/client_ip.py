@@ -4,6 +4,7 @@
 # The proxy writes the real client IP as the LAST value of X-Forwarded-For.
 # Caddy replaces any header the client sent; the ALB appends to it. Either way the
 # rightmost value comes from the proxy, and values before it may be fake.
+import hashlib
 import ipaddress
 
 from starlette.requests import Request
@@ -29,3 +30,11 @@ def client_ip(request: Request) -> str:
             return str(ip)
     # No proxy header (tests, direct calls): use the socket's address.
     return request.client.host if request.client else "unknown"
+
+
+def ip_hash(ip: str) -> str:
+    """A one-way SHA-256 hash of an IP (Story 6.6). We store only this, never the IP itself.
+
+    Equal IPs give equal hashes, so the per-IP request limit can still count them. (An IPv4 hash
+    could be reversed by trying every address; it still keeps raw IPs out of tables and dumps.)"""
+    return hashlib.sha256(ip.encode()).hexdigest()

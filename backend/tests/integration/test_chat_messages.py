@@ -8,12 +8,13 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from tests.integration.conftest import assert_not_found
 
+from app.core.client_ip import ip_hash
 from app.core.db import get_engine
 from app.core.redis_client import get_redis
 from app.core.settings import get_settings
 from app.main import app
 from app.modules.inbox import service
-from app.modules.inbox.models import Message, VisitorToken
+from app.modules.inbox.models import Conversation, Message, VisitorToken
 from app.modules.inbox.webchat import VISITOR_COOKIE
 
 
@@ -166,3 +167,30 @@ def test_send_refreshes_the_cookie(client, slug):
     assert response.status_code == 201, response.text
     cookie = response.headers["set-cookie"]
     assert cookie.startswith(f"{VISITOR_COOKIE}={token}")  # the same token, not a new one
+
+
+def chat_ip_hash(business_id: uuid.UUID) -> str | None:
+    """The IP hash saved on this Business's only chat (a direct read)."""
+    with Session(get_engine()) as session:
+        return session.scalar(select(Conversation.client_ip_hash).where(Conversation.business_id == business_id))
+
+
+def post_from(client: TestClient, slug: str, ip: str):
+    """A send that the proxy says came from this IP (the last X-Forwarded-For value)."""
+    body = {"body": "Fan not working", "client_message_id": str(uuid.uuid4())}
+    return client.post(messages_url(slug), json=body, headers={"X-Forwarded-For": ip})
+
+
+def test_send_stores_ip_hash_not_ip(client, slug, shop):
+    # Story 6.6: the per-IP request limit needs the IP; we keep only a one-way hash of it.
+    assert post_from(client, slug, "203.0.113.7").status_code == 201
+    assert chat_ip_hash(shop.business_id) == ip_hash("203.0.113.7")
+    with Session(get_engine()) as session:
+        row = session.scalars(select(Conversation).where(Conversation.business_id == shop.business_id)).one()
+        assert "203.0.113.7" not in str({c.name: getattr(row, c.name) for c in Conversation.__table__.columns})
+
+
+def test_newest_send_ip_wins(client, slug, shop):
+    post_from(client, slug, "203.0.113.7")
+    post_from(client, slug, "198.51.100.9")
+    assert chat_ip_hash(shop.business_id) == ip_hash("198.51.100.9")
