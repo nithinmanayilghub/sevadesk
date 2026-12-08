@@ -12,7 +12,10 @@
 # (flow.py) and never works them out itself.
 # Code also makes and accepts the Price quote (quotes.settle_quote, Story 6.5): before call 1, and
 # after a save that completed the details. The AI never sees the Price and cannot accept it.
-# hand_off ends the turn at once: a person takes the chat, with the Handoff copy.
+# Code also makes the Booking Request on a tapped Slot chip (requests.settle_request, Story 6.6),
+# before call 1. A time taken just before the tap gets fixed copy and fresh chips, with no AI call.
+# hand_off ends the turn at once: a person takes the chat, with the Handoff copy. So does a tap on
+# "Talk to the team" (Story 6.6).
 #
 # Limits, so a turn always ends on time and on budget:
 # - FINAL_RESERVE_SECONDS: when less time than this is left, call 1 has tools OFF: there would be
@@ -30,8 +33,9 @@ from app.modules.agent.metered import NoAIReply, metered_reply
 from app.modules.agent.pricing import cost_micro_usd
 from app.modules.agent.prompts import REPLY_PROMPT
 from app.modules.agent.quotes import settle_quote
+from app.modules.agent.requests import NO_OTHER_SLOT_TEXT, SLOT_TAKEN_TEXT, settle_request
 from app.modules.agent.tools import TOOLS, run_tool, tools_for
-from app.modules.inbox.schemas import ChatAction
+from app.modules.inbox.schemas import ActionChip, ChatAction
 
 # Read at call time, so tests can change it.
 FINAL_RESERVE_SECONDS = 3.0
@@ -73,6 +77,16 @@ def run_turn(
     # So call 1 already sees the step that follows (price -> slot after an accept).
     flow = settle_quote(conversation_id, facts.flow, facts.tapped_chip)
     record.step_after = flow.step
+    # "Talk to the team" (Story 6.6): the Customer asked for a person. Same ending as the hand_off tool.
+    tapped = facts.tapped_chip
+    if isinstance(tapped, ActionChip) and tapped.action == "talk_to_team":
+        raise NoAIReply("hand_off")
+    # Then the Booking Request on a tapped Slot chip (Story 6.6): slot -> sent.
+    flow = settle_request(conversation_id, flow, tapped)
+    record.step_after = flow.step
+    if flow.slot_taken:
+        # The tapped time was just taken. Fixed copy and fresh chips: no AI call, nothing to word.
+        return TurnResult(SLOT_TAKEN_TEXT if flow.slot_times else NO_OTHER_SLOT_TEXT, flow.chips())
     tools = tools_for(flow.allowed_tools)
 
     def call(current: BookingFlow, steps: list[ToolStep], may_call_tools: bool) -> AIReply:

@@ -2,6 +2,7 @@
 # read_facts itself needs a database: tests/integration/test_agent_facts.py.
 # The flow's own blanks (step, missing, Services) are tested in test_agent_flow.py.
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from app.modules.agent.ai import Turn
 from app.modules.agent.context import (
@@ -10,11 +11,12 @@ from app.modules.agent.context import (
     TurnFacts,
     as_turns,
     cap_history,
+    offered_until,
     system_prompt,
     tapped_chip,
 )
 from app.modules.agent.flow import BookingFlow, ServiceFact
-from app.modules.inbox.schemas import ActionChip, MessageOut, PriceChip
+from app.modules.inbox.schemas import ActionChip, MessageOut, PriceChip, SlotChip
 
 SERVICE_ID = uuid.UUID(int=1)
 FAN = ServiceFact(SERVICE_ID, "Fan repair")
@@ -115,3 +117,20 @@ def test_newest_tap_wins():
     no = ActionChip(type="action", action="no", label="No")
     history = [msg(1, "agent", "Price?"), msg(2, "customer", "Accept ₹499", [ACCEPT]), msg(3, "customer", "No", [no])]
     assert tapped_chip(history) == no
+
+
+# ---------------------------------------------------------------- offered_until (Story 6.6)
+def slot(hour: int) -> SlotChip:
+    return SlotChip(type="slot", starts_at=datetime(2026, 12, 9, tzinfo=UTC) + timedelta(hours=hour), label="x")
+
+
+def test_offered_until():
+    # Behaviour: "Other times" starts after the LAST time in the NEWEST reply with Slot chips.
+    other = ActionChip(type="action", action="other_times", label="Other times")
+    history = [
+        msg(1, "agent", "Times", [slot(1), slot(2)]),
+        msg(2, "agent", "More times", [slot(5), slot(6), other]),
+        msg(3, "customer", "Other times", [other]),
+    ]
+    assert offered_until(history) == slot(6).starts_at
+    assert offered_until([msg(1, "agent", "Hi"), msg(2, "customer", "ok")]) is None
