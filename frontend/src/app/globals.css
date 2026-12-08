@@ -1,4 +1,6 @@
 /* Global styles: Tailwind, shadcn/ui, and the SevaDesk brand tokens from DESIGN.md.
+   Palette (2026-12-08 redesign): warm cream paper, espresso ink, one ember-orange highlight.
+   Green (brand) still means only "done or confirmed".
    Design tokens are named values (colors, radii, sizes). Components use the names, never raw hex.
    Each token is light-dark(light value, dark value). The chosen theme wins (<html data-theme>,
    set by the /app layout). With no choice, color-scheme follows the device. */
@@ -40,10 +42,20 @@
   --color-status-requested: var(--status-requested);
   --color-status-handoff: var(--status-handoff);
   --color-status-handoff-foreground: var(--status-handoff-foreground);
+  /* Ember: the warm highlight (icon tiles, the logo dot, small accents). Never a status. */
+  --color-ember: var(--ember);
+  --color-ember-foreground: var(--ember-foreground);
+  --color-ember-text: var(--ember-text);
+  /* The dark espresso band on the landing page (figure/ground against the cream). */
+  --color-section: var(--section);
+  --color-section-foreground: var(--section-foreground);
+  --color-section-muted: var(--section-muted);
 
   /* Inter for Latin; Noto Sans Devanagari only for Hindi characters (see layout.tsx). */
   --font-sans: var(--font-inter), var(--font-devanagari), system-ui, sans-serif;
-  --font-heading: var(--font-sans);
+  /* Instrument Serif for display and page titles (one weight: 400). Hindi falls back to Noto. */
+  --font-display: var(--font-instrument), var(--font-devanagari), Georgia, serif;
+  --font-heading: var(--font-display);
 
   /* DESIGN.md radii. */
   --radius-sm: 8px;
@@ -70,35 +82,41 @@
 }
 
 :root {
-  --background: light-dark(#f4f4f5, #09090b);
-  --foreground: light-dark(#18181b, #fafafa);
-  --card: light-dark(#ffffff, #18181b);
-  --card-foreground: light-dark(#18181b, #fafafa);
-  --popover: light-dark(#ffffff, #18181b);
-  --popover-foreground: light-dark(#18181b, #fafafa);
-  --primary: light-dark(#18181b, #ffffff);
-  --primary-foreground: light-dark(#ffffff, #18181b);
-  --secondary: light-dark(#f4f4f5, #27272a);
-  --secondary-foreground: light-dark(#18181b, #fafafa);
-  --muted: light-dark(#f4f4f5, #27272a);
-  --muted-foreground: light-dark(#52525b, #a1a1aa);
-  --accent: light-dark(#e4e4e7, #27272a);
-  --accent-foreground: light-dark(#18181b, #fafafa);
-  /* status-handoff red: 6.5:1 on white, 5.9:1 on the background (shadcn's red fails 4.5:1). */
+  /* Contrast ratios checked 2026-12-08 (WCAG AA: 4.5:1 text, 3:1 borders). */
+  --background: light-dark(#f4eee6, #150d0b); /* cream paper / near-black espresso */
+  --foreground: light-dark(#2a1714, #f6eee6); /* 14.8:1 / 16.7:1 */
+  --card: light-dark(#fffbf6, #211613);
+  --card-foreground: light-dark(#2a1714, #f6eee6);
+  --popover: light-dark(#fffbf6, #211613);
+  --popover-foreground: light-dark(#2a1714, #f6eee6);
+  --primary: light-dark(#2a1714, #f6eee6); /* espresso pill buttons; invert in dark */
+  --primary-foreground: light-dark(#fffbf6, #2a1714);
+  --secondary: light-dark(#ece3d8, #2c1f1b);
+  --secondary-foreground: light-dark(#2a1714, #f6eee6);
+  --muted: light-dark(#ece3d8, #2c1f1b);
+  --muted-foreground: light-dark(#6b5650, #bba79c); /* 5.9:1 / 8.3:1 */
+  --accent: light-dark(#e6dacc, #34241f);
+  --accent-foreground: light-dark(#2a1714, #f6eee6);
   --destructive: light-dark(#b91c1c, #f87171);
-  --border: light-dark(#e4e4e7, #27272a);
-  /* Input borders need 3:1 to be seen (WCAG 1.4.11); zinc-500 is 4.8:1 on white. */
-  --input: light-dark(#71717a, #71717a);
-  --ring: light-dark(#18181b, #fafafa);
-  --brand: light-dark(#047857, #34d399);
+  --border: light-dark(#e3d7c9, #3a2a25);
+  /* Input borders need 3:1 to be seen (WCAG 1.4.11): 4.1:1 on the card in both themes. */
+  --input: light-dark(#8c766b, #8c766b);
+  --ring: light-dark(#2a1714, #f6eee6);
+  --brand: light-dark(#047857, #34d399); /* 4.8:1 on cream; green = done or confirmed */
   --brand-foreground: light-dark(#ffffff, #022c22);
-  --brand-soft: light-dark(#d1fae5, #064e3b);
-  --status-requested: light-dark(#b45309, #fbbf24);
+  --brand-soft: light-dark(#d9efe2, #0b3d2e);
+  --status-requested: light-dark(#9a4506, #fbbf24); /* 5.6:1 on cream */
   --status-handoff: light-dark(#b91c1c, #f87171);
   /* Text on a status-handoff fill (the Inbox count pill): white on the dark red, near-black on
      the light red of dark mode (white on #f87171 is only 2.8:1). */
   --status-handoff-foreground: light-dark(#ffffff, #18181b);
-  --background-end: light-dark(#f4f4f5, #000000);
+  --ember: light-dark(#c2410c, #f4884f); /* white on #c2410c 5.2:1; espresso on #f4884f */
+  --ember-foreground: light-dark(#ffffff, #2a1714);
+  --ember-text: light-dark(#b13f0e, #f4884f); /* 5.1:1 on cream / 7.8:1 */
+  --section: light-dark(#2b1411, #0d0706);
+  --section-foreground: #f4eee6; /* 15:1 on the section */
+  --section-muted: #c9b5aa; /* 8.8:1 on the section */
+  --background-end: light-dark(#f4eee6, #0a0605);
 }
 
 @layer base {
@@ -107,6 +125,14 @@
   }
   html {
     @apply font-sans;
+  }
+  /* Page titles use the display serif (DESIGN.md typography.heading). It has one weight, so
+     never fake a bold one: a "font-semibold" on an h1 keeps the true 400 shape. */
+  h1,
+  h2 {
+    font-family: var(--font-heading);
+    font-synthesis-weight: none;
+    letter-spacing: -0.01em;
   }
   body {
     @apply text-foreground;

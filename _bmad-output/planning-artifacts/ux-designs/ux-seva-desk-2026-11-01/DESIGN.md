@@ -3,7 +3,7 @@ name: SevaDesk
 description: AI front desk for Indian home-service businesses. shadcn/ui on Next.js + Tailwind; this file specifies the brand-layer delta only. Light and dark themes. Glass styling only on the landing page.
 status: final
 created: 2026-11-01
-updated: 2026-11-01
+updated: 2026-12-08
 sources:
   - _bmad-output/planning-artifacts/prds/prd-seva-desk-2026-11-01/prd.md
   - _bmad-output/planning-artifacts/briefs/brief-seva-desk-2026-11-01/brief.md
@@ -126,6 +126,19 @@ components:
     background-dark: 'linear-gradient(180deg, #18181B 0%, #000000 100%)'
 ---
 
+## Redesign (2026-12-08): warm paper and serif
+
+This section wins over the older values below where they differ. Code: `frontend/src/app/globals.css` (tokens, with contrast ratios) and `frontend/src/components/landing/LandingPage.tsx`.
+
+- **Palette:** cream paper (`background` #F4EEE6, `card` #FFFBF6), espresso ink (`foreground` and `primary` #2A1714), and an espresso band (`section` #2B1411) for figure/ground on the landing page. Dark mode uses near-black espresso (#150D0B).
+- **Ember** (#C2410C, text #B13F0E): the one warm highlight: icon tiles, the logo dot, link hover. It is never a status.
+- **Green stays "done or confirmed"** (`brand` #047857). Amber "requested" is now #9A4506 (5.6:1 on cream).
+- **Type:** Instrument Serif (one weight, 400) for display and every `h1`/`h2`, with no faked bold. Inter stays for body and UI. The Chat Page keeps its headings in Inter, so it never downloads the serif (NFR-6, 200 KB).
+- **Main action:** an espresso pill with an ember icon tile ("Start free").
+- **Landing photos:** real photos of Indian trade work, free under the Unsplash License, credited in the footer. Each photo is used once. They live in `frontend/public/images/landing/` and `next/image` serves resized WebP copies.
+- **Gestalt rules on the landing page:** figure/ground (cream panels and espresso bands take turns), common region (one rounded panel per group), proximity (small gaps inside a group, large between groups), similarity (one pill style for every main action; green only for "done"), continuity (the three booking steps on one line), closure (the cut-off footer word).
+- Glass panels and the grain texture are retired.
+
 ## Brand & Style
 
 SevaDesk is a calm, dependable front desk for busy tradespeople. The brand posture is **"premium tool, not a toy"**: monochrome zinc surfaces, one emerald accent that means *done or confirmed*, Inter type, and generous rounded shapes. It comes from the user's glassmorphism design system (`imports/user-design-system.json`).
@@ -192,4 +205,4 @@ Visual references: [Chat Page](mockups/key-chat-page.html), [Dashboard](mockups/
 - **Don't** put `#34D399` text or buttons on light surfaces. Use `{colors.accent}`.
 - **Don't** use font weight 300, or labels below 12px.
 - **Don't** use emerald for decoration. It means *confirmed*.
-- **Don't** use stock photos on the landing hero. Use a CSS or SVG gradient instead, to keep the page under 1 MB.
+- **Don't** use generic stock photos. Use real trade photos that match the use case (see the 2026-12-08 redesign), sized with `next/image`.

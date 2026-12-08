@@ -1,10 +1,10 @@
-// Home page: shows the hello card that proves browser -> backend -> database works.
-import { HelloCard } from "@/components/HelloCard";
+// Home page (/): the landing page that sells SevaDesk (DESIGN.md "Landing").
+import { LandingPage } from "@/components/landing/LandingPage";
 
 export default function Home() {
   return (
-    <main className="flex min-h-screen items-center justify-center p-8">
-      <HelloCard />
+    <main className="flex-1">
+      <LandingPage />
     </main>
   );
 }

@@ -44,7 +44,7 @@ export function ChatPage({ slug }: { slug: string }) {
 
       {state.status === "not_found" && (
         <div className="flex flex-col gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">
+          <h1 className="font-sans text-2xl font-semibold tracking-tight">
             Chat page not found
           </h1>
           <p className="text-muted-foreground">Check the link and try again.</p>
@@ -75,7 +75,7 @@ function Ready({ slug, page }: { slug: string; page: ChatPageOut }) {
   return (
     <>
       <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">
+        <h1 className="font-sans text-2xl font-semibold tracking-tight">
           {page.business_name}
         </h1>
         {!page.taking_requests && (
@@ -101,7 +101,7 @@ function Ready({ slug, page }: { slug: string; page: ChatPageOut }) {
           aria-label="Services & prices"
           className={`${folded ? "hidden md:flex" : "flex"} flex-col gap-3 rounded-lg border bg-card p-4`}
         >
-          <h2 className="text-lg font-semibold">Services & prices</h2>
+          <h2 className="font-sans text-lg font-semibold">Services & prices</h2>
           <ul className="flex flex-col divide-y">
             {/* Keyed by position: two Services may share a name, and the page gets no ids. */}
             {page.services.map((service, index) => (
