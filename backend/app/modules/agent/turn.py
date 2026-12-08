@@ -10,12 +10,11 @@
 #
 # Code, not the AI, decides the step, the tools, and the chips: the turn asks the BookingFlow
 # (flow.py) and never works them out itself.
-# Code also makes and accepts the Price quote (quotes.settle_quote, Story 6.5): before call 1, and
-# after a save that completed the details. The AI never sees the Price and cannot accept it.
-# Code also makes the Booking Request on a tapped Slot chip (requests.settle_request, Story 6.6),
-# before call 1. A time taken just before the tap gets fixed copy and fresh chips, with no AI call.
-# hand_off ends the turn at once: a person takes the chat, with the Handoff copy. So does a tap on
-# "Talk to the team" (Story 6.6).
+# Code also runs every code action on the tapped chip (settle.settle_tap): "Talk to the team", the
+# Price quote (Story 6.5), and the Booking Request (Story 6.6), in one fixed order, before call 1
+# and again after a save. The AI never sees the Price or a time, and cannot accept or book.
+# A time taken just before the tap gets fixed copy and fresh chips, with no AI call.
+# hand_off ends the turn at once: a person takes the chat, with the Handoff copy.
 #
 # Limits, so a turn always ends on time and on budget:
 # - FINAL_RESERVE_SECONDS: when less time than this is left, call 1 has tools OFF: there would be
@@ -32,10 +31,9 @@ from app.modules.agent.flow import BookingFlow, Step
 from app.modules.agent.metered import NoAIReply, metered_reply
 from app.modules.agent.pricing import cost_micro_usd
 from app.modules.agent.prompts import REPLY_PROMPT
-from app.modules.agent.quotes import settle_quote
-from app.modules.agent.requests import NO_OTHER_SLOT_TEXT, SLOT_TAKEN_TEXT, settle_request
+from app.modules.agent.settle import settle_tap
 from app.modules.agent.tools import TOOLS, run_tool, tools_for
-from app.modules.inbox.schemas import ActionChip, ChatAction
+from app.modules.inbox.schemas import ChatAction
 
 # Read at call time, so tests can change it.
 FINAL_RESERVE_SECONDS = 3.0
@@ -73,20 +71,14 @@ def run_turn(
     (AR-4): the tool call opens its own short one. Raises NoAIReply (with a reason) when there is
     no reply, like metered_reply; hand_off raises NoAIReply("hand_off"), and so does a code action
     after a person took the chat."""
-    # Code acts on the Price quote first (Story 6.5): a tapped Accept, or a new quote at price.
-    # So call 1 already sees the step that follows (price -> slot after an accept).
-    flow = settle_quote(conversation_id, facts.flow, facts.tapped_chip)
+    # Code acts on the tapped chip first (settle.py): hand off, the Price quote, the Booking Request,
+    # in that one order. So call 1 already sees the step that follows (price -> slot -> sent).
+    settled = settle_tap(conversation_id, facts.flow, facts.tapped_chip)
+    flow = settled.flow
     record.step_after = flow.step
-    # "Talk to the team" (Story 6.6): the Customer asked for a person. Same ending as the hand_off tool.
-    tapped = facts.tapped_chip
-    if isinstance(tapped, ActionChip) and tapped.action == "talk_to_team":
-        raise NoAIReply("hand_off")
-    # Then the Booking Request on a tapped Slot chip (Story 6.6): slot -> sent.
-    flow = settle_request(conversation_id, flow, tapped)
-    record.step_after = flow.step
-    if flow.slot_taken:
-        # The tapped time was just taken. Fixed copy and fresh chips: no AI call, nothing to word.
-        return TurnResult(SLOT_TAKEN_TEXT if flow.slot_times else NO_OTHER_SLOT_TEXT, flow.chips())
+    if settled.fixed_text is not None:
+        # Code knows the whole reply (the tapped time was just taken): no AI call, nothing to word.
+        return TurnResult(settled.fixed_text, flow.chips())
     tools = tools_for(flow.allowed_tools)
 
     def call(current: BookingFlow, steps: list[ToolStep], may_call_tools: bool) -> AIReply:
@@ -125,7 +117,7 @@ def run_turn(
 
     # The flow again, from the save's real result (nothing saved: the flow stays as it was). A save
     # that completed the details reaches price: code makes the quote now, so this reply has the chips.
-    flow = settle_quote(conversation_id, flow.after_save(outcome.missing), None)
+    flow = settle_tap(conversation_id, flow.after_save(outcome.missing), None).flow
     record.step_after = flow.step
 
     # AI call 2: speak, tools off.

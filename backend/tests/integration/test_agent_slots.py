@@ -20,7 +20,7 @@ from tests.integration.test_tenant_isolation import HOURS_WEEK
 from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
 from app.modules.agent import reply as agent_reply
-from app.modules.agent.requests import NO_OTHER_SLOT_TEXT, SLOT_TAKEN_TEXT
+from app.modules.agent.settle import NO_OTHER_SLOT_TEXT, SLOT_TAKEN_TEXT
 from app.modules.bookings import service as bookings_service
 from app.modules.bookings.models import Booking
 from app.modules.business import service as business_service
@@ -217,3 +217,13 @@ def test_other_times_with_no_later_time_shows_the_earlier_ones(chat):
     again = starts(newest(chat).actions)
     assert again and set(again) <= set(first)  # 12:00 is gone, and so is 11:30 (it overlaps)
     assert TALK_TO_TEAM not in newest(chat).actions
+
+
+def test_talk_to_team_tap_writes_nothing_first(chat, monkeypatch):
+    # Behaviour (settle-the-tap refactor): "Talk to the team" is settled FIRST. Even when the quote
+    # expired in between (so the chat is back at price), the tap hands off and writes no new quote.
+    at_slot(chat, week=None)
+    monkeypatch.setattr(business_service, "_now", lambda: NOW + timedelta(hours=25))
+    tap(chat, 0)
+    assert conversation_of(chat.business_id).state == "handoff"
+    assert len(quotes(chat)) == 1

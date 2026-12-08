@@ -1,6 +1,6 @@
 # The code action runner (2026-12-07 refactor, AR-4, FR-21, FR-22). A "code action" is a write the
 # Agent's CODE makes during a turn: the save tool, accepting a quote, making a quote, and the
-# Booking Request (requests.py, Story 6.6). Each one runs here, the same way:
+# Booking Request (all called from settle.py). Each one runs here, the same way:
 #   - in its own short transaction (AR-4): no AI call is waiting inside it,
 #   - with a 2 s limit on waiting for a row lock: the whole turn has 9 s,
 #   - with its failures turned into the turn's ending:
