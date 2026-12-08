@@ -62,6 +62,29 @@ class BookingFor:
     conversation_id: uuid.UUID | None = None  # None for a phone-in Booking (FR-27)
 
 
+class RequestChoice(BaseModel):
+    """What a Slot chip tap asks for (Story 6.6): book this time with this accepted quote.
+
+    Both come from OUR saved chip and the chat's own quote, never from the browser (AR-13)."""
+
+    quote_id: uuid.UUID
+    starts_at: AwareDatetime
+
+
+@dataclass(frozen=True)
+class RequestFor:
+    """Who asks for a Booking Request (Story 6.6). inbox fills it in its callback, UNDER the
+    capacity lock, after it locked the chat and checked the Agent still has it (FR-21).
+
+    visitor_token_id and client_ip_hash are only for the anti-hoarding counts (AR-14)."""
+
+    customer_id: uuid.UUID
+    conversation_id: uuid.UUID
+    address: str | None
+    visitor_token_id: uuid.UUID
+    client_ip_hash: str | None  # None for a chat saved before Story 6.6
+
+
 class BookingOut(BaseModel):
     """One Booking, as routes and other modules see it."""
 

@@ -1,7 +1,9 @@
 # Code guard (AD-9, AD-15): the capacity lock is taken in ONE place, bookings._locked_repository.
-# Only two functions may call it:
+# Only three functions may call it:
 # - _capacity_writer: every User's capacity write (Role check, THEN the lock).
 # - link_customer_phone: the Agent's phone link (story 6.4). No User, so no Role check.
+# - create_request: the Agent's Booking Request (Story 6.6). No User either; lock FIRST, then
+#   the chat (its callback).
 # So the lock order is written once, and a new write (Epic 6: confirm, decline, expire, ...)
 # cannot skip it or take the steps in the wrong order.
 #
@@ -43,4 +45,8 @@ def test_only_locked_repository_takes_the_lock():
 
 
 def test_locked_repository_has_only_the_allowed_callers():
-    assert _all_callers("_locked_repository") == {(SERVICE, "_capacity_writer"), (SERVICE, "link_customer_phone")}
+    assert _all_callers("_locked_repository") == {
+        (SERVICE, "_capacity_writer"),
+        (SERVICE, "link_customer_phone"),
+        (SERVICE, "create_request"),
+    }

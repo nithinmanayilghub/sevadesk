@@ -35,7 +35,15 @@ from app.core.versions import mark_conversation_changed
 from app.modules.accounts import service as accounts_service
 from app.modules.accounts.schemas import Actor, Permission
 from app.modules.bookings import service as bookings_service
-from app.modules.bookings.schemas import BookingFor, BookingOut, CalendarOut, CalendarView, CustomerFacts, CustomerMove
+from app.modules.bookings.schemas import (
+    BookingFor,
+    BookingOut,
+    CalendarOut,
+    CalendarView,
+    CustomerFacts,
+    CustomerMove,
+    RequestFor,
+)
 from app.modules.business import service as business_service
 from app.modules.inbox.channel import Channel
 from app.modules.inbox.customer_chats import LockedChats, lock_customer
@@ -173,6 +181,21 @@ def lock_chat_for_agent(session: Session, conversation_id: uuid.UUID) -> Convers
     if conversation is None or conversation.state != "agent":
         raise ChatTaken()
     return conversation
+
+
+def lock_chat_for_request(session: Session, conversation_id: uuid.UUID) -> RequestFor:
+    """The callback of bookings.create_request (Story 6.6): lock the chat, check the Agent still
+    has it (lock_chat_for_agent, raises ChatTaken), and say who asks. bookings calls it AFTER the
+    capacity lock (AD-15). The address goes onto the request; the visitor token and the IP hash
+    are only for the anti-hoarding counts (AR-14)."""
+    conversation = lock_chat_for_agent(session, conversation_id)
+    return RequestFor(
+        customer_id=conversation.customer_id,
+        conversation_id=conversation.id,
+        address=conversation.address,
+        visitor_token_id=conversation.visitor_token_id,
+        client_ip_hash=conversation.client_ip_hash,
+    )
 
 
 def agent_history(session: Session, conversation_id: uuid.UUID, upto_seq: int) -> list[MessageOut] | None:

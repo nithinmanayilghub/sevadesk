@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 
 from app.core.repository import TenantRepository
 from app.core.tenancy import current_business_id
@@ -81,6 +81,23 @@ class BookingRepository(TenantRepository[Booking]):
             query = query.where(Booking.technician_membership_id == technician_id)
         return list(self.session.scalars(query.order_by(Booking.starts_at, Booking.id)))
 
+    def by_quote(self, quote_id: uuid.UUID) -> Booking | None:
+        """The Booking made from this quote, or None (Story 6.6). UNIQUE (quote_id): at most one."""
+        return self.session.scalars(self._select().where(Booking.quote_id == quote_id)).first()
+
+    def open_requests(self, now: datetime, where: ColumnElement[bool]) -> int:
+        """How many OPEN requests match `where` (Story 6.6, anti-hoarding, AR-14).
+
+        Open = state 'requested' and not expired yet. A confirmed job is no longer a request,
+        and an expired one holds nothing, so neither counts."""
+        query = self._select().where(Booking.state == "requested", Booking.expires_at > now, where)
+        return self.session.scalar(query.with_only_columns(func.count(), maintain_column_froms=True))
+
+    def newest_for_chat(self, conversation_id: uuid.UUID) -> Booking | None:
+        """The chat's newest Booking, any state (Story 6.6). uuid7 ids grow with time."""
+        query = self._select().where(Booking.conversation_id == conversation_id)
+        return self.session.scalars(query.order_by(Booking.id.desc()).limit(1)).first()
+
     def live_between(self, start: datetime, end: datetime, now: datetime) -> list[tuple[datetime, datetime]]:
         """(starts_at, ends_at) of every live Booking that overlaps [start, end)."""
         query = self._select().where(is_live(now), Booking.starts_at < end, Booking.ends_at > start)
@@ -104,6 +121,17 @@ class QuoteRepository(TenantRepository[PriceQuote]):
             PriceQuote.expires_at > now,
         )
         return self.session.scalars(query.order_by(PriceQuote.id.desc()).limit(1)).first()
+
+    def usable(self, quote_id: uuid.UUID, conversation_id: uuid.UUID, now: datetime) -> PriceQuote | None:
+        """This quote, if a Booking Request may use it now (Story 6.6): it belongs to THIS chat,
+        it was accepted by a chip tap, and it has not expired. None otherwise."""
+        query = self._select().where(
+            PriceQuote.id == quote_id,
+            PriceQuote.conversation_id == conversation_id,
+            PriceQuote.accepted_at.is_not(None),
+            PriceQuote.expires_at > now,
+        )
+        return self.session.scalars(query).first()
 
     def accept(self, quote_id: uuid.UUID, conversation_id: uuid.UUID, now: datetime) -> bool:
         """Accept a quote. True when it is accepted after this call (now, or by an earlier tap).
