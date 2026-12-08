@@ -361,8 +361,8 @@ class BookingDetailsIn(BaseModel):
 class BookingDetailsStatus(BaseModel):
     """What one save did, for the model to read: never the values themselves (AD-13).
 
-    errors: field -> what the Agent should do (e.g. ask again). The key "stop" means the Agent
-    may not save anything now (a person has the chat)."""
+    errors: field -> what the Agent should do (e.g. ask again). When a person has the chat, the
+    save raises ChatTaken instead: there is no status to read."""
 
     saved: list[str]
     errors: dict[str, str]

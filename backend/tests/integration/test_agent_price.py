@@ -15,9 +15,10 @@ from tests.integration.test_agent_reply import (
     system_bodies,
     turn_lines,
 )
-from tests.integration.test_inbox_reply import messages
+from tests.integration.test_inbox_reply import messages, take_over
 
 from app.core.db import get_engine
+from app.modules.agent import reply as agent_reply
 from app.modules.agent.adapters.fake import FakeAI
 from app.modules.agent.ai import ToolCall
 from app.modules.bookings import service as bookings_service
@@ -202,3 +203,23 @@ def test_no_tap_keeps_the_price_and_offers_hand_off(chat):
     assert quotes(chat)[0].accepted_at is None and len(quotes(chat)) == 1
     assert ai.offered == [["hand_off"]]
     assert newest(chat).actions == [price_chip(quote.id), NO_CHIP]
+
+
+def test_tap_after_take_over_accepts_nothing(chat, monkeypatch, caplog):
+    # Behaviour (FR-21, 2026-12-07 refactor): a person takes the chat after the turn read its facts.
+    # Code acts on nothing: the tap does not accept the quote, and no reply is saved.
+    at_price(chat)
+    [quote] = quotes(chat)
+    real_read_facts = agent_reply.read_facts
+
+    def read_then_take_over(*arguments):
+        facts = real_read_facts(*arguments)
+        take_over(chat.business_id, chat.conversation_id)  # committed in its own transaction
+        return facts
+
+    monkeypatch.setattr(agent_reply, "read_facts", read_then_take_over)
+    with caplog.at_level(logging.INFO):
+        tap_accept(chat, newest(chat).seq)
+    assert quotes(chat)[0].accepted_at is None and quotes(chat)[0].id == quote.id
+    assert newest(chat).author_type == "customer"  # nothing from the Agent
+    assert turn_lines(caplog)[-1].outcome == "hand_off"

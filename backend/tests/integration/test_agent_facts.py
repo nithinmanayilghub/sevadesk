@@ -24,7 +24,7 @@ def test_read_facts_has_services_open_days_and_missing(sign_up_owner):
         history = inbox_service.agent_history(session, chat, 1)
         facts = read_facts(session, chat, history)
     assert facts.turns == [Turn("customer", "Fan not working")]
-    assert facts.flow.services == (ServiceFact(str(service_id), "Fan repair"),)
+    assert facts.flow.services == (ServiceFact(service_id, "Fan repair"),)
     assert [day for day, _ in facts.open_days] == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     assert ("Mon", True) in facts.open_days and ("Sun", False) in facts.open_days
     assert facts.flow.missing == ("name", "phone", "address", "problem", "service_id")

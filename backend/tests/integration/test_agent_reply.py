@@ -419,7 +419,7 @@ def test_tool_database_error_falls_back(chat, monkeypatch, caplog):
     def broken(*_):
         raise OperationalError("SET LOCAL", {}, Exception("lock timeout"))
 
-    monkeypatch.setattr(turn, "run_tool", broken)
+    monkeypatch.setattr(inbox_service, "save_booking_details", broken)
     chat.send("Hi")
     with caplog.at_level(logging.WARNING):
         saved = chat.answer(1, FakeAI(script=[SAVE_NAME]))
@@ -440,7 +440,7 @@ def test_tool_not_found_falls_back(chat, monkeypatch, caplog):
     def gone(*_):
         raise NotFound()
 
-    monkeypatch.setattr(turn, "run_tool", gone)
+    monkeypatch.setattr(inbox_service, "save_booking_details", gone)
     chat.send("Hi")
     with caplog.at_level(logging.WARNING):
         chat.answer(1, FakeAI(script=[SAVE_NAME]))

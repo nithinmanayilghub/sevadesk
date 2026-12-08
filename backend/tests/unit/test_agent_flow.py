@@ -8,8 +8,11 @@ import pytest
 
 from app.modules.agent.flow import ALLOWED_TOOLS, BookingFlow, ServiceFact, format_rupees
 from app.modules.bookings.schemas import QuoteOut
+from app.modules.inbox.schemas import ActionChip, PriceChip, ServiceChip
 
-FAN = ServiceFact("s1", "Fan repair")
+SERVICE_ID = uuid.UUID(int=1)
+FAN = ServiceFact(SERVICE_ID, "Fan repair")
+FAN_CHIP = ServiceChip(type="service", service_id=SERVICE_ID, label="Fan repair")
 ALL_MISSING = ("name", "phone", "address", "problem", "service_id")
 QUOTE_ID = uuid.uuid4()
 
@@ -51,7 +54,7 @@ def test_later_steps_allow_hand_off_only(step):
 
 
 def test_service_chips_while_service_missing():
-    assert flow(missing=("service_id",)).chips() == [{"type": "service", "service_id": "s1", "label": "Fan repair"}]
+    assert flow(missing=("service_id",)).chips() == [FAN_CHIP]
 
 
 def test_no_chips_once_service_saved():
@@ -82,14 +85,14 @@ def test_save_moves_the_flow_on():
 
 def test_save_keeps_the_services():
     after = flow(missing=("name", "service_id")).after_save(["service_id"])
-    assert after.chips() == [{"type": "service", "service_id": "s1", "label": "Fan repair"}]
+    assert after.chips() == [FAN_CHIP]
 
 
 def test_prompt_blanks_list_step_missing_and_services_without_price():
     assert flow(missing=("phone", "address")).prompt_blanks() == {
         "step": "collect",
         "missing_details": "phone, address",
-        "services": "\n- s1: Fan repair",
+        "services": f"\n- {SERVICE_ID}: Fan repair",
     }
 
 
@@ -125,8 +128,8 @@ def test_missing_details_beat_an_accepted_quote():
 def test_price_chips_carry_quote_and_no():
     # Behaviour: at price, code builds "Accept ₹X" (with the quote's id) and "No" (UX-DR8).
     assert flow(missing=(), quote=quote(price_paise=149900)).chips() == [
-        {"type": "price", "quote_id": str(QUOTE_ID), "label": "Accept ₹1,499"},
-        {"type": "action", "action": "no", "label": "No"},
+        PriceChip(type="price", quote_id=QUOTE_ID, label="Accept ₹1,499"),
+        ActionChip(type="action", action="no", label="No"),
     ]
 
 

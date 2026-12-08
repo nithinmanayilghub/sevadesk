@@ -12,8 +12,8 @@
 # Rules:
 # - Only the tools the chat's step allows (BookingFlow.allowed_tools) are offered, and run_tool refuses
 #   any other: the AI cannot be talked into a tool its step does not allow.
-# - One short transaction per tool call (AR-4), with a 2 s limit on waiting for a lock (R4).
-#   A database error is NOT caught here: the turn turns it into the FR-22 fallback.
+# - Each save is a code action (actions.run_action): one short transaction (AR-4), a 2 s lock
+#   limit, and a failure (a person took the chat, a database error) raises NoAIReply to the turn.
 # - Logs and spans get the tool's NAME and outcome only, never arguments or results (AD-13).
 import json
 import logging
@@ -21,9 +21,8 @@ import uuid
 from dataclasses import dataclass
 
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
 
-from app.core.db import get_engine, set_lock_timeout
+from app.modules.agent.actions import run_action
 from app.modules.agent.ai import ToolCall, ToolSpec, ToolStep
 from app.modules.inbox import service as inbox_service
 from app.modules.inbox.schemas import BookingDetailsIn
@@ -72,12 +71,10 @@ def tools_for(allowed: frozenset[str]) -> tuple[ToolSpec, ...]:
 @dataclass(frozen=True)
 class ToolOutcome:
     """One tool call's result. step: what the AI reads back. missing: the details still missing
-    after a save, for the code to work out the new step; None when nothing was saved.
-    stop: a person has the chat now (inbox STOP_ERROR): the turn ends, with no reply."""
+    after a save, for the code to work out the new step; None when nothing was saved."""
 
     step: ToolStep
     missing: list[str] | None = None
-    stop: bool = False
 
 
 def run_tool(conversation_id: uuid.UUID, call: ToolCall, allowed: frozenset[str]) -> ToolOutcome:
@@ -102,13 +99,9 @@ def _save_booking_details(conversation_id: uuid.UUID, call: ToolCall) -> ToolOut
         details = BookingDetailsIn.model_validate(call.arguments)
     except ValidationError:
         return _error(call, "bad arguments")
-    with Session(get_engine()) as session, session.begin():
-        # Wait at most 2 s for a row lock, then fail (a database error): the turn has 9 s in all.
-        set_lock_timeout(session, 2)
-        status = inbox_service.save_booking_details(session, conversation_id, details)
-    if "stop" in status.errors:
-        # Nothing was saved, and the chat is not ours any more: no new step (story 6.11 review).
-        return ToolOutcome(ToolStep(call=call, result=status.model_dump_json()), stop=True)
+    # A person took the chat: run_action raises NoAIReply("hand_off"), so the turn ends with no
+    # paid speak call and no new step (story 6.11 review).
+    status = run_action(lambda session: inbox_service.save_booking_details(session, conversation_id, details))
     return ToolOutcome(ToolStep(call=call, result=status.model_dump_json()), missing=status.missing)
 
 

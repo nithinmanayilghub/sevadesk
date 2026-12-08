@@ -11,12 +11,13 @@ from app.modules.agent.context import (
     as_turns,
     cap_history,
     system_prompt,
-    tapped_quote_id,
+    tapped_chip,
 )
 from app.modules.agent.flow import BookingFlow, ServiceFact
 from app.modules.inbox.schemas import ActionChip, MessageOut, PriceChip
 
-FAN = ServiceFact("s1", "Fan repair")
+SERVICE_ID = uuid.UUID(int=1)
+FAN = ServiceFact(SERVICE_ID, "Fan repair")
 
 
 def flow(missing=("phone",)) -> BookingFlow:
@@ -54,7 +55,7 @@ def test_system_prompt_has_business_facts_and_flow_blanks():
     text = system_prompt(facts(), flow())
     assert "Test Shop" in text
     assert "Mon: open, Sun: closed" in text
-    assert "- s1: Fan repair" in text
+    assert f"- {SERVICE_ID}: Fan repair" in text
     assert "Current step: collect" in text
     assert "{" not in text  # every blank was filled
 
@@ -93,17 +94,24 @@ def test_tapped_price_message_reaches_the_ai_without_the_amount():
 def test_tap_then_typed_text_still_counts():
     # Behaviour: a tap followed fast by "ok" is one turn; the tap is not lost.
     history = [msg(1, "agent", "Price?"), msg(2, "customer", "Accept ₹499", [ACCEPT]), msg(3, "customer", "ok")]
-    assert tapped_quote_id(history) == QUOTE_ID
+    assert tapped_chip(history) == ACCEPT
 
 
 def test_tap_before_a_business_message_does_not_count():
     # Behaviour: a tap already answered by an older turn is not used again.
     history = [msg(1, "customer", "Accept ₹499", [ACCEPT]), msg(2, "agent", "Thanks"), msg(3, "customer", "ok")]
-    assert tapped_quote_id(history) is None
+    assert tapped_chip(history) is None
 
 
 def test_no_tap_is_not_an_accept():
     # Behaviour: a "No" tap is not an accept: only a Price chip carries a quote id.
     no = ActionChip(type="action", action="no", label="No")
     history = [msg(1, "agent", "Price?"), msg(2, "customer", "No", [no])]
-    assert tapped_quote_id(history) is None
+    assert not isinstance(tapped_chip(history), PriceChip)
+
+
+def test_newest_tap_wins():
+    # Behaviour: "Accept" then "No" in one turn means No: only the newest tap counts.
+    no = ActionChip(type="action", action="no", label="No")
+    history = [msg(1, "agent", "Price?"), msg(2, "customer", "Accept ₹499", [ACCEPT]), msg(3, "customer", "No", [no])]
+    assert tapped_chip(history) == no

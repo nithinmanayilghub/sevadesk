@@ -19,6 +19,7 @@ from app.core.tokens import new_token
 from app.modules.inbox import service as inbox_service
 from app.modules.inbox.models import Conversation, Customer
 from app.modules.inbox.schemas import BookingDetailsIn, BookingDetailsStatus
+from app.modules.inbox.service import ChatTaken
 
 __all__ = ["fixed_clock"]  # imported so pytest can find the fixture by name
 ALL_MISSING = ["name", "phone", "address", "problem", "service_id"]
@@ -132,9 +133,8 @@ def test_no_save_after_handoff(sign_up_owner):
     owner, business_id, _ = make_shop(sign_up_owner)
     chat = new_chat(business_id)
     set_state(chat, "handoff")
-    status = save(business_id, chat, address="Flat 4")
-    assert status.saved == []
-    assert status.errors == {"stop": "A person has this chat now. Do not save."}
+    with pytest.raises(ChatTaken):
+        save(business_id, chat, address="Flat 4")
     assert chat_rows(chat)[0].address is None
 
 
@@ -275,9 +275,8 @@ def test_take_over_during_phone_save_undoes_the_phone(sign_up_owner, monkeypatch
         return real_save_phone(*arguments)
 
     monkeypatch.setattr(inbox_service, "_save_phone", take_over_first)
-    status = save(business_id, chat, phone=PHONE, address="Flat 4")
-    assert status.saved == []
-    assert status.errors == {"stop": "A person has this chat now. Do not save."}
+    with pytest.raises(ChatTaken):
+        save(business_id, chat, phone=PHONE, address="Flat 4")
     conversation, customer = chat_rows(chat)
     assert customer.phone is None
     assert conversation.address is None
