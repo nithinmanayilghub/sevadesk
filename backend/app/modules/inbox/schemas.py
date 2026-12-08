@@ -80,18 +80,30 @@ class PriceChip(BaseModel):
     label: str
 
 
+class SlotChip(BaseModel):
+    """One free time under the Agent reply (Story 6.6). Tap = ask for a Booking at starts_at.
+
+    Code builds it from the free Slots; the model never sees the times (AR-13). Like PriceChip,
+    a tap sends only WHICH chip, and inbox copies starts_at from its own saved reply.
+    """
+
+    type: Literal["slot"]
+    starts_at: datetime
+    label: str  # "Tomorrow 10:00 am", in the Business's time zone
+
+
 class ActionChip(BaseModel):
-    """A plain choice under an Agent reply, like "No" (Story 6.5). Stories 6.6/6.7 add more."""
+    """A plain choice under an Agent reply: "No" (Story 6.5), "Other times" and "Talk to the team"
+    (Story 6.6). Only these actions: the server never makes any other, so it never reads one back."""
 
     type: Literal["action"]
-    action: Literal["no"]
+    action: Literal["no", "other_times", "talk_to_team"]
     label: str
 
 
 # One chip: a union picked by its "type" field (a discriminated union). Pydantic reads "type"
 # first and then checks only that one class, so the error for a bad chip is short and clear.
-# SlotChip joins in Story 6.6.
-ChatAction = Annotated[ServiceChip | PriceChip | ActionChip, Field(discriminator="type")]
+ChatAction = Annotated[ServiceChip | PriceChip | SlotChip | ActionChip, Field(discriminator="type")]
 
 
 class ChipRef(BaseModel):

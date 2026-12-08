@@ -1,6 +1,7 @@
 # The send-Message body rules (story 4.1). The API refuses a bad body with a field error (422),
 # so nothing odd reaches Postgres: Postgres refuses NUL in text, which would be a 500.
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
@@ -12,6 +13,7 @@ from app.modules.inbox.schemas import (
     PhoneBookingIn,
     PriceChip,
     SendMessageIn,
+    SlotChip,
     detect_lang,
     normalize_phone,
 )
@@ -161,3 +163,14 @@ def test_chat_action_union_picks_by_type():
     assert read({"type": "action", "action": "no", "label": "No"}) == ActionChip(type="action", action="no", label="No")
     with pytest.raises(ValidationError):
         read({"type": "price", "label": "Accept ₹499"})
+
+
+def test_slot_chip_parses_and_unknown_action_is_refused():
+    # Behaviour (Story 6.6): a "slot" chip reads as SlotChip; an action the server never makes is refused.
+    read = TypeAdapter(ChatAction).validate_python
+    starts_at = datetime(2026, 12, 9, 4, 30, tzinfo=UTC)
+    chip = read({"type": "slot", "starts_at": starts_at.isoformat(), "label": "Tomorrow 10:00 am"})
+    assert chip == SlotChip(type="slot", starts_at=starts_at, label="Tomorrow 10:00 am")
+    assert read({"type": "action", "action": "talk_to_team", "label": "Talk to the team"}).action == "talk_to_team"
+    with pytest.raises(ValidationError):
+        read({"type": "action", "action": "book_now", "label": "Book"})
