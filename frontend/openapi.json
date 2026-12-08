@@ -3060,7 +3060,11 @@
           },
           "action": {
             "type": "string",
-            "const": "no",
+            "enum": [
+              "no",
+              "other_times",
+              "talk_to_team"
+            ],
             "title": "Action"
           },
           "label": {
@@ -3075,7 +3079,7 @@
           "label"
         ],
         "title": "ActionChip",
-        "description": "A plain choice under an Agent reply, like \"No\" (Story 6.5). Stories 6.6/6.7 add more."
+        "description": "A plain choice under an Agent reply: \"No\" (Story 6.5), \"Other times\" and \"Talk to the team\"\n(Story 6.6). Only these actions: the server never makes any other, so it never reads one back."
       },
       "BookingOptionsOut": {
         "properties": {
@@ -3472,15 +3476,35 @@
           "reply_pending": {
             "type": "boolean",
             "title": "Reply Pending"
+          },
+          "booking_state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "requested",
+                  "confirmed",
+                  "declined",
+                  "expired",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booking State"
           }
         },
         "type": "object",
         "required": [
           "conversation_state",
-          "reply_pending"
+          "reply_pending",
+          "booking_state"
         ],
         "title": "ChatSnapshot",
-        "description": "The Conversation's state now. Story 6.1 adds reply_pending; a later story the Booking status (AD-7)."
+        "description": "The Conversation's state now: who has it, whether a reply is owed (6.1), its Booking (6.6, AD-7)."
       },
       "ChipRef": {
         "properties": {
@@ -4081,6 +4105,9 @@
                   "$ref": "#/components/schemas/PriceChip"
                 },
                 {
+                  "$ref": "#/components/schemas/SlotChip"
+                },
+                {
                   "$ref": "#/components/schemas/ActionChip"
                 }
               ],
@@ -4089,7 +4116,8 @@
                 "mapping": {
                   "action": "#/components/schemas/ActionChip",
                   "price": "#/components/schemas/PriceChip",
-                  "service": "#/components/schemas/ServiceChip"
+                  "service": "#/components/schemas/ServiceChip",
+                  "slot": "#/components/schemas/SlotChip"
                 }
               }
             },
@@ -4441,6 +4469,32 @@
           "business_name"
         ],
         "title": "SignupResponse"
+      },
+      "SlotChip": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "slot",
+            "title": "Type"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "starts_at",
+          "label"
+        ],
+        "title": "SlotChip",
+        "description": "One free time under the Agent reply (Story 6.6). Tap = ask for a Booking at starts_at.\n\nCode builds it from the free Slots; the model never sees the times (AR-13). Like PriceChip,\na tap sends only WHICH chip, and inbox copies starts_at from its own saved reply."
       },
       "SlotOut": {
         "properties": {

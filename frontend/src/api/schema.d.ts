@@ -617,7 +617,8 @@ export interface components {
         };
         /**
          * ActionChip
-         * @description A plain choice under an Agent reply, like "No" (Story 6.5). Stories 6.6/6.7 add more.
+         * @description A plain choice under an Agent reply: "No" (Story 6.5), "Other times" and "Talk to the team"
+         *     (Story 6.6). Only these actions: the server never makes any other, so it never reads one back.
          */
         ActionChip: {
             /**
@@ -627,9 +628,9 @@ export interface components {
             type: "action";
             /**
              * Action
-             * @constant
+             * @enum {string}
              */
-            action: "no";
+            action: "no" | "other_times" | "talk_to_team";
             /** Label */
             label: string;
         };
@@ -798,13 +799,15 @@ export interface components {
         };
         /**
          * ChatSnapshot
-         * @description The Conversation's state now. Story 6.1 adds reply_pending; a later story the Booking status (AD-7).
+         * @description The Conversation's state now: who has it, whether a reply is owed (6.1), its Booking (6.6, AD-7).
          */
         ChatSnapshot: {
             /** Conversation State */
             conversation_state: string;
             /** Reply Pending */
             reply_pending: boolean;
+            /** Booking State */
+            booking_state: ("requested" | "confirmed" | "declined" | "expired" | "completed" | "cancelled") | null;
         };
         /**
          * ChipRef
@@ -1077,7 +1080,7 @@ export interface components {
             /** Client Message Id */
             client_message_id: string | null;
             /** Actions */
-            actions: (components["schemas"]["ServiceChip"] | components["schemas"]["PriceChip"] | components["schemas"]["ActionChip"])[];
+            actions: (components["schemas"]["ServiceChip"] | components["schemas"]["PriceChip"] | components["schemas"]["SlotChip"] | components["schemas"]["ActionChip"])[];
             /**
              * Created At
              * Format: date-time
@@ -1260,6 +1263,27 @@ export interface components {
             business_id: string;
             /** Business Name */
             business_name: string;
+        };
+        /**
+         * SlotChip
+         * @description One free time under the Agent reply (Story 6.6). Tap = ask for a Booking at starts_at.
+         *
+         *     Code builds it from the free Slots; the model never sees the times (AR-13). Like PriceChip,
+         *     a tap sends only WHICH chip, and inbox copies starts_at from its own saved reply.
+         */
+        SlotChip: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "slot";
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Label */
+            label: string;
         };
         /**
          * SlotOut

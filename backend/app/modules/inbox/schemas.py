@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_core import PydanticCustomError
 
-from app.modules.bookings.schemas import BookingChoice
+from app.modules.bookings.schemas import BookingChoice, BookingState
 
 MAX_BODY = 2000  # characters
 
@@ -142,12 +142,15 @@ class MessageOut(BaseModel):
 
 
 class ChatSnapshot(BaseModel):
-    """The Conversation's state now. Story 6.1 adds reply_pending; a later story the Booking status (AD-7)."""
+    """The Conversation's state now: who has it, whether a reply is owed (6.1), its Booking (6.6, AD-7)."""
 
     conversation_state: str  # agent | handoff | closed
     # True while the Agent still owes the Customer a reply (story 6.1). Derived on every poll,
     # never stored: see inbox.service.reply_pending. The Chat Page then polls faster and shows "…".
     reply_pending: bool
+    # The effective state of the chat's newest Booking, or None (Story 6.6). "requested" -> the Chat
+    # Page shows "Request sent ✓". Derived on read (bookings.chat_booking_state), like reply_pending.
+    booking_state: BookingState | None
 
 
 class ChatPollOut(BaseModel):

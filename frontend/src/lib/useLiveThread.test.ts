@@ -19,7 +19,7 @@ function answer(seqs: number[], state = "agent", cursor: string | null = "c1") {
       actions: [],
       created_at: "2026-11-27T10:00:00Z",
     })),
-    snapshot: { conversation_state: state, reply_pending: false },
+    snapshot: { conversation_state: state, reply_pending: false, booking_state: null },
     cursor,
   };
   return { data, response: new Response(null, { status: 200 }) };
@@ -94,4 +94,15 @@ test("a poll asked before a local state change keeps its Messages but not its st
   expect(result.current.data?.snapshot?.conversation_state).toBe("handoff");
   expect(result.current.items).toHaveLength(2);
   expect(result.current.data?.cursor).toBe("c1"); // the old cursor: the next poll reads again
+});
+
+test("a local state change keeps the Booking state (Story 6.6)", async () => {
+  // Behaviour: a take-over or hand-back rebuilds the snapshot; "Request sent ✓" must not blink away.
+  const requested = answer([1]);
+  requested.data.snapshot = { conversation_state: "agent", reply_pending: false, booking_state: "requested" };
+  const fetch = vi.fn<FetchThread>().mockResolvedValue(requested);
+  const { result } = thread(fetch);
+  await wait();
+  act(() => result.current.setConversationState("handoff"));
+  expect(result.current.data?.snapshot?.booking_state).toBe("requested");
 });
