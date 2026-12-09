@@ -14,6 +14,7 @@ function row(id: string, overrides: object = {}) {
     state: "agent",
     last_message_preview: `message ${id}`,
     last_message_at: "2020-01-01T06:00:00Z", // Wed, 1 Jan 2020 in IST
+    booking_request: false,
     ...overrides,
   };
 }

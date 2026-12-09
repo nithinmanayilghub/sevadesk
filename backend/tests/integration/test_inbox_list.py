@@ -90,6 +90,7 @@ def test_row_shape(sign_up_owner):
         "state": "agent",
         "last_message_preview": "Fan not working",
         "last_message_at": last_message_at.isoformat().replace("+00:00", "Z"),
+        "booking_request": False,
     }
     assert answer["chat_slug"] == owner.get("/api/v1/setup").json()["chat_slug"]
     assert answer["timezone"] == "Asia/Kolkata"

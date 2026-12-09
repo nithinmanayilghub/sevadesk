@@ -27,6 +27,11 @@
 # - POST /api/v1/inbox/phone-bookings: for a Customer who phoned (found or made by phone).
 # - POST /api/v1/inbox/conversations/{id}/bookings: from a chat (any state), for its Customer.
 #
+# Booking Requests (story 6.8, FR-25), Owner and Staff. 409 = no longer a live request (or the
+# time or Technician is taken); the Customer is told the decision on the Chat Page.
+# - GET  /api/v1/inbox/conversations/{id}/booking-request: the card, or null.
+# - POST /api/v1/inbox/booking-requests/{id}/confirm | change | decline
+#
 # The Calendar (story 5.4, FR-26), every Role (a Technician-only User gets only their own jobs):
 # - GET /api/v1/calendar?view=day|week&day=YYYY-MM-DD: the jobs, with Customer names and phones.
 import uuid
@@ -45,6 +50,7 @@ from app.modules.bookings.schemas import BookingOut, CalendarOut, CalendarView
 from app.modules.business.dependencies import ChatBusinessDep
 from app.modules.inbox import poll, reply_dispatch, service
 from app.modules.inbox.schemas import (
+    BookingRequestCard,
     ChatPollOut,
     ChatSendIn,
     ConversationBookingIn,
@@ -54,6 +60,9 @@ from app.modules.inbox.schemas import (
     MessageOut,
     NeedsHumanCount,
     PhoneBookingIn,
+    RequestChangeIn,
+    RequestConfirmIn,
+    RequestDeclineIn,
     SendMessageIn,
 )
 from app.modules.inbox.webchat import VisitorTokenCookie, WebchatChannel, set_visitor_cookie, usable_token
@@ -266,3 +275,47 @@ def get_calendar(
     day: Annotated[date | None, Query(ge=date(2000, 1, 1), le=date(2099, 12, 31))] = None,
 ) -> CalendarOut:
     return service.calendar(session, actor, view, day)
+
+
+# Booking Requests (story 6.8, FR-25). Here, not in bookings: inbox adds the Customer facts to the
+# card and tells the Customer the decision (bookings never imports inbox).
+@router.get(
+    "/inbox/conversations/{conversation_id}/booking-request",
+    operation_id="get_booking_request",
+    responses={401: _ERROR, 403: _ERROR, 404: _ERROR, 422: _ERROR},
+)
+def get_booking_request(conversation_id: uuid.UUID, session: SessionDep, actor: ActorDep) -> BookingRequestCard | None:
+    return service.booking_request_card(session, actor, conversation_id)
+
+
+@router.post(
+    "/inbox/booking-requests/{booking_id}/confirm",
+    operation_id="confirm_booking_request",
+    responses={401: _ERROR, 403: _ERROR, 404: _ERROR, 409: _ERROR, 422: _ERROR},
+)
+def confirm_booking_request(
+    booking_id: uuid.UUID, body: RequestConfirmIn, session: SessionDep, actor: ActorDep
+) -> BookingOut:
+    return service.confirm_request(session, actor, booking_id, body)
+
+
+@router.post(
+    "/inbox/booking-requests/{booking_id}/change",
+    operation_id="change_booking_request",
+    responses={401: _ERROR, 403: _ERROR, 404: _ERROR, 409: _ERROR, 422: _ERROR},
+)
+def change_booking_request(
+    booking_id: uuid.UUID, body: RequestChangeIn, session: SessionDep, actor: ActorDep
+) -> BookingOut:
+    return service.change_request(session, actor, booking_id, body)
+
+
+@router.post(
+    "/inbox/booking-requests/{booking_id}/decline",
+    operation_id="decline_booking_request",
+    responses={401: _ERROR, 403: _ERROR, 404: _ERROR, 409: _ERROR, 422: _ERROR},
+)
+def decline_booking_request(
+    booking_id: uuid.UUID, body: RequestDeclineIn, session: SessionDep, actor: ActorDep
+) -> BookingOut:
+    return service.decline_request(session, actor, booking_id, body)

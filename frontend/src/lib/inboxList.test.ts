@@ -6,7 +6,7 @@ import { appendPage, mergePoll, pollLimit, POLL_MAX } from "./inboxList";
 type InboxPage = components["schemas"]["InboxPage"];
 
 function row(id: string) {
-  return { conversation_id: id, state: "agent", last_message_preview: id, last_message_at: "2026-11-25T05:00:00Z" } as const;
+  return { conversation_id: id, state: "agent", last_message_preview: id, last_message_at: "2026-11-25T05:00:00Z", booking_request: false } as const;
 }
 
 function page(ids: string[], next_cursor: string | null = null): InboxPage {
