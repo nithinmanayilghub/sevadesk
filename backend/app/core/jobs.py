@@ -33,6 +33,16 @@ AGENT_REPLY_GUARD_RETRIES = 3
 AGENT_REPLY_GUARD_TIMEOUT_SECONDS = 20
 
 
+# The Booking Request expiry sweep (Story 6.9, AR-22). Every hour at minute 17 (not :00, when
+# every cron in the world fires), the worker lists the Businesses with overdue requests and
+# enqueues one expire_requests job per Business. The name must match worker.expire_requests.
+EXPIRE_REQUESTS_JOB = "expire_requests"
+EXPIRY_SWEEP_CRON = "17 * * * *"
+# Not SAQ's 10 s default: a database read can wait for a connection under load, and a thread
+# started by asyncio.to_thread cannot be stopped anyway. A rerun is safe: both writes are guarded.
+EXPIRY_JOB_TIMEOUT_SECONDS = 60
+
+
 def job_context() -> dict[str, str | None]:
     """Capture the current trace and request ID. Call it INSIDE the request, while its span is active."""
     carrier: dict[str, str] = {}

@@ -1,5 +1,6 @@
 # The SAQ background worker: a heartbeat every 10 s, the trace_ping job, and the Agent's
-# agent_reply job (story 6.1), and its guard (story 6.2). Run: saq app.worker.settings
+# agent_reply job (story 6.1), and its guard (story 6.2), and the hourly Booking Request
+# expiry sweep (story 6.9). Run: saq app.worker.settings
 import asyncio
 import logging
 import uuid
@@ -10,11 +11,19 @@ import redis.asyncio
 from saq import CronJob, Queue
 
 from app.core.health import HEARTBEAT_KEY, HEARTBEAT_TTL_SECONDS
+from app.core.jobs import (
+    EXPIRE_REQUESTS_JOB,
+    EXPIRY_JOB_TIMEOUT_SECONDS,
+    EXPIRY_SWEEP_CRON,
+    enqueue,
+    job_context,
+)
 from app.core.settings import get_settings
 from app.core.telemetry import flush_telemetry, job_span, setup_telemetry
 from app.modules.agent import reply
 from app.modules.agent.ai import get_ai
 from app.modules.agent.llm_trace import get_langfuse
+from app.modules.bookings import expiry
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +85,37 @@ async def agent_reply_guard(
         )
 
 
+async def sweep_expired_requests(ctx: dict) -> None:
+    """The hourly cron (Story 6.9, AR-22): one cross-tenant read, then one job per Business.
+
+    One job per Business (AR-6): each job gets its business_id from the payload, so it never
+    needs to read across Businesses, and one Business's failure never stops another's.
+    """
+    with job_span("expiry_sweep", None, None):
+        # The worker's clock, not a Business clock: there is no Business yet at this step.
+        business_ids = await asyncio.to_thread(expiry.due_businesses, datetime.now(UTC))
+        for business_id in business_ids:
+            # The key makes one waiting job per Business: a second sweep before it ran adds none.
+            # A failed enqueue is already logged by enqueue(); the next Business still gets its job.
+            await enqueue(
+                EXPIRE_REQUESTS_JOB,
+                key=f"expire_requests:{business_id}",
+                timeout=EXPIRY_JOB_TIMEOUT_SECONDS,
+                business_id=str(business_id),
+                **job_context(),
+            )
+        logger.info("expiry sweep enqueued", extra={"businesses": len(business_ids)})
+
+
+async def expire_requests(
+    ctx: dict, *, business_id: str, traceparent: str | None = None, request_id: str | None = None
+) -> None:
+    """One Business's expiry job (Story 6.9). The name must match core.jobs.EXPIRE_REQUESTS_JOB."""
+    with job_span("expire_requests", traceparent, request_id):
+        count = await asyncio.to_thread(expiry.expire_business, uuid.UUID(business_id))
+        logger.info("requests expired", extra={"count": count})  # a count only, no ids (AD-13)
+
+
 # SAQ runs up to this many jobs at once in one worker.
 WORKER_CONCURRENCY = 10
 
@@ -107,9 +147,12 @@ async def shutdown(ctx: dict) -> None:
 # SAQ reads this dict. The cron's 6th field is seconds: "*/10" = every 10 s.
 settings = {
     "queue": Queue.from_url(get_settings().redis_url),
-    "functions": [trace_ping, agent_reply, agent_reply_guard],
+    "functions": [trace_ping, agent_reply, agent_reply_guard, expire_requests],
     "concurrency": WORKER_CONCURRENCY,
-    "cron_jobs": [CronJob(write_heartbeat, cron="* * * * * */10")],
+    "cron_jobs": [
+        CronJob(write_heartbeat, cron="* * * * * */10"),
+        CronJob(sweep_expired_requests, cron=EXPIRY_SWEEP_CRON, timeout=EXPIRY_JOB_TIMEOUT_SECONDS),
+    ],
     "startup": startup,
     "shutdown": shutdown,
 }
