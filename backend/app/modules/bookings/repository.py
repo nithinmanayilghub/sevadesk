@@ -43,6 +43,17 @@ class BookingRepository(TenantRepository[Booking]):
         """
         return self.update_where({"state": to_state}, Booking.id == booking_id, Booking.state == from_state) == 1
 
+    def settle_request(self, booking_id: uuid.UUID, now: datetime, values: dict[str, object]) -> bool:
+        """Write `values` onto ONE live Booking Request. True if it changed (Story 6.8, AR-14).
+
+        UPDATE bookings SET ... WHERE id = :id AND state = 'requested' AND expires_at > :now.
+        The same guard as move_state, plus the expiry: a request past expires_at is expired
+        (worked out on read), even before the sweep writes it, so it can never be confirmed,
+        changed or declined. A second User acting at once changes 0 rows and loses.
+        """
+        live = (Booking.id == booking_id, Booking.state == "requested", Booking.expires_at > now)
+        return self.update_where(values, *live) == 1
+
     def count_for_customer(self, customer_id: uuid.UUID) -> int:
         """How many Bookings this Customer has, in ANY state (story 5.5).
 

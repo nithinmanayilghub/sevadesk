@@ -19,7 +19,7 @@ TECHNICIAN = [Permission.SEE_OWN_BOOKINGS]
     [
         ("confirmed", None, TEAM, "confirmed", ("cancel", "complete")),
         ("confirmed", None, TECHNICIAN, "confirmed", ()),  # sees the job, may not move it
-        ("requested", NOW + HOUR, TEAM, "requested", ()),  # nothing moves a request yet (Epic 6)
+        ("requested", NOW + HOUR, TEAM, "requested", ("confirm", "change", "decline")),  # Story 6.8
         ("requested", NOW, TEAM, "expired", ()),  # at its expiry moment it is expired (is_live: >)
         ("requested", NOW - HOUR, TEAM, "expired", ()),  # past expiry, not swept yet
         ("expired", NOW - HOUR, TEAM, "expired", ()),

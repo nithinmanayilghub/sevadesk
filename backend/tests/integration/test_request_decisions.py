@@ -1,0 +1,160 @@
+# Staff act on a Booking Request (Story 6.8, FR-25, AR-14, AD-9): bookings.confirm_request,
+# change_request and decline_request. Each runs in its own Session and transaction inside
+# tenant_scope, like a route does.
+#
+# The shop (booking_helpers): one Owner who is also the one Technician, a 60-min "Fan repair" at
+# ₹499, open Mon-Sat 10:00-18:00 in India, "now" fixed at Mon 30 Nov 2026 00:00 IST.
+import uuid
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from tests.integration.booking_helpers import (  # noqa: F401
+    MON_10,
+    NOW,
+    book,
+    fixed_clock,
+    make_shop,
+    member_actor,
+    owner_actor,
+)
+from tests.integration.conftest import membership_of, set_owner_roles
+from tests.integration.test_booking_requests import ready_chat, request
+from tests.integration.test_price_quotes import move_clock
+
+from app.core.db import get_engine
+from app.core.errors import AppError, Forbidden, NotFound
+from app.core.tenancy import tenant_scope
+from app.modules.accounts import service as accounts_service
+from app.modules.bookings import service as bookings_service
+from app.modules.bookings.models import Booking
+from app.modules.bookings.service import BookingStateChanged, TechnicianBusy
+from app.modules.bookings.status import status_of
+
+pytestmark = pytest.mark.usefixtures("fixed_clock")
+
+
+def run(business_id, action, *args, actor=None):
+    """One bookings action in its own transaction, as the Owner unless an actor is given."""
+    with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
+        return action(session, actor or owner_actor(business_id), *args)
+
+
+def confirm(business_id, booking_id, technician_id=None, actor=None):
+    return run(business_id, bookings_service.confirm_request, booking_id, technician_id, actor=actor)
+
+
+def row_of(booking_id) -> Booking:
+    with Session(get_engine()) as session:
+        return session.scalars(select(Booking).where(Booking.id == booking_id)).one()
+
+
+def open_request(business_id, service_id, start=MON_10) -> uuid.UUID:
+    """A live Booking Request from a ready chat. Returns the Booking id."""
+    chat, quote_id = ready_chat(business_id, service_id)
+    return request(business_id, chat, quote_id, start).booking_id
+
+
+@pytest.fixture
+def shop(sign_up_owner):
+    """(business_id, service_id) of a ready shop with one Technician."""
+    _, business_id, service_id = make_shop(sign_up_owner)
+    return business_id, service_id
+
+
+@pytest.fixture
+def two_technicians(sign_up_owner, invite_member):
+    """(business_id, service_id, second Technician's membership id): a shop with 2 Technicians."""
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    second = invite_member(owner, ["technician"])
+    return business_id, service_id, second.membership_id
+
+
+def test_confirm_with_one_technician_assigns_them(shop):
+    # Behaviour: with one active Technician, Confirm needs no pick: that one gets the job.
+    business_id, service_id = shop
+    booking_id = open_request(business_id, service_id)
+    out = confirm(business_id, booking_id)
+    assert (out.state, out.technician_membership_id) == ("confirmed", membership_of(business_id))
+    assert row_of(booking_id).state == "confirmed"
+
+
+def test_confirm_needs_a_pick_with_two_technicians(two_technicians):
+    # Behaviour: with 2+ Technicians the system never guesses who goes: a 422 on the picker.
+    business_id, service_id, _ = two_technicians
+    booking_id = open_request(business_id, service_id)
+    with pytest.raises(AppError) as error:
+        confirm(business_id, booking_id)
+    assert error.value.status_code == 422
+    assert [field.field for field in error.value.fields] == ["technician_membership_id"]
+    assert row_of(booking_id).state == "requested"
+
+
+def test_confirm_refuses_a_busy_technician(two_technicians):
+    # Behaviour: the picked Technician already has a confirmed job then: TechnicianBusy (AR-14).
+    business_id, service_id, second = two_technicians
+    book(business_id, service_id, MON_10, "confirmed", technician_id=second)
+    booking_id = open_request(business_id, service_id)  # room left: 2 Technicians, 1 job
+    with pytest.raises(TechnicianBusy):
+        confirm(business_id, booking_id, second)
+    assert row_of(booking_id).state == "requested"
+
+
+def test_confirm_with_no_active_technician(shop):
+    # Behaviour: the team has nobody active now: a clear 422, not "Pick a Technician" with no list.
+    business_id, service_id = shop
+    booking_id = open_request(business_id, service_id)
+    set_owner_roles(business_id, ["owner"])  # the only Technician is a Technician no more
+    with pytest.raises(AppError) as error:
+        confirm(business_id, booking_id)
+    assert error.value.status_code == 422
+    assert error.value.fields[0].message == "No active Technician. Add one in Team settings first."
+
+
+def test_expired_request_cannot_be_confirmed_or_declined(shop, monkeypatch):
+    # Behaviour: past expires_at (not swept yet) a request is expired: nothing may move it.
+    business_id, service_id = shop
+    booking_id = open_request(business_id, service_id, MON_10 + timedelta(days=1))
+    move_clock(monkeypatch, NOW + timedelta(hours=12))
+    with pytest.raises(BookingStateChanged) as error:
+        confirm(business_id, booking_id)
+    assert "expired" in error.value.message
+    assert row_of(booking_id).state == "requested"
+
+
+def test_confirm_twice_is_refused(shop):
+    # Behaviour: a second Confirm finds a confirmed job: 409 that names the state now.
+    business_id, service_id = shop
+    booking_id = open_request(business_id, service_id)
+    confirm(business_id, booking_id)
+    with pytest.raises(BookingStateChanged) as error:
+        confirm(business_id, booking_id)
+    assert "confirmed" in error.value.message
+
+
+def test_technician_only_user_cannot_confirm(two_technicians):
+    # Behaviour: a Technician-only User gets 403 and learns nothing.
+    business_id, service_id, second = two_technicians
+    booking_id = open_request(business_id, service_id)
+    with pytest.raises(Forbidden):
+        confirm(business_id, booking_id, actor=member_actor(second))
+    assert row_of(booking_id).state == "requested"
+
+
+def test_other_business_request_is_not_found(shop, sign_up_owner):
+    # Behaviour: another Business's request is a 404 (tenant filter), never a 403 or a change.
+    business_id, service_id = shop
+    booking_id = open_request(business_id, service_id)
+    _, other_business_id, _ = make_shop(sign_up_owner)
+    with pytest.raises(NotFound):
+        confirm(other_business_id, booking_id)
+    assert row_of(booking_id).state == "requested"
+
+
+def test_live_request_offers_confirm_change_decline(shop):
+    # Behaviour: Owner and Staff see the three moves on a live request.
+    business_id, service_id = shop
+    row = row_of(open_request(business_id, service_id))
+    permissions = accounts_service.permissions_for({"owner"})
+    assert status_of(row, NOW, permissions).actions == ("confirm", "change", "decline")

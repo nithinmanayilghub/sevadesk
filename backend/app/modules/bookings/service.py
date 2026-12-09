@@ -20,6 +20,9 @@
 # - create_request (Story 6.6, AR-14): a Slot chip tap saves a requested Booking. Capacity lock
 #   first, then the caller's chat lock, then quote checks, anti-hoarding, and the recount.
 #   free_slots_for_chat and chat_booking_state: what the Agent and the Chat Page read.
+# - confirm_request, change_request, decline_request (Story 6.8, FR-25): Staff act on a Booking
+#   Request. Each goes through _capacity_writer, then _settle: one guarded UPDATE that only a
+#   live request passes (AR-14). inbox tells the Customer afterwards.
 #
 # Every capacity write (book, cancel, complete, delete) gets its repository from ONE private
 # step, _capacity_writer: Role check, THEN the capacity lock. So the lock order is written
@@ -89,7 +92,8 @@ class TechnicianBusy(AppError):
 
 
 class BookingStateChanged(AppError):
-    """409: this Booking is no longer confirmed (someone changed it first), so it cannot move."""
+    """409: this Booking is no longer in the state the action needs (someone changed it first,
+    or a request expired), so it cannot move. The message names the state it is in now."""
 
     def __init__(self, current_state: str):
         super().__init__(
@@ -148,10 +152,14 @@ def list_free_slots(session: Session, actor: Actor, service_id: uuid.UUID) -> Fr
 def _choose_technician(session: Session, picked: uuid.UUID | None) -> uuid.UUID:
     """Who does the job. With one active Technician, nobody has to pick (UX-DR29)."""
     active = accounts_service.active_technician_ids(session)
+    if not active:
+        # A new booking cannot get here (with 0 Technicians no Slot is free). A Booking Request
+        # made earlier can (Story 6.8): the team may have nobody active by the time Staff confirm.
+        raise _technician_error("No active Technician. Add one in Team settings first.")
     if picked is None:
         if len(active) == 1:
             return active[0]
-        # 2+ Technicians: we never guess who goes. (0 cannot get here: then no Slot is free.)
+        # 2+ Technicians: we never guess who goes.
         raise _technician_error("Pick a Technician.")
     # A deactivated member, a non-Technician, or another Business's id: none is in this list.
     if picked not in active:
@@ -623,3 +631,73 @@ def _request_out(row: Booking, now: datetime) -> BookingOut:
         technician_membership_id=row.technician_membership_id,
         price_paise=row.price_paise,
     )
+
+
+# ---------------------------------------------------------------- Staff act on a request (Story 6.8)
+# Confirm, Change and Decline (FR-25). Each is a capacity write: it starts at _capacity_writer
+# (Role check, THEN the capacity lock), like every other write. The shared frame is _settle; each
+# action only says what it checks and what it writes. No commit here: the route owns it (AD-15).
+
+# What an action writes onto the request, worked out under the lock (its own checks run inside).
+Decide = Callable[[BookingRepository, Booking, BusinessClock], dict[str, object]]
+
+
+def confirm_request(
+    session: Session, actor: Actor, booking_id: uuid.UUID, technician_id: uuid.UUID | None
+) -> BookingOut:
+    """Confirm a Booking Request at its own Slot (FR-25).
+
+    With one active Technician, nobody picks: that one gets the job (UX-DR29). With 2+, the
+    picked one must be active and free then (AR-14). The request already holds its Slot, so
+    there is no Slot recount."""
+
+    def decide(bookings: BookingRepository, row: Booking, clock: BusinessClock) -> dict[str, object]:
+        return {"technician_membership_id": _assign(session, bookings, technician_id, row.starts_at, row.ends_at)}
+
+    return _settle(session, actor, "confirm", booking_id, decide)
+
+
+def _assign(
+    session: Session, bookings: BookingRepository, picked: uuid.UUID | None, start: datetime, end: datetime
+) -> uuid.UUID:
+    """Who does the job: chosen or checked (_choose_technician), and not busy then."""
+    technician_id = _choose_technician(session, picked)
+    if bookings.technician_busy(technician_id, start, end):
+        raise TechnicianBusy()
+    return technician_id
+
+
+def _settle(session: Session, actor: Actor, action: BookingAction, booking_id: uuid.UUID, decide: Decide) -> BookingOut:
+    """The frame every request action shares (Story 6.8, AD-9, AR-14):
+
+    1. Role check, then the capacity lock (_capacity_writer), with the action's own Permission.
+    2. The request must be ours and live right now (_open_request): else 404 / 409.
+    3. decide(): the action's own checks and the values it writes (a Technician, a new Slot).
+    4. ONE guarded UPDATE (settle_request): only a live request changes. The lock already makes
+       a second User wait, so this is the last net; if it ever changes 0 rows, we say why.
+    5. Bump the chat's version and add a trace note (_record_write), then the shape out."""
+    move = MOVES[action]
+    bookings = _capacity_writer(session, actor, move.permission)  # step 1
+    clock = business_service.business_clock(session)
+    row = _open_request(bookings, booking_id, clock.now)  # step 2
+    values = decide(bookings, row, clock)  # step 3
+    changed = bookings.settle_request(booking_id, clock.now, {"state": move.to_state, **values})  # step 4
+    session.refresh(row)  # the UPDATE ran in SQL: read the row as it is now
+    if not changed:
+        raise BookingStateChanged(status_of(row, clock.now, ()).state)
+    _record_write(
+        session, row, "booking.state_changed", {"from": move.from_state, "to": move.to_state, "action": action}
+    )
+    return _to_out(row, clock.now, actor)
+
+
+def _open_request(bookings: BookingRepository, booking_id: uuid.UUID, now: datetime) -> Booking:
+    """The request to act on. Missing (or another Business's) -> 404. Not a LIVE request any more
+    (confirmed, declined, or expired on read) -> 409 that names its state now."""
+    row = bookings.get(booking_id)
+    if row is None:
+        raise NotFound()
+    state = status_of(row, now, ()).state
+    if state != "requested":
+        raise BookingStateChanged(state)
+    return row

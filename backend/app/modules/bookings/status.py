@@ -4,7 +4,8 @@
 # - status_of: the Python form, for screens: the effective state, and the allowed actions.
 #   A test (tests/integration/test_booking_status.py) proves the two forms agree.
 # - MOVES: each action's from-state, to-state, and the Permission it needs. The guarded UPDATE
-#   (service._move_state) and the buttons a person sees both read this one table.
+#   (service._move_state, and service._settle for requests) and the buttons a person sees
+#   both read this one table.
 #
 # "Expired" is worked out on read, from expires_at: a request past its expires_at is expired at
 # once, even before the hourly sweep (Epic 6) writes state = 'expired'.
@@ -18,8 +19,8 @@ from sqlalchemy import ColumnElement, and_, or_
 from app.modules.accounts.schemas import Permission
 from app.modules.bookings.models import Booking, BookingState
 
-# What a person may do to a Booking by hand. Epic 6 adds confirm, change and decline here.
-BookingAction = Literal["cancel", "complete"]
+# What a person may do to a Booking by hand. Story 6.8 added confirm, change and decline.
+BookingAction = Literal["cancel", "complete", "confirm", "change", "decline"]
 
 # The effective states that hold a Slot.
 LIVE_STATES: tuple[BookingState, ...] = ("requested", "confirmed")
@@ -37,6 +38,12 @@ class Move:
 MOVES: dict[BookingAction, Move] = {
     "cancel": Move("confirmed", "cancelled", Permission.USE_INBOX_AND_BOOKINGS),
     "complete": Move("confirmed", "completed", Permission.USE_INBOX_AND_BOOKINGS),
+    # Story 6.8: Staff act on a Booking Request. "change" = a new Slot (or Technician), then
+    # confirmed. These carry extra data, so each has its own function (service.confirm_request,
+    # change_request, decline_request), but they read their states and Permission from here.
+    "confirm": Move("requested", "confirmed", Permission.USE_INBOX_AND_BOOKINGS),
+    "change": Move("requested", "confirmed", Permission.USE_INBOX_AND_BOOKINGS),
+    "decline": Move("requested", "declined", Permission.USE_INBOX_AND_BOOKINGS),
 }
 
 

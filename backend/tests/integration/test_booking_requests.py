@@ -44,9 +44,11 @@ def shop(sign_up_owner):
     return business_id, service_id
 
 
-def ready_chat(business_id, service_id) -> tuple[uuid.UUID, uuid.UUID]:
-    """A chat with an address and an ACCEPTED quote. Returns (conversation_id, quote_id)."""
-    chat = new_chat(business_id)
+def ready_chat(business_id, service_id, token: str | None = None) -> tuple[uuid.UUID, uuid.UUID]:
+    """A chat with an address and an ACCEPTED quote. Returns (conversation_id, quote_id).
+
+    token: the visitor's token, when a test must poll as that visitor (Story 6.8)."""
+    chat = new_chat(business_id, token=token)
     sql("UPDATE conversations SET address = :a WHERE id = :c", a=ADDRESS, c=chat)
     quote_id = quote(business_id, chat, service_id).quote_id
     assert accept(business_id, chat, quote_id)
