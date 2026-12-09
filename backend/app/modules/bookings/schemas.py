@@ -49,9 +49,29 @@ class BookingChoice(BaseModel):
     @field_validator("starts_at", mode="before")
     @classmethod
     def time_picked(cls, value: object) -> object:
-        if value is None or value == "":
-            raise PydanticCustomError("time_missing", "Pick a time.")
-        return value
+        return _time_picked(value)
+
+
+def _time_picked(value: object) -> object:
+    """ "Pick a time." for an empty time, instead of Pydantic's own text. Shared by every body
+    that carries a Slot time (BookingChoice, RequestChange), so the message lives once."""
+    if value is None or value == "":
+        raise PydanticCustomError("time_missing", "Pick a time.")
+    return value
+
+
+class RequestChange(BaseModel):
+    """Staff move a Booking Request to a new Slot, maybe with a Technician, then confirm (Story 6.8).
+
+    The Service and the Price stay the request's own: only the time and the person change."""
+
+    starts_at: AwareDatetime  # a moment WITH a timezone (AR-5)
+    technician_membership_id: uuid.UUID | None = None  # None = "the only Technician"
+
+    @field_validator("starts_at", mode="before")
+    @classmethod
+    def time_picked(cls, value: object) -> object:
+        return _time_picked(value)
 
 
 @dataclass(frozen=True)

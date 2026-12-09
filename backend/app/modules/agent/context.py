@@ -20,6 +20,7 @@ from app.modules.agent.flow import BookingFlow, ServiceFact, SlotTime, slot_labe
 from app.modules.agent.prompts import REPLY_PROMPT
 from app.modules.bookings import service as bookings_service
 from app.modules.bookings.schemas import QuoteOut
+from app.modules.bookings.slots import WEEKDAYS
 from app.modules.business import service as business_service
 from app.modules.inbox import service as inbox_service
 from app.modules.inbox.schemas import ActionChip, ChatAction, MessageOut, PriceChip, SlotChip
@@ -27,8 +28,6 @@ from app.modules.inbox.schemas import ActionChip, ChatAction, MessageOut, PriceC
 # The most characters of chat history the AI sees (on top of inbox's 30-Message limit). It keeps
 # the prompt, and so the monthly-budget reserve, small. 8000 characters is about 2000 English tokens.
 HISTORY_CHAR_LIMIT = 8000
-# Fixed English names: strftime("%a") would follow the server's language setting.
-_WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
 @dataclass(frozen=True)
@@ -111,7 +110,7 @@ def read_facts(session: Session, conversation_id: uuid.UUID, history: list[Messa
         business_name=business_service.business_name(session),
         turns=cap_history(as_turns(history)),
         flow=flow,
-        open_days=[(_WEEKDAYS[day.weekday()], hours[day] is not None) for day in days],
+        open_days=[(WEEKDAYS[day.weekday()], hours[day] is not None) for day in days],
         tapped_chip=tapped,
     )
 

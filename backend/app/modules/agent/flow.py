@@ -20,6 +20,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 from app.modules.bookings.schemas import BookingState, QuoteOut
+from app.modules.bookings.slots import MONTHS, WEEKDAYS, clock_text
 from app.modules.inbox.schemas import ActionChip, ChatAction, PriceChip, ServiceChip, SlotChip
 
 Step = Literal["collect", "price", "slot", "sent"]
@@ -27,9 +28,6 @@ Step = Literal["collect", "price", "slot", "sent"]
 # At most this many time chips under one reply (UX-DR8). More times -> an "Other times" chip.
 SLOT_CHIPS = 4
 
-# Fixed English names for the chip labels: strftime("%a") would follow the server's language setting.
-_WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 # A Booking in these states means the team owns the job now: the chat is at "sent".
 # An expired, declined or cancelled one does not: the Customer may pick a time again.
@@ -164,13 +162,12 @@ def slot_label(starts_at: datetime, tz: ZoneInfo, today: date) -> str:
 
     today: the Business's date now (passed in, so this stays pure and easy to test)."""
     local = starts_at.astimezone(tz)
-    hour = local.hour % 12 or 12  # 0 -> 12 am, 13 -> 1 pm
-    clock = f"{hour}:{local.minute:02d} {'am' if local.hour < 12 else 'pm'}"
+    clock = clock_text(local)
     if local.date() == today:
         return f"Today {clock}"
     if local.date() == today + timedelta(days=1):
         return f"Tomorrow {clock}"
-    return f"{_WEEKDAYS[local.weekday()]} {local.day} {_MONTHS[local.month - 1]}, {clock}"
+    return f"{WEEKDAYS[local.weekday()]} {local.day} {MONTHS[local.month - 1]}, {clock}"
 
 
 def format_rupees(paise: int) -> str:

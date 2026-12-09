@@ -61,6 +61,7 @@ from app.modules.bookings.schemas import (
     CustomerMove,
     FreeSlotsOut,
     QuoteOut,
+    RequestChange,
     RequestChoice,
     RequestFor,
     SlotOut,
@@ -99,6 +100,18 @@ class BookingStateChanged(AppError):
         super().__init__(
             code="booking_state_changed",
             message=f"This Booking is {current_state} now, so it can't be changed. Refresh to see the latest.",
+            status_code=409,
+        )
+
+
+class ServiceTurnedOff(AppError):
+    """409: the request's Service was turned off after the request (Story 6.8). Change needs the
+    Service's free Slots, so it cannot run; Confirm and Decline still can."""
+
+    def __init__(self):
+        super().__init__(
+            code="service_turned_off",
+            message="This Service is turned off. Confirm or decline instead.",
             status_code=409,
         )
 
@@ -655,6 +668,33 @@ def confirm_request(
         return {"technician_membership_id": _assign(session, bookings, technician_id, row.starts_at, row.ends_at)}
 
     return _settle(session, actor, "confirm", booking_id, decide)
+
+
+def change_request(session: Session, actor: Actor, booking_id: uuid.UUID, change: RequestChange) -> BookingOut:
+    """Move a Booking Request to a new free Slot (and a Technician), then confirm it (FR-25).
+
+    The recount uses the SAME Slot list Staff pick from (AD-9: a time is bookable exactly when the
+    list shows it), so the request's own hold still counts. The Price stays the quote's."""
+
+    def decide(bookings: BookingRepository, row: Booking, clock: BusinessClock) -> dict[str, object]:
+        try:
+            service = business_service.get_active_service(session, row.service_id)
+        except NotFound:
+            raise ServiceTurnedOff() from None  # the row exists: a 404 would mislead
+        if change.starts_at not in {slot.start for slot in _free_slots(session, service, clock)}:
+            raise SlotUnavailable()
+        starts_at = change.starts_at.astimezone(UTC)
+        ends_at = starts_at + timedelta(minutes=service.duration_minutes)
+        technician_id = _assign(session, bookings, change.technician_membership_id, starts_at, ends_at)
+        return {"starts_at": starts_at, "ends_at": ends_at, "technician_membership_id": technician_id}
+
+    return _settle(session, actor, "change", booking_id, decide)
+
+
+def decline_request(session: Session, actor: Actor, booking_id: uuid.UUID) -> BookingOut:
+    """Decline a Booking Request (FR-25). Its Slot is free at once: is_live never counts declined.
+    The reason is not stored here: inbox tells it to the Customer."""
+    return _settle(session, actor, "decline", booking_id, lambda bookings, row, clock: {})
 
 
 def _assign(

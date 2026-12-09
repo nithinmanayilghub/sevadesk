@@ -3,7 +3,7 @@
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from app.modules.bookings.slots import SLOT_DAYS, free_slots, window_days
+from app.modules.bookings.slots import SLOT_DAYS, free_slots, slot_text, window_days
 from app.modules.business.schemas import OpenHours
 
 TZ = ZoneInfo("Asia/Kolkata")
@@ -115,3 +115,19 @@ def test_slots_are_utc():
 def test_two_hour_service_fits_only_once():
     # A 2-hour job in a 2-hour day: only one start time leaves enough room.
     assert starts(duration=timedelta(hours=2)) == ["10:00"]
+
+
+# ---------------------------------------------------------------- slot_text (Story 6.8)
+# The Customer's "Confirmed: {Service}, {date}, {time}." line: the date and time of a Slot on the
+# Business clock, with fixed English names (never the server's language setting).
+
+
+def test_slot_text_morning():
+    # Behaviour: 04:30 UTC is 10:00 am in India, on Mon 30 Nov.
+    assert slot_text(datetime(2026, 11, 30, 4, 30, tzinfo=UTC), TZ) == "Mon, 30 Nov, 10:00 am"
+
+
+def test_slot_text_noon_and_midnight():
+    # Behaviour: noon is "12:00 pm"; half past midnight is "12:30 am" (never "0:30").
+    assert slot_text(ist(MONDAY, "12:00"), TZ) == "Mon, 30 Nov, 12:00 pm"
+    assert slot_text(ist(MONDAY, "00:30"), TZ) == "Mon, 30 Nov, 12:30 am"

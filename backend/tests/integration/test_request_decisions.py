@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from tests.integration.booking_helpers import (  # noqa: F401
+    HOUR,
     MON_10,
     NOW,
     book,
@@ -20,7 +21,7 @@ from tests.integration.booking_helpers import (  # noqa: F401
     owner_actor,
 )
 from tests.integration.conftest import membership_of, set_owner_roles
-from tests.integration.test_booking_requests import ready_chat, request
+from tests.integration.test_booking_requests import ready_chat, request, sql
 from tests.integration.test_price_quotes import move_clock
 
 from app.core.db import get_engine
@@ -29,7 +30,8 @@ from app.core.tenancy import tenant_scope
 from app.modules.accounts import service as accounts_service
 from app.modules.bookings import service as bookings_service
 from app.modules.bookings.models import Booking
-from app.modules.bookings.service import BookingStateChanged, TechnicianBusy
+from app.modules.bookings.schemas import RequestChange
+from app.modules.bookings.service import BookingStateChanged, ServiceTurnedOff, SlotUnavailable, TechnicianBusy
 from app.modules.bookings.status import status_of
 
 pytestmark = pytest.mark.usefixtures("fixed_clock")
@@ -158,3 +160,71 @@ def test_live_request_offers_confirm_change_decline(shop):
     row = row_of(open_request(business_id, service_id))
     permissions = accounts_service.permissions_for({"owner"})
     assert status_of(row, NOW, permissions).actions == ("confirm", "change", "decline")
+
+
+def change(business_id, booking_id, starts_at, technician_id=None):
+    choice = RequestChange(starts_at=starts_at, technician_membership_id=technician_id)
+    return run(business_id, bookings_service.change_request, booking_id, choice)
+
+
+def decline(business_id, booking_id):
+    return run(business_id, bookings_service.decline_request, booking_id)
+
+
+def free_starts(business_id, service_id) -> set:
+    with Session(get_engine()) as session, tenant_scope(business_id):
+        return {slot.start for slot in bookings_service.free_slots_for_chat(session, service_id)}
+
+
+def test_change_moves_to_a_free_slot_and_confirms(shop):
+    # Behaviour: Change = a new free Slot, then confirmed; the old Slot is free; the Price stays.
+    business_id, service_id = shop
+    booking_id = open_request(business_id, service_id)
+    out = change(business_id, booking_id, MON_10 + 2 * HOUR)
+    assert (out.state, out.starts_at, out.ends_at) == ("confirmed", MON_10 + 2 * HOUR, MON_10 + 3 * HOUR)
+    assert out.technician_membership_id == membership_of(business_id)
+    assert out.price_paise == 49900
+    assert MON_10 in free_starts(business_id, service_id)
+
+
+def test_change_to_a_taken_slot_is_refused(shop):
+    # Behaviour: the recount refuses a time that is not free: nothing changes.
+    business_id, service_id = shop
+    book(business_id, service_id, MON_10 + 2 * HOUR, "confirmed")
+    booking_id = open_request(business_id, service_id)
+    with pytest.raises(SlotUnavailable):
+        change(business_id, booking_id, MON_10 + 2 * HOUR)
+    row = row_of(booking_id)
+    assert (row.state, row.starts_at) == ("requested", MON_10)
+
+
+def test_change_with_service_turned_off(shop):
+    # Behaviour: the Service was turned off after the request: Change says so (409); Confirm works.
+    business_id, service_id = shop
+    booking_id = open_request(business_id, service_id)
+    sql("UPDATE services SET is_active = false WHERE id = :s", s=service_id)
+    with pytest.raises(ServiceTurnedOff):
+        change(business_id, booking_id, MON_10 + 2 * HOUR)
+    assert confirm(business_id, booking_id).state == "confirmed"
+
+
+def test_decline_frees_the_slot(shop):
+    # Behaviour: Decline -> declined, no Technician, and the Slot is free for others.
+    business_id, service_id = shop
+    booking_id = open_request(business_id, service_id)
+    assert MON_10 not in free_starts(business_id, service_id)
+    out = decline(business_id, booking_id)
+    assert (out.state, out.technician_membership_id) == ("declined", None)
+    assert MON_10 in free_starts(business_id, service_id)
+
+
+def test_expired_request_cannot_be_changed_or_declined(shop, monkeypatch):
+    # Behaviour: like Confirm, Change and Decline refuse an expired (not swept) request.
+    business_id, service_id = shop
+    booking_id = open_request(business_id, service_id, MON_10 + timedelta(days=1))
+    move_clock(monkeypatch, NOW + timedelta(hours=12))
+    with pytest.raises(BookingStateChanged):
+        decline(business_id, booking_id)
+    with pytest.raises(BookingStateChanged):
+        change(business_id, booking_id, MON_10 + timedelta(days=1, hours=2))
+    assert row_of(booking_id).state == "requested"
