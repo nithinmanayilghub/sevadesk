@@ -11,9 +11,11 @@
 #      locks the chat, AD-15). Saved -> step sent. The time is gone -> fixed copy and fresh chips,
 #      with no AI call. Over an anti-hoarding limit -> a person takes over.
 #
-# Each write is a code action (actions.run_action): its own short transaction, and only while the
-# Agent still has the chat (FR-21). A failure ends the turn: hand_off when a person took the chat,
-# tool_failed on a database error or NotFound.
+# Each write is a code action: its own short transaction, and only while the Agent still has the
+# chat (FR-21). The quote writes take no capacity lock, so actions.run_write runs the gate for
+# them; the Booking Request's gate is inbox's callback, which bookings calls after its capacity
+# lock. A failure ends the turn: hand_off when a person took the chat (why chat_taken) or a limit
+# refused the request (why open_request_limit), tool_failed on a database error or NotFound.
 # No log line here holds a Price, a time, an id, or the IP hash (AD-13).
 import logging
 import uuid
@@ -22,7 +24,7 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from app.core.errors import NotFound
-from app.modules.agent.actions import run_action
+from app.modules.agent.actions import run_action, run_write
 from app.modules.agent.context import read_slot_times
 from app.modules.agent.flow import BookingFlow, SlotTime
 from app.modules.agent.metered import NoAIReply
@@ -85,24 +87,22 @@ def _accept(conversation_id: uuid.UUID, quote: QuoteOut) -> QuoteOut | None:
     between (the guarded UPDATE in bookings refuses it, and then there is no open quote)."""
 
     def accept(session: Session) -> QuoteOut | None:
-        inbox_service.lock_chat_for_agent(session, conversation_id)
         bookings_service.accept_quote(session, conversation_id, quote.quote_id)
         return bookings_service.current_quote(session, conversation_id, quote.service_id)
 
-    return run_action(accept)
+    return run_write(conversation_id, accept)
 
 
 def _make_quote(conversation_id: uuid.UUID) -> QuoteOut:
     """The open quote for the chat's chosen Service: the old one if it is still open, else a new one."""
 
     def make(session: Session) -> QuoteOut:
-        inbox_service.lock_chat_for_agent(session, conversation_id)
         service_id = inbox_service.chosen_service_id(session, conversation_id)
         if service_id is None:  # cannot happen at step price (service_id is a needed detail)
             raise NotFound()
         return bookings_service.quote_price(session, conversation_id, service_id)
 
-    return run_action(make)
+    return run_write(conversation_id, make)
 
 
 # ---------------------------------------------------------------- 3. the Booking Request (Story 6.6)
@@ -125,7 +125,7 @@ def _request(conversation_id: uuid.UUID, flow: BookingFlow, tapped: SlotChip) ->
         return Settled(flow.with_slots(times), SLOT_TAKEN_TEXT if times else NO_OTHER_SLOT_TEXT)
     except TooManyOpenRequests as error:
         logger.warning("booking request refused", extra={"limit": error.limit})
-        raise NoAIReply("hand_off") from None
+        raise NoAIReply("hand_off", why="open_request_limit") from None
     return Settled(flow.with_booking(state))
 
 

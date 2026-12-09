@@ -160,7 +160,7 @@ def test_slot_tap_after_take_over_books_nothing(chat, monkeypatch, caplog):
     assert bookings_of(chat) == []
     assert newest(chat).author_type == "customer"
     assert turn_lines(caplog)[-1].outcome == "hand_off"
-    assert turn_lines(caplog)[-1].handoff_reason is None  # nobody asked: a person took the chat
+    assert turn_lines(caplog)[-1].handoff_reason == "chat_taken"  # nobody asked: a person took the chat
 
 
 def test_request_limit_hands_off(chat, monkeypatch, caplog):
@@ -174,6 +174,7 @@ def test_request_limit_hands_off(chat, monkeypatch, caplog):
     assert conversation_of(chat.business_id).state == "handoff"
     [line] = [r for r in caplog.records if r.getMessage() == "booking request refused"]
     assert line.limit == "visitor"
+    assert turn_lines(caplog)[-1].handoff_reason == "open_request_limit"  # not a take-over
     conversation = conversation_of(chat.business_id)
     fields = str(vars(line))
     assert conversation.client_ip_hash not in fields and str(chat.conversation_id) not in fields
