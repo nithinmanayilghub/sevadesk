@@ -169,14 +169,20 @@ class ChatTaken(Exception):
     lock_chat_for_agent. The Agent's code action runner ends the turn with no reply: none is owed."""
 
 
-def lock_chat_for_agent(session: Session, conversation_id: uuid.UUID) -> Conversation:
+def lock_chat_for_agent(session: Session, conversation_id: uuid.UUID) -> None:
     """THE check before any Agent write (FR-21): lock the chat's row, then make sure the Agent
     still has the chat. Raises ChatTaken when it does not, so the caller's whole transaction
-    rolls back and writes nothing.
+    rolls back and writes nothing. Returns nothing: the row stays inside inbox (AD-2).
 
     The row lock makes check-and-write one step: a Take over waits for the same lock, so it cannot
     slip in between. Lock order (AD-15): call it AFTER any capacity lock the write needs (the
-    capacity lock comes first, the Conversation row last)."""
+    capacity lock comes first, the Conversation row last). agent.actions.run_write calls it for
+    the Agent's writes that take no capacity lock."""
+    _lock_agent_chat(session, conversation_id)
+
+
+def _lock_agent_chat(session: Session, conversation_id: uuid.UUID) -> Conversation:
+    """lock_chat_for_agent for inbox's own code, which goes on to write the locked row."""
     conversation = ConversationRepository(session).lock(conversation_id)
     if conversation is None or conversation.state != "agent":
         raise ChatTaken()
@@ -188,7 +194,7 @@ def lock_chat_for_request(session: Session, conversation_id: uuid.UUID) -> Reque
     has it (lock_chat_for_agent, raises ChatTaken), and say who asks. bookings calls it AFTER the
     capacity lock (AD-15). The address goes onto the request; the visitor token and the IP hash
     are only for the anti-hoarding counts (AR-14)."""
-    conversation = lock_chat_for_agent(session, conversation_id)
+    conversation = _lock_agent_chat(session, conversation_id)
     return RequestFor(
         customer_id=conversation.customer_id,
         conversation_id=conversation.id,
@@ -348,7 +354,7 @@ def save_booking_details(
     saved: list[str] = []
     errors: dict[str, str] = {}
 
-    # A person may take the chat while the phone saves. Then lock_chat_for_agent below raises
+    # A person may take the chat while the phone saves. Then the chat lock below raises
     # ChatTaken, and the caller's transaction rolls back: the phone (or the move) is undone too.
     if "phone" in given:
         error = _save_phone(session, conversation, given["phone"])
@@ -357,7 +363,7 @@ def save_booking_details(
         else:
             errors["phone"] = error
 
-    conversation = lock_chat_for_agent(session, conversation_id)  # after the phone's capacity lock
+    conversation = _lock_agent_chat(session, conversation_id)  # after the phone's capacity lock
     customer = CustomerRepository(session).get_or_raise(conversation.customer_id)
 
     if "name" in given:

@@ -52,8 +52,9 @@ NoReplyReason = Literal[
 
 class NoAIReply(Exception):
     """The Agent got no AI reply this turn. reason is a short word, never provider text (AD-13).
-    why: for reason "hand_off" only, why the chat goes to a person (tools.HANDOFF_REASONS); None
-    when nobody asked (a person simply took the chat). reply.py logs it (Story 6.7)."""
+    why: for reason "hand_off" only, why the chat goes to a person: one of tools.HANDOFF_REASONS
+    (the AI asked), asked_for_person (the chip), chat_taken (a person took the chat), or
+    open_request_limit (an anti-hoarding limit refused the request). reply.py logs it (Story 6.7)."""
 
     def __init__(self, reason: NoReplyReason, why: str | None = None):
         super().__init__(reason)

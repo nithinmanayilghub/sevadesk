@@ -224,3 +224,4 @@ def test_tap_after_take_over_accepts_nothing(chat, monkeypatch, caplog):
     assert quotes(chat)[0].accepted_at is None and quotes(chat)[0].id == quote.id
     assert newest(chat).author_type == "customer"  # nothing from the Agent
     assert turn_lines(caplog)[-1].outcome == "hand_off"
+    assert turn_lines(caplog)[-1].handoff_reason == "chat_taken"
