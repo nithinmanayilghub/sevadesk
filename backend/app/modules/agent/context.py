@@ -55,6 +55,10 @@ TAPPED_ACCEPT_TEXT = "(tapped the Accept button)"
 # The same for a tapped Slot chip (Story 6.6 review): its saved body is the label ("Tomorrow 10:00 am"),
 # and the model must never see a time, not even in the history.
 TAPPED_SLOT_TEXT = "(tapped a time button)"
+# The same for the team's decision lines (Story 6.8): "Confirmed: Fan repair, Mon, 30 Nov, 10:00 am."
+# holds a time, and a decline holds the team's own words. The AI only needs to know what happened.
+TEAM_CONFIRMED_TEXT = "(The team confirmed the booking.)"
+TEAM_DECLINED_TEXT = "(The team declined the request.)"
 
 
 def _turn_text(message: MessageOut) -> str:
@@ -62,6 +66,11 @@ def _turn_text(message: MessageOut) -> str:
         return TAPPED_ACCEPT_TEXT
     if message.author_type == "customer" and any(isinstance(chip, SlotChip) for chip in message.actions):
         return TAPPED_SLOT_TEXT
+    # Only a system line can be a decision line: a Customer may type the same words.
+    if message.author_type == "system" and message.body.startswith(inbox_service.CONFIRMED_PREFIX):
+        return TEAM_CONFIRMED_TEXT
+    if message.author_type == "system" and inbox_service.DECLINED_MARKER in message.body:
+        return TEAM_DECLINED_TEXT
     return message.body
 
 

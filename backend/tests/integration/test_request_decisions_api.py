@@ -6,6 +6,7 @@
 # The shop (booking_helpers): "Test Shop", one Owner who is also the one Technician, a 60-min
 # "Fan repair" at ₹499, open Mon-Sat 10:00-18:00 in India, "now" fixed at Mon 30 Nov 2026 00:00 IST.
 import threading
+import time
 import uuid
 from dataclasses import dataclass
 
@@ -189,3 +190,32 @@ def test_inbox_row_badge(asked, make_client):
     badges = {row["conversation_id"]: row["booking_request"] for row in rows}
     assert badges.pop(str(asked.chat)) is True
     assert list(badges.values()) == [False]
+
+
+def test_decision_lines_hide_the_time_from_the_ai(asked):
+    # Behaviour: after a Confirm, the Customer asks "when?"; the AI's history holds no time, and
+    # the Agent answers (no guardrail Handoff from a time it repeated).
+    from app.modules.agent import reply
+    from app.modules.agent.adapters.fake import FakeAI
+
+    class RecordingAI(FakeAI):
+        def __init__(self):
+            super().__init__()
+            self.texts: list[str] = []
+
+        def reply(self, system, turns, *args, **kwargs):
+            self.texts += [turn.text for turn in turns]
+            return super().reply(system, turns, *args, **kwargs)
+
+    assert act(asked, "confirm").status_code == 200
+    post(asked.customer, asked.slug, "When is it?")
+    with Session(get_engine()) as session:
+        seq = session.scalars(select(Conversation.last_seq).where(Conversation.id == asked.chat)).one()
+    ai = RecordingAI()
+    reply.answer(asked.business_id, asked.chat, seq, ai, time.time())
+    assert ai.texts, "the AI was called"
+    assert not any("10:00" in text for text in ai.texts)
+    with Session(get_engine()) as session:
+        state = session.scalars(select(Conversation.state).where(Conversation.id == asked.chat)).one()
+        authors = list(session.scalars(select(Message.author_type).where(Message.conversation_id == asked.chat)))
+    assert (state, authors[-1]) == ("agent", "agent")
