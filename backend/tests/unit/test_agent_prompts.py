@@ -1,5 +1,6 @@
 # Unit tests for the versioned reply prompt (stories 6.1, 6.4, 6.11, AR-17, FR-16, FR-19).
-from app.modules.agent.prompts import REPLY_PROMPT
+from app.modules.agent.prompts import REPLY_PROMPT, REWRITE_PROMPT
+from app.modules.agent.tools import HANDOFF_REASONS
 
 BLANKS = {
     "business_name": "Test Shop",
@@ -11,9 +12,9 @@ BLANKS = {
 }
 
 
-def test_reply_prompt_is_v5():
+def test_reply_prompt_is_v6():
     # Behaviour: a changed prompt is a new file, so each trace names the prompt that made it (AR-17).
-    assert REPLY_PROMPT.version == "reply.v5"
+    assert REPLY_PROMPT.version == "reply.v6"
 
 
 def test_render_fills_every_blank():
@@ -59,3 +60,21 @@ def test_slot_and_sent_steps_never_let_the_ai_write_a_time():
     assert "Never write a time or a date yourself." in REPLY_PROMPT.template
     assert "Never write a visit time or date. The times are buttons made by the system." in REPLY_PROMPT.template
     assert "Never offer a visit time." not in REPLY_PROMPT.template
+
+
+def test_rewrite_prompt_is_v1():
+    # Behaviour (Story 6.7): the rewrite note is its own versioned file, so Langfuse shows a rewrite.
+    assert REWRITE_PROMPT.version == "rewrite.v1"
+    assert "no digits" in REWRITE_PROMPT.template
+
+
+def test_prompt_names_every_handoff_reason():
+    # Behaviour (Story 6.7, FR-21): the prompt says when to use each hand_off reason.
+    for reason in HANDOFF_REASONS:
+        assert reason in REPLY_PROMPT.template
+
+
+def test_unknown_questions_offer_a_handoff():
+    # Behaviour (FR-20): a question the facts cannot answer gets "the team will answer" and an offer.
+    assert "Say that the team will answer it" in REPLY_PROMPT.template
+    assert "Never write a digit, an amount, a time, or a date" in REPLY_PROMPT.template
