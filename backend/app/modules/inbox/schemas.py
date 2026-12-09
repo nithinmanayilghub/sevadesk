@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_core import PydanticCustomError
 
-from app.modules.bookings.schemas import BookingChoice, BookingState
+from app.modules.bookings.schemas import BookingChoice, BookingRequestOut, BookingState, RequestChange
 
 MAX_BODY = 2000  # characters
 
@@ -216,6 +216,8 @@ class InboxRow(BaseModel):
     state: Literal["agent", "handoff", "closed"]  # the badge: Agent / Needs Human / Closed
     last_message_preview: str  # one line, at most PREVIEW_CHARS
     last_message_at: datetime  # sorts the list; shown in the Business timezone
+    # The chat has an OPEN Booking Request (Story 6.8, AD-10): derived on read, never stored.
+    booking_request: bool
 
 
 class InboxPage(BaseModel):
@@ -393,3 +395,45 @@ def clean_detail(value: str) -> str:
     if len(value) > MAX_DETAIL:
         raise ValueError("too long")
     return value
+
+
+# ---------------------------------------------------------------- Staff act on a Booking Request (story 6.8)
+MAX_DECLINE_REASON = 200  # characters: one short sentence for the Customer
+
+
+class RequestConfirmIn(BaseModel):
+    """Confirm at the request's own Slot. None = "the only Technician" (UX-DR29)."""
+
+    technician_membership_id: uuid.UUID | None = None
+
+
+class RequestChangeIn(RequestChange):
+    """A new Slot (and maybe a Technician), then confirm. The rules live in bookings' RequestChange."""
+
+
+class RequestDeclineIn(BaseModel):
+    """Why the Business cannot take the job. The Customer sees it word for word (UX-DR21)."""
+
+    reason: str
+
+    @field_validator("reason")
+    @classmethod
+    def clean_reason(cls, value: str) -> str:
+        # One line: no control character at all, like a name.
+        if _has_refused_characters(value, allowed=set()):
+            raise PydanticCustomError("reason_bad_characters", "Remove the special characters.")
+        value = value.strip()
+        if not value:
+            raise PydanticCustomError("reason_empty", "Pick or type a reason.")
+        if len(value) > MAX_DECLINE_REASON:
+            raise PydanticCustomError("reason_too_long", "Keep the reason to 200 characters or fewer.")
+        return value
+
+
+class BookingRequestCard(BookingRequestOut):
+    """The Booking Request card in a Conversation (Story 6.8, UX-DR10): bookings' facts plus the
+    Customer facts inbox owns. Personal data: never logged (AD-13)."""
+
+    customer_name: str | None  # the name saved in this chat, else the Customer's stored name
+    customer_phone: str | None
+    problem: str | None  # what the Customer said is wrong (Story 6.4)

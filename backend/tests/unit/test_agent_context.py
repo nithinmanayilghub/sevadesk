@@ -9,6 +9,8 @@ from app.modules.agent.context import (
     HISTORY_CHAR_LIMIT,
     TAPPED_ACCEPT_TEXT,
     TAPPED_SLOT_TEXT,
+    TEAM_CONFIRMED_TEXT,
+    TEAM_DECLINED_TEXT,
     TurnFacts,
     as_turns,
     cap_history,
@@ -143,3 +145,20 @@ def test_tapped_slot_message_reaches_the_ai_without_the_time():
     turns = as_turns([msg(1, "agent", "Pick a time."), msg(2, "customer", "Tomorrow 10:00 am", [tap])])
     assert turns[-1] == Turn("customer", TAPPED_SLOT_TEXT)
     assert "10:00" not in TAPPED_SLOT_TEXT
+
+
+def test_decision_lines_reach_the_ai_without_the_time():
+    # Behaviour (Story 6.8): the team's Confirmed / Declined line holds a time and a reason; the
+    # AI sees only a neutral line, never the time (AR-13).
+    confirmed = msg(3, "system", "Confirmed: Fan repair, Mon, 30 Nov, 10:00 am.")
+    declined = msg(4, "system", "Test Shop can't take this request. Reason: Busy at 4 pm.")
+    turns = as_turns([confirmed, declined])
+    assert turns == [Turn("business", TEAM_CONFIRMED_TEXT), Turn("business", TEAM_DECLINED_TEXT)]
+    assert not any(char.isdigit() for char in TEAM_CONFIRMED_TEXT + TEAM_DECLINED_TEXT)
+
+
+def test_other_system_lines_are_unchanged():
+    # Behaviour: only the decision lines change; the FR-22 line and Customer text stay as they are.
+    fallback = msg(1, "system", "We got your message. The team will reply soon.")
+    typed = msg(2, "customer", "Confirmed: I will be home.")  # a Customer can type the same words
+    assert [turn.text for turn in as_turns([fallback, typed])] == [fallback.body, typed.body]

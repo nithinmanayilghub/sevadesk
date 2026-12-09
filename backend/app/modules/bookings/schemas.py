@@ -49,9 +49,29 @@ class BookingChoice(BaseModel):
     @field_validator("starts_at", mode="before")
     @classmethod
     def time_picked(cls, value: object) -> object:
-        if value is None or value == "":
-            raise PydanticCustomError("time_missing", "Pick a time.")
-        return value
+        return _time_picked(value)
+
+
+def _time_picked(value: object) -> object:
+    """ "Pick a time." for an empty time, instead of Pydantic's own text. Shared by every body
+    that carries a Slot time (BookingChoice, RequestChange), so the message lives once."""
+    if value is None or value == "":
+        raise PydanticCustomError("time_missing", "Pick a time.")
+    return value
+
+
+class RequestChange(BaseModel):
+    """Staff move a Booking Request to a new Slot, maybe with a Technician, then confirm (Story 6.8).
+
+    The Service and the Price stay the request's own: only the time and the person change."""
+
+    starts_at: AwareDatetime  # a moment WITH a timezone (AR-5)
+    technician_membership_id: uuid.UUID | None = None  # None = "the only Technician"
+
+    @field_validator("starts_at", mode="before")
+    @classmethod
+    def time_picked(cls, value: object) -> object:
+        return _time_picked(value)
 
 
 @dataclass(frozen=True)
@@ -163,3 +183,22 @@ class QuoteOut(BaseModel):
     price_paise: int  # copied from the Service when the quote was made
     expires_at: datetime  # UTC; after this moment the quote is gone
     accepted: bool  # True only after a real chip tap
+
+
+class BookingRequestOut(BaseModel):
+    """One LIVE Booking Request, as the Booking Request card needs it (Story 6.8, UX-DR10).
+
+    inbox adds the Customer's name, phone and problem (inbox owns Customers and chats)."""
+
+    booking_id: uuid.UUID
+    customer_id: uuid.UUID
+    service_id: uuid.UUID
+    service_name: str  # also for a Service turned off since (it was on when the Customer asked)
+    price_paise: int  # the Price the Customer accepted (the quote's), not today's
+    starts_at: datetime  # UTC; show it in `timezone`
+    ends_at: datetime  # UTC
+    expires_at: datetime  # UTC; after it, the request holds nothing (the card's countdown)
+    address: str | None
+    timezone: str  # the Business timezone (UX-DR4)
+    actions: list[BookingAction]  # what the person who asked may do: confirm, change, decline
+    technicians: list[TechnicianOut]  # active ones, oldest first; with one, the UI shows no picker

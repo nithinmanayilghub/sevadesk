@@ -1359,6 +1359,8 @@ So that the Customer gets an answer fast.
 **When** both run
 **Then** the guarded `UPDATE … WHERE state = 'requested'` lets only one win, and the other sees a clear message (AR-14)
 
+**Notes for later stories (from Story 6.8):** a decision is told to the Customer as a `system` Message (the AI sees only a neutral line, never the time). A decision ends a pending Agent reply (accepted limit). `InboxRow.booking_request` is a bool, so Story 6.9's "Expired" badge needs its own field. The Calendar sheet and the Dashboard do not show the card yet (UX-DR10 names both): Confirm, Change and Decline live on the card in the chat.
+
 ### Story 6.9: Booking Requests expire after 12 hours
 
 As a Customer,

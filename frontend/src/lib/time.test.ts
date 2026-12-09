@@ -9,6 +9,7 @@ import {
   formatSlot,
   formatTime,
   formatTimeRange,
+  expiresIn,
   localDate,
   toTimeInput,
 } from "./time";
@@ -97,5 +98,24 @@ describe("calendar helpers", () => {
     expect(formatClockRange("2026-11-30T04:30:00Z", "2026-11-30T05:30:00Z", "Asia/Kolkata")).toBe(
       "10:00 am – 11:00 am",
     );
+  });
+});
+
+describe("expiresIn (Story 6.8: the Booking Request countdown)", () => {
+  const now = new Date("2026-11-29T18:30:00Z");
+  const later = (minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
+
+  test("whole hours left", () => {
+    expect(expiresIn(later(12 * 60), now)).toBe("Expires in 12 h");
+  });
+
+  test("part of an hour counts as a whole hour", () => {
+    expect(expiresIn(later(11 * 60 + 10), now)).toBe("Expires in 12 h");
+    expect(expiresIn(later(20), now)).toBe("Expires in 1 h");
+  });
+
+  test("at or past the end it says Expired", () => {
+    expect(expiresIn(later(0), now)).toBe("Expired");
+    expect(expiresIn(later(-5), now)).toBe("Expired");
   });
 });

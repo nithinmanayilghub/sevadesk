@@ -38,6 +38,7 @@ Spend my learning time in that order. Do not over-explain boilerplate.
 - Before writing each CORE test, tell me in one line what behaviour it checks.
 
 ### 4. Execution mode
+- Every story, after writing-plans: an Opus subagent (high effort) critiques the plan and lists its gaps. Fix the gaps in the plan file, then execute. Do not wait for me to ask.
 - Every story: use executing-plans (you build in this session; saves tokens).
 - Stop at a checkpoint after each CORE task, so I can follow along.
 - At the end: one whole-branch review by an Opus subagent.

@@ -44,6 +44,7 @@ from app.modules.bookings.schemas import (
     CustomerMove,
     RequestFor,
 )
+from app.modules.bookings.service import slot_text
 from app.modules.business import service as business_service
 from app.modules.inbox.channel import Channel
 from app.modules.inbox.customer_chats import LockedChats, lock_customer
@@ -58,6 +59,7 @@ from app.modules.inbox.schemas import (
     DETAIL_FIELDS,
     BookingDetailsIn,
     BookingDetailsStatus,
+    BookingRequestCard,
     ChatAction,
     ChatSendIn,
     ChipRef,
@@ -70,6 +72,9 @@ from app.modules.inbox.schemas import (
     MessageOut,
     NeedsHumanCount,
     PhoneBookingIn,
+    RequestChangeIn,
+    RequestConfirmIn,
+    RequestDeclineIn,
     SendMessageIn,
     clean_detail,
     clean_name,
@@ -628,8 +633,9 @@ class InvalidCursor(AppError):
         super().__init__(code="invalid_cursor", message="This list is out of date. Reload the page.", status_code=422)
 
 
-def _row(conversation: Conversation, newest: Message) -> InboxRow:
+def _row(conversation: Conversation, newest: Message, booking_request: bool) -> InboxRow:
     return InboxRow(
+        booking_request=booking_request,
         conversation_id=conversation.id,
         state=conversation.state,
         last_message_preview=preview(newest.body),
@@ -658,8 +664,10 @@ def list_inbox(session: Session, actor: Actor, cursor: str | None, limit: int) -
             pinned=last.state == "handoff", last_message_at=last.last_message_at, conversation_id=last.id
         ).format()
     facts = business_service.inbox_facts(session)
+    # The "Booking Request" badge (Story 6.8): one query for the whole page, derived on read.
+    with_request = bookings_service.chats_with_open_request(session, {conversation.id for conversation, _ in shown})
     return InboxPage(
-        conversations=[_row(conversation, newest) for conversation, newest in shown],
+        conversations=[_row(conversation, newest, conversation.id in with_request) for conversation, newest in shown],
         next_cursor=next_cursor,
         chat_slug=facts.chat_slug,
         timezone=facts.timezone,
@@ -809,3 +817,81 @@ def calendar(session: Session, actor: Actor, view: CalendarView, day: date | Non
         }
 
     return bookings_service.list_calendar(session, actor, view, day, describe_customers)
+
+
+# ---------------------------------------------------------------- Booking Requests (story 6.8, FR-25)
+# Staff confirm, change or decline a request; the Customer learns it as ONE system Message, which
+# the Chat Page poll already shows (AD-7). Lock order (AD-15): bookings goes FIRST (Role check,
+# capacity lock, guarded UPDATE); only then do we lock the chat row and write our Message. The
+# capacity lock is held until the commit, so the order is the same as every other flow.
+# The copy is UX Voice and Tone, word for word. agent/context.py reads these two markers to
+# show the AI a neutral line instead (the AI never sees a Slot time).
+CONFIRMED_PREFIX = "Confirmed: "
+DECLINED_MARKER = " can't take this request. Reason: "
+
+
+def booking_request_card(session: Session, actor: Actor, conversation_id: uuid.UUID) -> BookingRequestCard | None:
+    """The Booking Request card of one chat, or None (no open request).
+
+    Role check first; then the chat must be ours (another Business's id is a 404, never a 403).
+    No name, phone or problem in any trace or log (AD-13)."""
+    accounts_service.require_roles(actor, Permission.USE_INBOX_AND_BOOKINGS)
+    conversation = ConversationRepository(session).get_or_raise(conversation_id)
+    request = bookings_service.open_request_for_chat(session, actor, conversation.id)
+    if request is None:
+        return None
+    customer = CustomerRepository(session).get(request.customer_id)
+    return BookingRequestCard(
+        **request.model_dump(),
+        customer_name=conversation.name or (customer.name if customer else None),
+        customer_phone=customer.phone if customer else None,
+        problem=conversation.problem,
+    )
+
+
+def confirm_request(session: Session, actor: Actor, booking_id: uuid.UUID, data: RequestConfirmIn | None) -> BookingOut:
+    """Confirm a Booking Request (FR-25), then tell the Customer "Confirmed: …"."""
+    technician_id = data.technician_membership_id if data is not None else None
+    booking = bookings_service.confirm_request(session, actor, booking_id, technician_id)  # bookings first
+    _tell_customer(session, booking, _confirmed_text(session, booking))
+    return booking
+
+
+def change_request(session: Session, actor: Actor, booking_id: uuid.UUID, data: RequestChangeIn) -> BookingOut:
+    """Move a Booking Request to a new Slot and confirm it (FR-25); the line names the NEW time."""
+    booking = bookings_service.change_request(session, actor, booking_id, data)  # bookings first
+    _tell_customer(session, booking, _confirmed_text(session, booking))
+    return booking
+
+
+def decline_request(session: Session, actor: Actor, booking_id: uuid.UUID, data: RequestDeclineIn) -> BookingOut:
+    """Decline a Booking Request with a reason (FR-25); its Slot is free, the Customer is told why."""
+    booking = bookings_service.decline_request(session, actor, booking_id)  # bookings first
+    _tell_customer(session, booking, decline_text(business_service.business_name(session), data.reason))
+    return booking
+
+
+def decline_text(business: str, reason: str) -> str:
+    """ "{Business} can't take this request. Reason: {reason}." with exactly one end mark:
+    the team's own "!" or "?" stays; extra periods go (never "Reason: X.." or "X?.")."""
+    reason = reason.rstrip(".")
+    end = "" if reason.endswith(("!", "?")) else "."
+    return f"{business}{DECLINED_MARKER}{reason}{end}"
+
+
+def _confirmed_text(session: Session, booking: BookingOut) -> str:
+    """ "Confirmed: {Service}, {date}, {time}." on the Business clock (UX Voice and Tone)."""
+    service_name = business_service.service_names(session, {booking.service_id})[booking.service_id]
+    when = slot_text(booking.starts_at, business_service.business_clock(session).tz)
+    return f"{CONFIRMED_PREFIX}{service_name}, {when}."
+
+
+def _tell_customer(session: Session, booking: BookingOut, body: str) -> None:
+    """Save the decision line in the request's chat: a system Message, under the chat row lock.
+
+    The chat state does not change (a decision is not a Handoff). A request always has a chat;
+    a missing one means it was deleted meanwhile, which rolls the whole decision back (404)."""
+    conversation = ConversationRepository(session).lock(booking.conversation_id) if booking.conversation_id else None
+    if conversation is None:
+        raise NotFound()
+    _append(session, conversation, Message(author_type="system", body=body, lang="en"))

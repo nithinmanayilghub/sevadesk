@@ -14,6 +14,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/api/client";
 import { useLiveThread } from "@/lib/useLiveThread";
+import { BookingRequestCard } from "./BookingRequestCard";
 import { BookingSheet } from "./BookingSheet";
 import { authorLabel, Bubble, SentBubble } from "./ChatBubble";
 import { Composer } from "./Composer";
@@ -139,6 +140,9 @@ export function ConversationView({ conversationId }: { conversationId: string })
         )}
       </div>
       {barFailed && <p role="alert">Could not change who replies. Try again.</p>}
+
+      {/* The open Booking Request, if any (Story 6.8): loads again when the snapshot's Booking state changes. */}
+      <BookingRequestCard conversationId={conversationId} bookingState={thread.data?.snapshot?.booking_state} />
 
       <p role="status" className="text-sm text-muted-foreground">
         {thread.reconnecting ? "Reconnecting…" : ""}

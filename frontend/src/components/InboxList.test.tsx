@@ -14,6 +14,7 @@ function row(id: string, overrides: object = {}) {
     state: "agent",
     last_message_preview: `message ${id}`,
     last_message_at: "2020-01-01T06:00:00Z", // Wed, 1 Jan 2020 in IST
+    booking_request: false,
     ...overrides,
   };
 }
@@ -139,4 +140,13 @@ describe("polling", () => {
     await wait();
     expect(screen.getByText("message c24")).toBeInTheDocument();
   });
+});
+
+test("a row with an open Booking Request shows that badge too (Story 6.8)", async () => {
+  GET.mockResolvedValue(answer([row("c1", { booking_request: true }), row("c2")]));
+  render(<InboxList />);
+  const withRequest = await screen.findByRole("link", { name: /message c1/ });
+  expect(withRequest).toHaveTextContent("Booking Request");
+  expect(withRequest).toHaveTextContent("Agent");
+  expect(screen.getByRole("link", { name: /message c2/ })).not.toHaveTextContent("Booking Request");
 });

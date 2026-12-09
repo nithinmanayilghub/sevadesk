@@ -103,3 +103,14 @@ export function formatClockRange(startIso: string, endIso: string, timeZone: str
   const end = partsIn(new Date(endIso), timeZone);
   return formatTimeRange(`${start.hour}:${start.minute}`, `${end.hour}:${end.minute}`);
 }
+
+// ---------------------------------------------------------------- Booking Requests (story 6.8)
+
+// The amber countdown on a Booking Request card (UX-DR10): "Expires in 9 h". Part of an hour
+// counts as a whole one, so the last minutes still say "1 h", never "0 h". At or past the end:
+// "Expired" (an open card does not learn it from the poll: expiry bumps no version).
+export function expiresIn(expiresAtIso: string, now: Date): string {
+  const msLeft = new Date(expiresAtIso).getTime() - now.getTime();
+  if (msLeft <= 0) return "Expired";
+  return `Expires in ${Math.max(1, Math.ceil(msLeft / 3_600_000))} h`;
+}

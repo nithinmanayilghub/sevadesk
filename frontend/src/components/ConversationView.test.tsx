@@ -9,6 +9,13 @@ import { ConversationView, HINT_KEY } from "./ConversationView";
 
 vi.mock("@/api/client", () => ({ api: { GET: vi.fn(), POST: vi.fn() } }));
 const GET = vi.mocked(api.GET);
+// The card loads on its own (BookingRequestCard.test.tsx tests it). Here a stand-in shows what
+// the view passes it, so the GET order these tests check stays the thread's alone.
+vi.mock("./BookingRequestCard", () => ({
+  BookingRequestCard: (props: { bookingState?: string | null }) => (
+    <section aria-label="Booking Request">state: {String(props.bookingState)}</section>
+  ),
+}));
 const POST = vi.mocked(api.POST);
 
 type MessageOut = components["schemas"]["MessageOut"];
@@ -257,4 +264,16 @@ test("a chat deleted while open shows not found, not Reconnecting (story 4.5)", 
   await wait(15000); // more polls would only fail again: none are sent
   expect(GET).toHaveBeenCalledTimes(2);
   expect(screen.queryByText("Reconnecting…")).not.toBeInTheDocument();
+});
+
+test("the Booking Request card sits above the Messages and gets the snapshot's Booking state (Story 6.8)", async () => {
+  const thread = poll([message(1, "Fan not working")]);
+  (thread as { data: { snapshot: object } }).data.snapshot = { conversation_state: "agent", booking_state: "requested" };
+  GET.mockResolvedValue(thread);
+  view();
+  await wait();
+  const region = screen.getByRole("region", { name: "Booking Request" });
+  expect(region).toHaveTextContent("state: requested");
+  // DOCUMENT_POSITION_FOLLOWING: the Messages come after the card.
+  expect(region.compareDocumentPosition(screen.getByRole("log")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

@@ -150,3 +150,9 @@ test("a second tap while saving sends one request", () => {
   fireEvent.click(screen.getByRole("button", { name: "Mark completed" }));
   expect(POST).toHaveBeenCalledTimes(1);
 });
+
+test("a requested job shows no empty button row (Story 6.8: requests are decided in the chat)", () => {
+  renderSheet({ ...JOB, state: "requested", technician_email: null, actions: ["confirm", "change", "decline"] });
+  expect(screen.queryByRole("button", { name: /Cancel booking|Mark completed/ })).not.toBeInTheDocument();
+  expect(screen.queryByTestId("booking-actions")).not.toBeInTheDocument();
+});

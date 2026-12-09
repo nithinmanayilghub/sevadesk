@@ -20,6 +20,7 @@ from app.modules.agent.flow import BookingFlow, ServiceFact, SlotTime, slot_labe
 from app.modules.agent.prompts import REPLY_PROMPT
 from app.modules.bookings import service as bookings_service
 from app.modules.bookings.schemas import QuoteOut
+from app.modules.bookings.service import WEEKDAYS
 from app.modules.business import service as business_service
 from app.modules.inbox import service as inbox_service
 from app.modules.inbox.schemas import ActionChip, ChatAction, MessageOut, PriceChip, SlotChip
@@ -27,8 +28,6 @@ from app.modules.inbox.schemas import ActionChip, ChatAction, MessageOut, PriceC
 # The most characters of chat history the AI sees (on top of inbox's 30-Message limit). It keeps
 # the prompt, and so the monthly-budget reserve, small. 8000 characters is about 2000 English tokens.
 HISTORY_CHAR_LIMIT = 8000
-# Fixed English names: strftime("%a") would follow the server's language setting.
-_WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
 @dataclass(frozen=True)
@@ -56,6 +55,10 @@ TAPPED_ACCEPT_TEXT = "(tapped the Accept button)"
 # The same for a tapped Slot chip (Story 6.6 review): its saved body is the label ("Tomorrow 10:00 am"),
 # and the model must never see a time, not even in the history.
 TAPPED_SLOT_TEXT = "(tapped a time button)"
+# The same for the team's decision lines (Story 6.8): "Confirmed: Fan repair, Mon, 30 Nov, 10:00 am."
+# holds a time, and a decline holds the team's own words. The AI only needs to know what happened.
+TEAM_CONFIRMED_TEXT = "(The team confirmed the booking.)"
+TEAM_DECLINED_TEXT = "(The team declined the request.)"
 
 
 def _turn_text(message: MessageOut) -> str:
@@ -63,6 +66,11 @@ def _turn_text(message: MessageOut) -> str:
         return TAPPED_ACCEPT_TEXT
     if message.author_type == "customer" and any(isinstance(chip, SlotChip) for chip in message.actions):
         return TAPPED_SLOT_TEXT
+    # Only a system line can be a decision line: a Customer may type the same words.
+    if message.author_type == "system" and message.body.startswith(inbox_service.CONFIRMED_PREFIX):
+        return TEAM_CONFIRMED_TEXT
+    if message.author_type == "system" and inbox_service.DECLINED_MARKER in message.body:
+        return TEAM_DECLINED_TEXT
     return message.body
 
 
@@ -111,7 +119,7 @@ def read_facts(session: Session, conversation_id: uuid.UUID, history: list[Messa
         business_name=business_service.business_name(session),
         turns=cap_history(as_turns(history)),
         flow=flow,
-        open_days=[(_WEEKDAYS[day.weekday()], hours[day] is not None) for day in days],
+        open_days=[(WEEKDAYS[day.weekday()], hours[day] is not None) for day in days],
         tapped_chip=tapped,
     )
 

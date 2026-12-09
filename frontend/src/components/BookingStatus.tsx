@@ -12,7 +12,7 @@ export type BookingState = components["schemas"]["CalendarBooking"]["state"];
 const EMERALD = "bg-brand-soft text-brand";
 // Done: still green, but an outline on a plain background, so it does not look like a coming job.
 const EMERALD_OUTLINE = "border border-brand bg-transparent text-brand";
-const AMBER = "bg-status-requested/10 text-status-requested";
+export const AMBER = "bg-status-requested/10 text-status-requested";
 const ZINC = "bg-muted text-muted-foreground";
 
 export const BOOKING_BADGES: Record<BookingState, { label: string; icon: LucideIcon; className: string }> = {
