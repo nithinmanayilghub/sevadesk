@@ -20,7 +20,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 from app.modules.bookings.schemas import BookingState, QuoteOut
-from app.modules.bookings.slots import MONTHS, WEEKDAYS, clock_text
+from app.modules.bookings.service import MONTHS, WEEKDAYS, clock_text
 from app.modules.inbox.schemas import ActionChip, ChatAction, PriceChip, ServiceChip, SlotChip
 
 Step = Literal["collect", "price", "slot", "sent"]

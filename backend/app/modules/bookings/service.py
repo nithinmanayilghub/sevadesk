@@ -67,7 +67,14 @@ from app.modules.bookings.schemas import (
     RequestFor,
     SlotOut,
 )
+
+# Re-exported for other modules (AD-2: they may import only service.py and schemas.py): the
+# date and time words, so the Agent and the chat lines say a Slot the same way (Story 6.8).
+from app.modules.bookings.slots import MONTHS as MONTHS
+from app.modules.bookings.slots import WEEKDAYS as WEEKDAYS
+from app.modules.bookings.slots import clock_text as clock_text
 from app.modules.bookings.slots import free_slots, window_days
+from app.modules.bookings.slots import slot_text as slot_text
 from app.modules.bookings.status import MOVES, BookingAction, status_of
 from app.modules.business import service as business_service
 from app.modules.business.schemas import BusinessClock, ServiceOut

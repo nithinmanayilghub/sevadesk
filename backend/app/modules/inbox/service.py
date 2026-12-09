@@ -44,7 +44,7 @@ from app.modules.bookings.schemas import (
     CustomerMove,
     RequestFor,
 )
-from app.modules.bookings.slots import slot_text
+from app.modules.bookings.service import slot_text
 from app.modules.business import service as business_service
 from app.modules.inbox.channel import Channel
 from app.modules.inbox.customer_chats import LockedChats, lock_customer

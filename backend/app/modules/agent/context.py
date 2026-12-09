@@ -20,7 +20,7 @@ from app.modules.agent.flow import BookingFlow, ServiceFact, SlotTime, slot_labe
 from app.modules.agent.prompts import REPLY_PROMPT
 from app.modules.bookings import service as bookings_service
 from app.modules.bookings.schemas import QuoteOut
-from app.modules.bookings.slots import WEEKDAYS
+from app.modules.bookings.service import WEEKDAYS
 from app.modules.business import service as business_service
 from app.modules.inbox import service as inbox_service
 from app.modules.inbox.schemas import ActionChip, ChatAction, MessageOut, PriceChip, SlotChip
