@@ -426,7 +426,7 @@ class RequestDeclineIn(BaseModel):
         if not value:
             raise PydanticCustomError("reason_empty", "Pick or type a reason.")
         if len(value) > MAX_DECLINE_REASON:
-            raise PydanticCustomError("reason_too_long", "Keep the reason under 200 characters.")
+            raise PydanticCustomError("reason_too_long", "Keep the reason to 200 characters or fewer.")
         return value
 
 

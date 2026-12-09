@@ -219,3 +219,13 @@ def test_decision_lines_hide_the_time_from_the_ai(asked):
         state = session.scalars(select(Conversation.state).where(Conversation.id == asked.chat)).one()
         authors = list(session.scalars(select(Message.author_type).where(Message.conversation_id == asked.chat)))
     assert (state, authors[-1]) == ("agent", "agent")
+
+
+def test_decline_reason_limit_is_200_or_fewer(asked):
+    # Behaviour: exactly 200 characters is fine; 201 is refused with a message that says so.
+    too_long = act(asked, "decline", {"reason": "x" * 201})
+    assert too_long.status_code == 422
+    assert too_long.json()["error"]["fields"][0]["message"] == "Keep the reason to 200 characters or fewer."
+
+    just_right = act(asked, "decline", {"reason": "x" * 200})
+    assert just_right.status_code == 200, just_right.text
