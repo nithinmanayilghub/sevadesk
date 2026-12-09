@@ -79,3 +79,9 @@ def test_invite_accept_is_an_allowed_caller():
     # Behaviour: accepting an invite may find the invite across all Businesses (audited, AD-3).
     with system_scope("invite_accept"):
         require_system_scope()
+
+
+def test_expiry_sweep_is_an_allowed_caller():
+    # Behaviour: the hourly sweep may list Businesses with overdue requests (audited, AD-3, Story 6.9).
+    with system_scope("expiry_sweep"):
+        require_system_scope()

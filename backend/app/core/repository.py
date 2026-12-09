@@ -9,9 +9,10 @@
 #   ForeignKeyConstraint(["business_id", "x_id"], ["x.business_id", "x.id"]).
 #   Then the database itself refuses a row that points into another Business.
 import uuid
+from typing import Any
 
 from sqlalchemy import ColumnElement, ForeignKey, Select, delete, select, update
-from sqlalchemy.orm import Mapped, Session, mapped_column
+from sqlalchemy.orm import InstrumentedAttribute, Mapped, Session, mapped_column
 
 from app.core.db import Base
 from app.core.errors import NotFound
@@ -67,6 +68,22 @@ class TenantRepository[ModelT: TenantModel]:
             update(self.model).where(self.model.business_id == current_business_id(), *conditions).values(**values)
         )
         return self.session.execute(statement).rowcount
+
+    def update_returning(
+        self, values: dict[str, object], returning: InstrumentedAttribute, *conditions: ColumnElement[bool]
+    ) -> list[Any]:
+        """Like update_where, but returns one column of every row it changed (UPDATE … RETURNING).
+
+        One statement: the rows it reports are exactly the rows it changed, with no second
+        read in between. The tenant filter is added here too.
+        """
+        statement = (
+            update(self.model)
+            .where(self.model.business_id == current_business_id(), *conditions)
+            .values(**values)
+            .returning(returning)
+        )
+        return list(self.session.scalars(statement))
 
     def add(self, row: ModelT) -> ModelT:
         # Always the current Business: a caller cannot choose another one.

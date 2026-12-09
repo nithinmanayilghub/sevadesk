@@ -8,7 +8,8 @@
 #   both read this one table.
 #
 # "Expired" is worked out on read, from expires_at: a request past its expires_at is expired at
-# once, even before the hourly sweep (Epic 6) writes state = 'expired'.
+# once, even before the hourly sweep (expiry.py, Story 6.9) writes state = 'expired'.
+# - is_expired: the SQL form of "overdue, not written down yet", for the sweep and the badge.
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
@@ -65,6 +66,15 @@ def is_live(now: datetime) -> ColumnElement[bool]:
         Booking.state == "confirmed",
         and_(Booking.state == "requested", Booking.expires_at > now),
     )
+
+
+def is_expired(now: datetime) -> ColumnElement[bool]:
+    """THE SQL rule for "this request is overdue but its row still says 'requested'" (AR-14).
+
+    The SQL twin of status_of's expired rule below. The sweep (expiry.py) writes these rows
+    down as 'expired'; the Inbox badge reads them. A test proves the two forms agree.
+    """
+    return and_(Booking.state == "requested", Booking.expires_at <= now)
 
 
 def status_of(row: Booking, now: datetime, permissions: Collection[Permission]) -> BookingStatus:

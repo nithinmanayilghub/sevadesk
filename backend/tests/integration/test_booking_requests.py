@@ -20,6 +20,7 @@ from tests.integration.test_price_quotes import accept, move_clock, quote
 from app.core.db import get_engine
 from app.core.errors import NotFound
 from app.core.tenancy import tenant_scope
+from app.modules.bookings import expiry
 from app.modules.bookings import service as bookings_service
 from app.modules.bookings.models import Booking
 from app.modules.bookings.schemas import RequestChoice
@@ -209,6 +210,9 @@ def test_expired_request_does_not_count(shop, monkeypatch):
     second = quote(business_id, chat, service_id).quote_id
     assert accept(business_id, chat, second)
     assert request(business_id, chat, second, MON_10 + timedelta(days=2)).state == "requested"
+    # Story 6.9: the sweep then writes the OLD one down as expired and leaves the new one open.
+    assert expiry.expire_business(business_id) == 1
+    assert state_of(business_id, chat) == "requested"
 
 
 def test_chat_taken_books_nothing(shop):
