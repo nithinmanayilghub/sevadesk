@@ -14,7 +14,7 @@ from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
 from app.modules.agent.ai import ToolCall
 from app.modules.agent.flow import ALLOWED_TOOLS
-from app.modules.agent.tools import TOOLS, ToolOutcome, run_tool, tools_for
+from app.modules.agent.tools import HANDOFF_REASONS, TOOLS, ToolOutcome, handoff_reason, run_tool, tools_for
 from app.modules.inbox.models import Conversation
 
 pytestmark = pytest.mark.usefixtures("fixed_clock")
@@ -36,6 +36,20 @@ def call(business_id: uuid.UUID, chat: uuid.UUID, tool: str, **arguments):
 
 def test_two_tools_are_defined():
     assert [tool.name for tool in TOOLS] == ["save_booking_details", "hand_off"]
+
+
+def test_hand_off_requires_a_known_reason():
+    # Behaviour (Story 6.7, FR-21): hand_off must say why, as one of four fixed words.
+    [spec] = [tool for tool in TOOLS if tool.name == "hand_off"]
+    assert spec.parameters["required"] == ["reason"]
+    assert spec.parameters["properties"]["reason"]["enum"] == list(HANDOFF_REASONS)
+    assert HANDOFF_REASONS == ("asked_for_person", "out_of_scope", "not_understood", "other_language")
+
+
+def test_handoff_reason_reads_only_known_words():
+    assert handoff_reason(ToolCall("c1", "hand_off", {"reason": "not_understood"})) == "not_understood"
+    assert handoff_reason(ToolCall("c1", "hand_off", {"reason": "bored"})) == "unknown"
+    assert handoff_reason(ToolCall("c1", "hand_off", {})) == "unknown"
 
 
 def test_tools_for_steps():

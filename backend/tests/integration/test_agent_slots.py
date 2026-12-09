@@ -131,11 +131,14 @@ def test_no_free_slot_shows_talk_to_team(chat):
     assert at_slot(chat, week=None) == [TALK_TO_TEAM]
 
 
-def test_talk_to_team_tap_hands_off(chat):
-    # Behaviour: the tap hands the chat to a person, with the Handoff copy. No AI call.
+def test_talk_to_team_tap_hands_off(chat, caplog):
+    # Behaviour: the tap hands the chat to a person, with the Handoff copy. No AI call. The turn
+    # line names the reason, like the AI's own hand_off (Story 6.7).
     at_slot(chat, week=None)
     ai = RecordingAI()
-    tap(chat, 0, ai)
+    with caplog.at_level(logging.INFO):
+        tap(chat, 0, ai)
+    assert turn_lines(caplog)[-1].handoff_reason == "asked_for_person"
     assert conversation_of(chat.business_id).state == "handoff"
     assert system_bodies(chat)[-1] == HANDOFF_STARTED_TEXT
     assert ai.offered == []
@@ -157,6 +160,7 @@ def test_slot_tap_after_take_over_books_nothing(chat, monkeypatch, caplog):
     assert bookings_of(chat) == []
     assert newest(chat).author_type == "customer"
     assert turn_lines(caplog)[-1].outcome == "hand_off"
+    assert turn_lines(caplog)[-1].handoff_reason is None  # nobody asked: a person took the chat
 
 
 def test_request_limit_hands_off(chat, monkeypatch, caplog):

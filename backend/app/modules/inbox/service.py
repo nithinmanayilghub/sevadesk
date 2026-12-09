@@ -270,10 +270,11 @@ def save_fallback_reply(session: Session, conversation_id: uuid.UUID, upto_seq: 
     body = HANDOFF_STARTED_TEXT if reason in HANDOFF_COPY_REASONS else AGENT_FALLBACK_TEXT
     saved = _append(session, conversation, Message(author_type="system", body=body, lang="en"))
     start_handoff(session, conversation)
-    # WARNING for every reason: each one means the Customer got no AI answer. The seq and the
-    # reason only, never the text (AD-13). Written before the caller commits: if the commit
-    # fails, the caller's own error is logged too.
-    logger.warning("agent fallback saved", extra={"seq": upto_seq, "reason": reason})
+    # WARNING: the Customer got no AI answer. Except hand_off: the Agent handed off on purpose, which
+    # is not a failure, so INFO (Story 6.7). The seq and the reason only, never the text (AD-13).
+    # Written before the caller commits: if the commit fails, the caller's own error is logged too.
+    level = logging.INFO if reason == "hand_off" else logging.WARNING
+    logger.log(level, "agent fallback saved", extra={"seq": upto_seq, "reason": reason})
     trace.get_current_span().add_event("agent.fallback", {"reason": reason})
     return saved
 

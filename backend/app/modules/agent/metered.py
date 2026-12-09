@@ -42,11 +42,14 @@ NoReplyReason = Literal[
 
 
 class NoAIReply(Exception):
-    """The Agent got no AI reply this turn. reason is a short word, never provider text (AD-13)."""
+    """The Agent got no AI reply this turn. reason is a short word, never provider text (AD-13).
+    why: for reason "hand_off" only, why the chat goes to a person (tools.HANDOFF_REASONS); None
+    when nobody asked (a person simply took the chat). reply.py logs it (Story 6.7)."""
 
-    def __init__(self, reason: NoReplyReason):
+    def __init__(self, reason: NoReplyReason, why: str | None = None):
         super().__init__(reason)
         self.reason: NoReplyReason = reason
+        self.why = why
 
 
 def worst_input_tokens(system: str, turns: Sequence[Turn], steps: Sequence[ToolStep], tools: Sequence[ToolSpec]) -> int:

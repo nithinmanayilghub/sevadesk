@@ -129,7 +129,7 @@ Run: `wsl --cd "/mnt/c/Books/DataSense Community/Seva Desk/backend" uv run pytes
 - Modify: `backend/app/modules/agent/reply.py` (copies `no_reply.why` into the record; `_turn_finished` logs `handoff_reason`, `post_check`)
 - Modify: `backend/app/modules/inbox/service.py` (`save_fallback_reply`: INFO for `hand_off`)
 - Modify: `backend/app/modules/agent/adapters/fake.py` (digits hidden in the echo)
-- Test: create `backend/tests/integration/test_agent_guardrails.py`; modify `tests/integration/test_agent_reply.py` (lines 319, 381-390, 554); `tests/integration/test_agent_tools.py` if it pins `hand_off`'s parameters.
+- Test: create `backend/tests/integration/test_agent_guardrail_flow.py`; modify `tests/integration/test_agent_reply.py` (lines 319, 381-390, 554); `tests/integration/test_agent_tools.py` if it pins `hand_off`'s parameters.
 
 **Interfaces:**
 - Consumes: `other_script` (Task 1).
@@ -148,7 +148,7 @@ Run: `wsl --cd "/mnt/c/Books/DataSense Community/Seva Desk/backend" uv run pytes
 - `save_fallback_reply`: `logger.log(logging.INFO if reason == "hand_off" else logging.WARNING, "agent fallback saved", ...)`.
 - FakeAI: the echo text replaces every digit with `#` (`"".join("#" if c.isdigit() else c for c in text)`), with a comment: FakeAI plays a model that obeys the Facts rule, so staging never hands off just because a Customer typed a phone number.
 
-- [ ] **Step 1: Write the failing tests** in `test_agent_guardrails.py` (reuse `chat`, `RecordingAI`, `turn_lines`, `fallback_reasons`, `messages` helpers by import, like `test_agent_reply.py` imports from `test_inbox_reply.py`):
+- [ ] **Step 1: Write the failing tests** in `test_agent_guardrail_flow.py` (reuse `chat`, `RecordingAI`, `turn_lines`, `fallback_reasons`, `messages` helpers by import, like `test_agent_reply.py` imports from `test_inbox_reply.py`):
 
 ```python
 def test_hand_off_reason_reaches_the_turn_line(chat, caplog):
@@ -198,7 +198,7 @@ def test_fake_reply_hides_digits(chat):
 
 In `tests/integration/test_agent_tools.py` (the home of tool tests): `test_hand_off_requires_a_known_reason` — the `hand_off` spec's `parameters["required"] == ["reason"]` and its enum equals `list(HANDOFF_REASONS)`.
 
-- [ ] **Step 2: Run, expect FAIL.** `uv run pytest tests/integration/test_agent_guardrails.py -q`
+- [ ] **Step 2: Run, expect FAIL.** `uv run pytest tests/integration/test_agent_guardrail_flow.py -q`
 
 - [ ] **Step 3: Implement** the decisions above.
 
@@ -217,7 +217,7 @@ In `tests/integration/test_agent_tools.py` (the home of tool tests): `test_hand_
 - Modify: `backend/app/modules/agent/prompts.py` (`REWRITE_PROMPT = _load("rewrite.v1")`)
 - Modify: `backend/app/modules/agent/metered.py` (`NoReplyReason` gets `"guardrail"`)
 - Modify: `backend/app/modules/agent/turn.py` (`call(..., rewrite: bool = False)`; `_checked` step on both text exits; header comment: "3 in all" is now true)
-- Test: `backend/tests/integration/test_agent_guardrails.py`; `backend/tests/unit/test_agent_prompts.py`
+- Test: `backend/tests/integration/test_agent_guardrail_flow.py`; `backend/tests/unit/test_agent_prompts.py`
 
 **Interfaces:**
 - Consumes: `check_reply` (Task 1), `TurnRecord.post_check` (Task 2).
@@ -234,7 +234,7 @@ In `tests/integration/test_agent_tools.py` (the home of tool tests): `test_hand_
 - The fixed-copy path (`settled.fixed_text`) is NOT checked: code wrote it.
 - The draft text is never logged; only the failure word in `post_check`.
 
-- [ ] **Step 1: Write the failing tests.** A test double in `test_agent_guardrails.py`:
+- [ ] **Step 1: Write the failing tests.** A test double in `test_agent_guardrail_flow.py`:
 
 ```python
 class DraftsAI(FakeAI):

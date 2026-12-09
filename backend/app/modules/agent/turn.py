@@ -28,11 +28,12 @@ from dataclasses import dataclass
 from app.modules.agent.ai import AIModel, AIReply, ToolStep
 from app.modules.agent.context import TurnFacts, system_prompt
 from app.modules.agent.flow import BookingFlow, Step
+from app.modules.agent.guardrails import other_script
 from app.modules.agent.metered import NoAIReply, metered_reply
 from app.modules.agent.pricing import cost_micro_usd
 from app.modules.agent.prompts import REPLY_PROMPT
 from app.modules.agent.settle import settle_tap
-from app.modules.agent.tools import TOOLS, run_tool, tools_for
+from app.modules.agent.tools import TOOLS, handoff_reason, run_tool, tools_for
 from app.modules.inbox.schemas import ChatAction
 
 # Read at call time, so tests can change it.
@@ -57,6 +58,8 @@ class TurnRecord:
     tool: str | None = None
     ai_calls: int = 0  # AI calls that answered (a failed call has its own "ai call finished" line)
     cost_micro_usd: int = 0  # their cost together
+    handoff_reason: str | None = None  # why the chat went to a person (Story 6.7), else None
+    post_check: str | None = None  # the rule the first draft broke (guardrails.check_reply), else None
 
 
 def run_turn(
@@ -71,6 +74,11 @@ def run_turn(
     (AR-4): the tool call opens its own short one. Raises NoAIReply (with a reason) when there is
     no reply, like metered_reply; hand_off raises NoAIReply("hand_off"), and so does a code action
     after a person took the chat."""
+    # A Message in a script the Agent cannot read (Tamil, Arabic, ...): a person takes over at once,
+    # with no AI call (FR-19). The Handoff copy is the short English reply.
+    newest = facts.turns[-1] if facts.turns else None
+    if newest is not None and newest.role == "customer" and other_script(newest.text):
+        raise NoAIReply("hand_off", why="other_language")
     # Code acts on the tapped chip first (settle.py): hand off, the Price quote, the Booking Request,
     # in that one order. So call 1 already sees the step that follows (price -> slot -> sent).
     settled = settle_tap(conversation_id, facts.flow, facts.tapped_chip)
@@ -110,7 +118,8 @@ def run_turn(
     known = {tool.name for tool in TOOLS}
     record.tool = acted.tool_call.name if acted.tool_call.name in known else "unknown"
     if acted.tool_call.name == "hand_off":
-        raise NoAIReply("hand_off")  # inbox sends the Handoff copy; a person takes the chat
+        # inbox sends the Handoff copy; a person takes the chat
+        raise NoAIReply("hand_off", why=handoff_reason(acted.tool_call))
     # A person who took the chat during this turn ends it here (NoAIReply "hand_off"): no speak
     # call, since its reply would be dropped and it costs money.
     outcome = run_tool(conversation_id, acted.tool_call, flow.allowed_tools)

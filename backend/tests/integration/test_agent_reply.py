@@ -316,7 +316,7 @@ def test_agent_saves_details_through_a_tool(chat):
     chat.send("I am Asha, 98765 43210")
     ai = FakeAI(script=[ToolCall("c1", "save_booking_details", {"name": "Asha", "phone": "98765 43210"})])
     chat.answer(1, ai)
-    assert chat.agent_bodies() == ["Fake reply: I am Asha, 98765 43210"]
+    assert chat.agent_bodies() == ["Fake reply: I am Asha, ##### #####"]
     assert row(chat.conversation_id).name == "Asha"
 
 
@@ -381,8 +381,8 @@ def test_collect_offers_save_and_hand_off(chat):
 def test_hand_off_tool_gives_handoff_copy(chat, caplog):
     # Behaviour: the AI asks for a person: code sends the Handoff copy, a person takes over, one AI call.
     chat.send("I want to talk to a person")
-    ai = RecordingAI(script=[ToolCall("c1", "hand_off", {})])
-    with caplog.at_level(logging.WARNING):
+    ai = RecordingAI(script=[ToolCall("c1", "hand_off", {"reason": "asked_for_person"})])
+    with caplog.at_level(logging.INFO):  # a hand-off logs INFO, not WARNING (Story 6.7)
         saved = chat.answer(1, ai)
     assert saved is not None and (saved.author_type, saved.body) == ("system", HANDOFF_STARTED_TEXT)
     assert row(chat.conversation_id).state == "handoff"
@@ -551,7 +551,7 @@ def test_tool_not_allowed_in_the_turn_still_gets_a_reply(chat):
     chat.answer(1, ai)
     assert ai.may_call_tools == [True, False]
     assert ai.offered == [["hand_off"], ["hand_off"]]
-    assert chat.agent_bodies() == ["Fake reply: My new phone is 98765 43210"]
+    assert chat.agent_bodies() == ["Fake reply: My new phone is ##### #####"]
 
 
 def test_turn_log_hides_a_made_up_tool_name(chat, caplog):
