@@ -1,0 +1,199 @@
+# The Agent's checks in code (Story 6.7, AD-8, FR-19, FR-20). Pure functions: no database, no logs.
+#
+# Why in code: the prompt already says "never write a price, a time, or a date". But a model can
+# ignore a prompt rule. A check in code cannot be ignored. So every draft reply is checked here
+# before it is sent (turn.py): a draft that fails is written once more, then a person takes over.
+#
+# check_reply: the post-check. It rejects a draft that states money, a time, or a date, in any
+#   script (English, Devanagari, Hinglish) or wording (digits or words).
+# other_script: a Customer Message with letters that are not Latin or Devanagari (e.g. Tamil,
+#   Bengali, Arabic). The Agent speaks only English and Hindi, so a person takes over (FR-19).
+#
+# The trade-off: a false alarm costs one more AI call (the rewrite), then a Handoff. A missed
+# amount or date is a promise the Business may not keep. So the lists below lean strict, but they
+# skip very common words with a second meaning ("may", Hinglish "saath" = with, "do" = give).
+import re
+import unicodedata
+from typing import Literal
+
+Failure = Literal["digit", "money", "time", "date"]
+
+# A word "edge": not next to a letter, a digit, "_", or any Devanagari character. Python's \b is
+# not used: it does not count Devanagari vowel signs as word characters, so it finds false edges.
+_EDGE_BEFORE = r"(?<![\wऀ-ॿ])"
+_EDGE_AFTER = r"(?![\wऀ-ॿ])"
+
+
+def _words(*words: str) -> str:
+    """A regex that matches any of the words as a whole word. Words are NFC-normalised, like the
+    text, so both spellings of a nukta letter (ज़ as one or two code points) match."""
+    alternatives = "|".join(re.escape(unicodedata.normalize("NFC", word)) for word in words)
+    return f"{_EDGE_BEFORE}(?:{alternatives}){_EDGE_AFTER}"
+
+
+_MONEY = re.compile(
+    "₹|"
+    + _words(
+        # currency words
+        "rs",
+        "inr",
+        "rupee",
+        "rupees",
+        "rupaye",
+        "rupaiye",
+        "rupay",
+        "रुपये",
+        "रुपए",
+        "रुपया",
+        "रुपयों",
+        "रु",
+        # big numbers
+        "hundred",
+        "thousand",
+        "lakh",
+        "lakhs",
+        "crore",
+        "crores",
+        "sau",
+        "hazaar",
+        "hazar",
+        "hajar",
+        "सौ",
+        "हज़ार",
+        "हजार",
+        "लाख",
+        "करोड़",
+        # tens (not Hinglish "saath" = sixty: it also means "with")
+        "twenty",
+        "thirty",
+        "forty",
+        "fifty",
+        "sixty",
+        "seventy",
+        "eighty",
+        "ninety",
+        "bees",
+        "tees",
+        "chalis",
+        "chaalis",
+        "pachas",
+        "pachaas",
+        "assi",
+        "nabbe",
+        "बीस",
+        "तीस",
+        "चालीस",
+        "पचास",
+        "साठ",
+        "सत्तर",
+        "अस्सी",
+        "नब्बे",
+    )  # fmt: skip
+)
+
+# Clock numbers, for "five am". Alone they are too common ("one moment"), so only before "am".
+_CLOCK_NUMBERS = _words(
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+    "ek", "do", "teen", "char", "chaar", "paanch", "panch", "chhe", "che", "saat", "aath", "nau", "das",
+    "gyarah", "barah",
+    "एक", "दो", "तीन", "चार", "पांच", "पाँच", "छह", "छः", "सात", "आठ", "नौ", "दस", "ग्यारह", "बारह",
+)  # fmt: skip
+_TIME = re.compile(
+    _words("o'clock", "o’clock", "oclock", "baje", "बजे", "pm", "a.m.", "p.m.")
+    + "|"
+    + _CLOCK_NUMBERS
+    + r"\s+am"
+    + _EDGE_AFTER
+)
+
+_DATE = re.compile(
+    _words(
+        "tomorrow",
+        "kal",
+        "parso",
+        "parson",
+        "कल",
+        "परसों",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+        "somvar",
+        "mangalvar",
+        "budhvar",
+        "guruvar",
+        "shukravar",
+        "shanivar",
+        "ravivar",
+        "सोमवार",
+        "मंगलवार",
+        "बुधवार",
+        "गुरुवार",
+        "बृहस्पतिवार",
+        "शुक्रवार",
+        "शनिवार",
+        "रविवार",
+        # not "may": "May I ..." is common; "15 May" fails the digit rule anyway
+        "january",
+        "february",
+        "march",
+        "april",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+        "जनवरी",
+        "फ़रवरी",
+        "फरवरी",
+        "मार्च",
+        "अप्रैल",
+        "मई",
+        "जून",
+        "जुलाई",
+        "अगस्त",
+        "सितंबर",
+        "सितम्बर",
+        "अक्टूबर",
+        "नवंबर",
+        "नवम्बर",
+        "दिसंबर",
+        "दिसम्बर",
+    )  # fmt: skip
+)
+
+
+def check_reply(text: str) -> Failure | None:
+    """The first rule the draft breaks, or None when it may be sent. Order: digit, money, time, date."""
+    text = unicodedata.normalize("NFC", text).casefold()
+    # Any digit, in any script: ASCII, Devanagari (४९९), full-width, and so on.
+    if any(char.isdigit() for char in text):
+        return "digit"
+    if _MONEY.search(text):
+        return "money"
+    if _TIME.search(text):
+        return "time"
+    if _DATE.search(text):
+        return "date"
+    return None
+
+
+def other_script(text: str) -> bool:
+    """True when the text has a letter that is not Latin or Devanagari. Emoji, digits, and
+    punctuation are not letters, so they never count."""
+    return any(unicodedata.category(char).startswith("L") and not _known_letter(char) for char in text)
+
+
+def _known_letter(char: str) -> bool:
+    code = ord(char)
+    return (
+        code < 0x0250  # Latin, with accents (é)
+        or 0x1E00 <= code <= 0x1EFF  # Latin Extended Additional
+        or 0x0900 <= code <= 0x097F  # Devanagari
+        or 0xA8E0 <= code <= 0xA8FF  # Devanagari Extended
+    )
