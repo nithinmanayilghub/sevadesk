@@ -304,3 +304,8 @@ Plain-word meanings. Newest terms at the bottom.
 - **NFC** - A Unicode rule that joins a letter and its marks into one standard form. Two ways of typing the same Hindi word then match the same pattern.
 - **Word edge** - The point where a word starts or ends. Python's `\b` finds it for English, but not reliably for Devanagari vowel signs, so the post-check uses its own edges.
 - **Script (writing system)** - The set of letters a language is written in: Latin, Devanagari, Tamil, Arabic. A letter from a script other than Latin or Devanagari makes the chat hand off.
+- **Deadlock** - Two flows each hold one lock and wait forever for the other's lock. SevaDesk prevents it with one fixed lock order (AD-15): the capacity lock first, then the chat row lock.
+- **Guarded UPDATE (compare-and-set)** - An UPDATE that changes a row only if it is still in the state you saw (`WHERE state = 'requested'`). If 0 rows change, somebody else acted first, and you answer 409.
+- **Booking Request card** - The box in a chat that shows a Customer's open request, with Confirm, Change and Decline (Story 6.8). It loads again when the poll's Booking state changes.
+- **System Message** - A chat Message written by the backend, not by a person or the AI (for example "Confirmed: Fan repair, Mon, 30 Nov, 10:00 am."). Only the backend can write one, so the code can trust its author.
+- **Decision line** - The system Message that tells the Customer a team decision. The AI sees only a neutral line in its place, never the time.
