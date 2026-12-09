@@ -11,7 +11,8 @@
 #
 # The trade-off: a false alarm costs one more AI call (the rewrite), then a Handoff. A missed
 # amount or date is a promise the Business may not keep. So the lists below lean strict, but they
-# skip very common words with a second meaning ("may", Hinglish "saath" = with, "do" = give).
+# skip very common words with a second meaning ("may", Hinglish "saath" = with, "do" = give,
+# "bees" = the insects, "rupay" = the RuPay card).
 import re
 import unicodedata
 from typing import Literal
@@ -41,7 +42,6 @@ _MONEY = re.compile(
         "rupees",
         "rupaye",
         "rupaiye",
-        "rupay",
         "रुपये",
         "रुपए",
         "रुपया",
@@ -72,7 +72,6 @@ _MONEY = re.compile(
         "seventy",
         "eighty",
         "ninety",
-        "bees",
         "tees",
         "chalis",
         "chaalis",
@@ -168,17 +167,56 @@ _DATE = re.compile(
 )
 
 
-def check_reply(text: str) -> Failure | None:
-    """The first rule the draft breaks, or None when it may be sent. Order: digit, money, time, date."""
+# Parts of the day and clock phrases (Story 6.7 review): "this evening", "aaj shaam", "half past".
+# A greeting ("Good morning") is not a promise, so "good " just before the word is allowed.
+# Not "today" / "aaj" alone: "How can I help you today?" is too common.
+_PART_OF_DAY = re.compile(
+    r"(?<!good )"
+    + _words(
+        "morning",
+        "afternoon",
+        "evening",
+        "tonight",
+        "noon",
+        "midnight",
+        "half past",
+        "quarter past",
+        "quarter to",
+        "subah",
+        "dopahar",
+        "shaam",
+        "sham",
+        "raat",
+        "saade",
+        "sawa",
+        "paune",
+        "सुबह",
+        "दोपहर",
+        "शाम",
+        "रात",
+        "साढ़े",
+        "सवा",
+        "पौने",
+    )  # fmt: skip
+)
+_WEEK = re.compile(_words("next week", "this week", "weekend", "agle hafte", "is hafte", "अगले हफ्ते", "इस हफ्ते"))
+
+
+def check_reply(text: str, allowed: tuple[str, ...] = ()) -> Failure | None:
+    """The first rule the draft breaks, or None when it may be sent. Order: digit, money, time, date.
+    allowed: the Business's own Service names. They are taken out before the check, so a Service
+    named "2BHK deep clean" can be said (Story 6.7 review). Any other digit still fails."""
     text = unicodedata.normalize("NFC", text).casefold()
+    for name in allowed:
+        text = text.replace(unicodedata.normalize("NFC", name).casefold(), " ")
     # Any digit, in any script: ASCII, Devanagari (४९९), full-width, and so on.
     if any(char.isdigit() for char in text):
         return "digit"
     if _MONEY.search(text):
         return "money"
-    if _TIME.search(text):
+    if _TIME.search(text) or _PART_OF_DAY.search(text):
         return "time"
-    if _DATE.search(text):
+    if _DATE.search(text) or _WEEK.search(text):
         return "date"
     return None
 

@@ -85,3 +85,36 @@ def test_check_reply_reports_digit_first():
 def test_other_script(text, other):
     # Behaviour: a letter outside Latin and Devanagari means another language (FR-19).
     assert other_script(text) is other
+
+
+@pytest.mark.parametrize(
+    "text, failure",
+    [
+        ("The team will come this evening.", "time"),
+        ("Hum aaj shaam aayenge", "time"),
+        ("आज शाम", "time"),
+        ("half past five", "time"),
+        ("saade paanch", "time"),
+        ("Next week works.", "date"),
+        ("This weekend is fine.", "date"),
+    ],
+)
+def test_check_reply_rejects_part_of_day_and_week_words(text, failure):
+    # Regression (Story 6.7 review): "this evening" and "aaj shaam" are Slot promises too.
+    assert check_reply(text) == failure
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Good morning! What is your name?", "Good evening, Asha.", "We handle bees and wasps.", "Can you pay by RuPay?"],
+)
+def test_greetings_and_lookalike_words_pass(text):
+    # Regression (Story 6.7 review): a greeting, pests ("bees"), and a card name ("RuPay") are not promises.
+    assert check_reply(text) is None
+
+
+def test_the_business_service_names_may_hold_digits():
+    # Regression (Story 6.7 review): a Service named "2BHK deep clean" must be sayable; other digits still fail.
+    names = ("2BHK deep clean",)
+    assert check_reply("Do you need the 2BHK Deep Clean?", allowed=names) is None
+    assert check_reply("The 2BHK deep clean costs 499.", allowed=names) == "digit"

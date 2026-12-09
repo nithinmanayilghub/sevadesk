@@ -78,3 +78,9 @@ def test_unknown_questions_offer_a_handoff():
     # Behaviour (FR-20): a question the facts cannot answer gets "the team will answer" and an offer.
     assert "Say that the team will answer it" in REPLY_PROMPT.template
     assert "Never write a digit, an amount, a time, or a date" in REPLY_PROMPT.template
+
+
+def test_prompts_hold_no_digit():
+    # Regression (Story 6.7 review): a prompt that shows "7 days" teaches the model a digit the post-check rejects.
+    for template in (REPLY_PROMPT.template, REWRITE_PROMPT.template):
+        assert not any(char.isdigit() for char in template)

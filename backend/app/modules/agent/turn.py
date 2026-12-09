@@ -115,14 +115,15 @@ def run_turn(
     def finish(current: BookingFlow, steps: list[ToolStep], text: str) -> TurnResult:
         """The post-check (AD-8), on every AI-written reply. A failed draft gets ONE rewrite: tools
         off, the same steps (the tool's real result; the tool is NOT run again). Never logs text."""
-        failure = check_reply(text)
+        names = tuple(service.name for service in current.services)  # the Business's own words: allowed
+        failure = check_reply(text, names)
         if failure is None:
             return TurnResult(text.strip(), current.chips())
         record.post_check = failure
         again = call(current, steps, False, rewrite=True)
         if again.tool_call is not None:
             raise NoAIReply("ai_failed")  # tools are off for the rewrite
-        if check_reply(again.text) is not None:
+        if check_reply(again.text, names) is not None:
             raise NoAIReply("guardrail")  # failed twice: a person takes over, with the Handoff copy
         return TurnResult(again.text.strip(), current.chips())
 

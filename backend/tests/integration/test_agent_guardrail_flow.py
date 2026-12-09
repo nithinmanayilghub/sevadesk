@@ -4,7 +4,7 @@
 import logging
 import typing
 
-from tests.integration.test_agent_reply import RecordingAI, fallback_reasons, row, turn_lines
+from tests.integration.test_agent_reply import RecordingAI, add_service, fallback_reasons, row, turn_lines
 
 from app.modules.agent.adapters.fake import FakeAI
 from app.modules.agent.ai import AIReply, ToolCall
@@ -151,3 +151,14 @@ def test_fake_reply_hides_digits(chat):
     chat.send("My phone is 98765 43210")
     chat.answer(1, FakeAI())
     assert chat.agent_bodies() == ["Fake reply: My phone is ##### #####"]
+
+
+def test_a_service_name_with_digits_is_sent(chat, caplog):
+    # Regression (Story 6.7 review): the Business's own Service name may hold digits: no rewrite.
+    add_service(chat.business_id, "2BHK deep clean")
+    chat.send("Hi")
+    ai = DraftsAI(["Do you need the 2BHK deep clean?"])
+    with caplog.at_level(logging.INFO):
+        chat.answer(1, ai)
+    assert chat.agent_bodies() == ["Do you need the 2BHK deep clean?"]
+    assert turn_lines(caplog)[0].ai_calls == 1
