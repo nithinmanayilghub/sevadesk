@@ -49,6 +49,8 @@ _MONEY = re.compile(
         "रुपया",
         "रुपयों",
         "रु",
+        "paise",
+        "पैसे",
         # big numbers
         "hundred",
         "thousand",

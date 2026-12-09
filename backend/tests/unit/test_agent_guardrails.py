@@ -128,3 +128,9 @@ def test_check_reply_rejects_rupay_and_teen_numbers(text):
     # Regression (Story 6.7 spec review): "rupay" is a Hinglish spelling of rupees, and a teen
     # number is an amount ("fifteen"). A missed amount is a promise; a false alarm only costs a Handoff.
     assert check_reply(text) == "money"
+
+
+@pytest.mark.parametrize("text", ["Thode paise lagenge.", "थोड़े पैसे लगेंगे ।"])
+def test_check_reply_rejects_paise(text):
+    # Regression (Story 6.7 hands-on): "paise" names money.
+    assert check_reply(text) == "money"
