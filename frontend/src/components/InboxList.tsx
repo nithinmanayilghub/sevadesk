@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/api/client";
 import { usePoll } from "@/api/usePoll";
+import { BookingStatus } from "@/components/BookingStatus";
 import { CopyChatLinkButton } from "@/components/CopyChatLinkButton";
 import { LoadFailed } from "@/components/LoadFailed";
 import { BookingRequestBadge, StatusBadge } from "@/components/StatusBadge";
@@ -99,8 +100,10 @@ export function InboxList() {
               </span>
               <span className="flex min-w-0 items-center gap-2">
                 <StatusBadge state={row.state} />
-                {/* A second pill (Story 6.8): the chat has an open Booking Request. */}
-                {row.booking_request && <BookingRequestBadge />}
+                {/* A second pill: an open Booking Request (Story 6.8), or the newest one
+                    expired (Story 6.9: zinc, the same badge as an expired Booking elsewhere). */}
+                {row.booking_badge === "requested" && <BookingRequestBadge />}
+                {row.booking_badge === "expired" && <BookingStatus state="expired" />}
                 <span className="truncate text-sm text-muted-foreground">{row.last_message_preview}</span>
               </span>
             </Link>

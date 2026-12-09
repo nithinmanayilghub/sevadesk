@@ -19,7 +19,7 @@ function answer(seqs: number[], state = "agent", cursor: string | null = "c1") {
       actions: [],
       created_at: "2026-11-27T10:00:00Z",
     })),
-    snapshot: { conversation_state: state, reply_pending: false, booking_state: null },
+    snapshot: { conversation_state: state, reply_pending: false, booking_state: null, booking_expires_at: null },
     cursor,
   };
   return { data, response: new Response(null, { status: 200 }) };
@@ -99,10 +99,17 @@ test("a poll asked before a local state change keeps its Messages but not its st
 test("a local state change keeps the Booking state (Story 6.6)", async () => {
   // Behaviour: a take-over or hand-back rebuilds the snapshot; "Request sent ✓" must not blink away.
   const requested = answer([1]);
-  requested.data.snapshot = { conversation_state: "agent", reply_pending: false, booking_state: "requested" };
+  requested.data.snapshot = {
+    conversation_state: "agent",
+    reply_pending: false,
+    booking_state: "requested",
+    booking_expires_at: "2026-11-30T06:30:00Z",
+  };
   const fetch = vi.fn<FetchThread>().mockResolvedValue(requested);
   const { result } = thread(fetch);
   await wait();
   act(() => result.current.setConversationState("handoff"));
   expect(result.current.data?.snapshot?.booking_state).toBe("requested");
+  // Story 6.9: and when it expires, so the expired copy still shows on time.
+  expect(result.current.data?.snapshot?.booking_expires_at).toBe("2026-11-30T06:30:00Z");
 });

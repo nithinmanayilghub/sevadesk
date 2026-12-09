@@ -17,6 +17,7 @@
 // Keep this light (NFR-6, 200 KB first load): plain elements, no ui/button, no icon sets.
 import { useEffect } from "react";
 import { api } from "@/api/client";
+import { chatBookingState, useExpiryFlip } from "@/lib/bookingState";
 import { useLiveThread } from "@/lib/useLiveThread";
 import { authorLabel, Bubble, SentBubble } from "./ChatBubble";
 import { Composer } from "./Composer";
@@ -29,6 +30,10 @@ const COMPOSER_ID = "chat-message";
 // The banner after a Slot tap (Story 6.6, UX-DR8). The time is in the chat already (the tapped chip).
 export const REQUEST_SENT_TEXT = (businessName: string) =>
   `Request sent ✓ ${businessName} will confirm soon. You'll see the update here.`;
+
+// Nobody confirmed within 12 h (Story 6.9, FR-18a, UX-DR21). Exact copy from the Voice table.
+// "Below" is the composer: the Customer may ask again in the same chat.
+export const EXPIRED_TEXT = "Not confirmed. Please contact the business, or send a new request below.";
 
 export function ChatPanel({
   slug,
@@ -69,6 +74,13 @@ export function ChatPanel({
 
   // One list, sorted by seq: a reply polled after the Customer's send shows below it.
   const { items } = thread;
+
+  // The chat's Booking, with "expired" worked out here at expires_at (Story 6.9): a "no change"
+  // poll never says so. useExpiryFlip draws the page again at that moment.
+  const snapshot = thread.data?.snapshot;
+  const expiresAt = snapshot?.booking_expires_at ?? null;
+  const now = useExpiryFlip(expiresAt);
+  const booking = chatBookingState(snapshot?.booking_state ?? null, expiresAt, now);
   const hasMessages = items.length > 0;
 
   // Chips (stories 6.4, 6.5, UX-DR9): only under the LAST item, and only while the Agent has
@@ -125,11 +137,12 @@ export function ChatPanel({
       </ol>
       {/* The Agent is writing: dots after 1 s, "Still working…" after 10 s (story 6.1, UX-DR22). */}
       <TypingIndicator pending={thread.replyPending} />
-      {/* "Request sent ✓" (Story 6.6): the snapshot says a Booking Request is open. Outside the
-          log and above the chips. Always in the page, empty when there is no request (a live
-          region added together with its text is often not announced). */}
+      {/* "Request sent ✓" (Story 6.6) while a Booking Request is open; the expired copy (Story
+          6.9) once nobody confirmed it in time. Outside the log and above the chips. Always in
+          the page, empty otherwise (a live region added together with its text is often not
+          announced). */}
       <p role="status" aria-label="Booking request" className="text-sm font-medium">
-        {thread.data?.snapshot?.booking_state === "requested" ? REQUEST_SENT_TEXT(businessName) : ""}
+        {booking === "requested" ? REQUEST_SENT_TEXT(businessName) : booking === "expired" ? EXPIRED_TEXT : ""}
       </p>
 
       {thread.status === "loading" && (

@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
-import { ChatPanel } from "./ChatPanel";
+import { ChatPanel, EXPIRED_TEXT } from "./ChatPanel";
 
 vi.mock("@/api/client", () => ({ api: { GET: vi.fn(), POST: vi.fn() } }));
 const GET = vi.mocked(api.GET);
@@ -659,12 +659,17 @@ describe("Price chips (story 6.5)", () => {
 describe("Request sent banner (Story 6.6)", () => {
   const SENT = "Request sent ✓ Ravi Electricals will confirm soon. You'll see the update here.";
 
-  function withBooking(bookingState: string | null) {
+  function withBooking(bookingState: string | null, expiresAt: string | null = null) {
     GET.mockResolvedValue({
       data: {
         changed: true,
         messages: [message(1, "Today 10:00 am")],
-        snapshot: { conversation_state: "agent", reply_pending: false, booking_state: bookingState },
+        snapshot: {
+          conversation_state: "agent",
+          reply_pending: false,
+          booking_state: bookingState,
+          booking_expires_at: expiresAt,
+        },
         cursor: "c1",
       },
       response: new Response(null, { status: 200 }),
@@ -684,5 +689,63 @@ describe("Request sent banner (Story 6.6)", () => {
     panel();
     await screen.findByText("Today 10:00 am");
     expect(screen.getByRole("status", { name: "Booking request" })).toBeEmptyDOMElement();
+  });
+
+  test("shows the expired copy when the snapshot says expired (Story 6.9)", async () => {
+    // Behaviour: nobody confirmed in 12 h -> the Customer reads what to do next.
+    expect(EXPIRED_TEXT).toBe("Not confirmed. Please contact the business, or send a new request below.");
+    withBooking("expired");
+    panel();
+    expect(await screen.findByText(EXPIRED_TEXT)).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Booking request" })).toHaveTextContent(EXPIRED_TEXT);
+    expect(screen.queryByText(SENT)).not.toBeInTheDocument();
+  });
+
+  test("keeps the composer usable after expiry, for a new request (Story 6.9)", async () => {
+    withBooking("expired");
+    panel();
+    await screen.findByText(EXPIRED_TEXT);
+    expect(screen.getByRole("textbox", { name: "Message" })).toBeEnabled();
+  });
+
+  describe("with fake timers", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    test("flips to the expired copy at expires_at (Story 6.9)", async () => {
+      // Behaviour: the poll says "no change" (Redis only), yet the page flips by itself on time.
+      vi.setSystemTime(new Date("2026-11-30T06:29:00Z"));
+      withBooking("requested", "2026-11-30T06:30:00Z");
+      GET.mockResolvedValueOnce({
+        data: {
+          changed: true,
+          messages: [message(1, "Today 10:00 am")],
+          snapshot: {
+            conversation_state: "agent",
+            reply_pending: false,
+            booking_state: "requested",
+            booking_expires_at: "2026-11-30T06:30:00Z",
+          },
+          cursor: "c1",
+        },
+        response: new Response(null, { status: 200 }),
+      } as never);
+      GET.mockResolvedValue({
+        data: { changed: false, messages: [], snapshot: null, cursor: "c1" },
+        response: new Response(null, { status: 200 }),
+      } as never);
+      panel();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByText(SENT)).toBeInTheDocument();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(61_000);
+      });
+
+      expect(screen.getByText(EXPIRED_TEXT)).toBeInTheDocument();
+      expect(screen.queryByText(SENT)).not.toBeInTheDocument();
+    });
   });
 });
