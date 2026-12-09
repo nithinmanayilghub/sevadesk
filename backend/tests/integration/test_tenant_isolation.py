@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from tests.integration.conftest import _make_client, assert_not_found, membership_of, set_owner_roles
 
 from app.core.db import get_engine
+from app.core.tenancy import tenant_scope
 from app.main import app
 from app.modules.accounts.dependencies import actor_in_tenant_scope
 from app.modules.accounts.models import Invite
@@ -498,6 +499,60 @@ NO_TENANT_DATA: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/invites/accept"): "no session; the Business comes from the secret token's own invite row",
 }
 
+
+def _b_request(owners: TwoOwners) -> tuple[str, str]:
+    """An open Booking Request in B's chat (Story 6.8). Returns (conversation_id, booking_id)."""
+    from app.modules.bookings import service as bookings_service  # noqa: PLC0415 - only these checks need it
+    from app.modules.bookings.schemas import RequestChoice  # noqa: PLC0415
+    from app.modules.inbox import service as inbox_service  # noqa: PLC0415
+
+    conversation_id = _b_chat(owners)
+    b_service, b_start = _ready_shop(owners.b)
+    chat = uuid.UUID(conversation_id)
+    with Session(get_engine()) as session, session.begin():
+        session.execute(update(Conversation).where(Conversation.id == chat).values(address="12 MG Road"))
+    with Session(get_engine()) as session, session.begin(), tenant_scope(owners.b_business_id):
+        quote = bookings_service.quote_price(session, chat, uuid.UUID(b_service))
+        assert bookings_service.accept_quote(session, chat, quote.quote_id)
+        booking = bookings_service.create_request(
+            session,
+            RequestChoice(quote_id=quote.quote_id, starts_at=b_start),
+            lambda: inbox_service.lock_chat_for_request(session, chat),
+        )
+    return conversation_id, str(booking.booking_id)
+
+
+def _b_request_still_open(booking_id: str) -> None:
+    with Session(get_engine()) as session:
+        assert session.get(Booking, uuid.UUID(booking_id)).state == "requested"
+
+
+def check_get_booking_request(owners: TwoOwners) -> None:
+    # A cannot see the card of B's chat: a 404, never B's Customer facts.
+    conversation_id, _ = _b_request(owners)
+    assert_not_found(owners.a.get(f"/api/v1/inbox/conversations/{conversation_id}/booking-request"))
+    assert owners.b.get(f"/api/v1/inbox/conversations/{conversation_id}/booking-request").json() is not None
+
+
+def _a_cannot_decide_b_request(owners: TwoOwners, action: str, body: dict) -> None:
+    # A posts the decision on B's request id: a 404, and B's request is still open.
+    _, booking_id = _b_request(owners)
+    assert_not_found(owners.a.post(f"/api/v1/inbox/booking-requests/{booking_id}/{action}", json=body))
+    _b_request_still_open(booking_id)
+
+
+def check_confirm_booking_request(owners: TwoOwners) -> None:
+    _a_cannot_decide_b_request(owners, "confirm", {})
+
+
+def check_change_booking_request(owners: TwoOwners) -> None:
+    _a_cannot_decide_b_request(owners, "change", {"starts_at": "2099-12-21T10:00:00+05:30"})
+
+
+def check_decline_booking_request(owners: TwoOwners) -> None:
+    _a_cannot_decide_b_request(owners, "decline", {"reason": "Busy"})
+
+
 ISOLATION_CHECKS: dict[tuple[str, str], Callable[[TwoOwners], None]] = {
     ("GET", "/api/v1/me"): check_me,
     ("PUT", "/api/v1/me/theme"): check_theme,
@@ -532,6 +587,10 @@ ISOLATION_CHECKS: dict[tuple[str, str], Callable[[TwoOwners], None]] = {
     ("POST", "/api/v1/bookings/{booking_id}/cancel"): check_cancel_booking,
     ("POST", "/api/v1/bookings/{booking_id}/complete"): check_complete_booking,
     ("GET", "/api/v1/calendar"): check_get_calendar,
+    ("GET", "/api/v1/inbox/conversations/{conversation_id}/booking-request"): check_get_booking_request,
+    ("POST", "/api/v1/inbox/booking-requests/{booking_id}/confirm"): check_confirm_booking_request,
+    ("POST", "/api/v1/inbox/booking-requests/{booking_id}/change"): check_change_booking_request,
+    ("POST", "/api/v1/inbox/booking-requests/{booking_id}/decline"): check_decline_booking_request,
 }
 
 
