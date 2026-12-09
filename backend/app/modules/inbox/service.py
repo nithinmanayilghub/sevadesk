@@ -867,10 +867,16 @@ def change_request(session: Session, actor: Actor, booking_id: uuid.UUID, data: 
 def decline_request(session: Session, actor: Actor, booking_id: uuid.UUID, data: RequestDeclineIn) -> BookingOut:
     """Decline a Booking Request with a reason (FR-25); its Slot is free, the Customer is told why."""
     booking = bookings_service.decline_request(session, actor, booking_id)  # bookings first
-    reason = data.reason.removesuffix(".")  # the copy adds its own period: never "Reason: X.."
-    business = business_service.business_name(session)
-    _tell_customer(session, booking, f"{business}{DECLINED_MARKER}{reason}.")
+    _tell_customer(session, booking, decline_text(business_service.business_name(session), data.reason))
     return booking
+
+
+def decline_text(business: str, reason: str) -> str:
+    """ "{Business} can't take this request. Reason: {reason}." with exactly one end mark:
+    the team's own "!" or "?" stays; extra periods go (never "Reason: X.." or "X?.")."""
+    reason = reason.rstrip(".")
+    end = "" if reason.endswith(("!", "?")) else "."
+    return f"{business}{DECLINED_MARKER}{reason}{end}"
 
 
 def _confirmed_text(session: Session, booking: BookingOut) -> str:

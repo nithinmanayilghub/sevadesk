@@ -9,6 +9,15 @@ import { ConversationView, HINT_KEY } from "./ConversationView";
 
 vi.mock("@/api/client", () => ({ api: { GET: vi.fn(), POST: vi.fn() } }));
 const GET = vi.mocked(api.GET);
+// The card loads on its own (BookingRequestCard.test.tsx tests it). Here a stand-in shows what
+// the view passes it, so the GET order these tests check stays the thread's alone.
+vi.mock("./BookingRequestCard", () => ({
+  BookingRequestCard: (props: { bookingState?: string | null }) => (
+    <section aria-label="Booking Request">
+      state: {String(props.bookingState)}
+    </section>
+  ),
+}));
 const POST = vi.mocked(api.POST);
 
 type MessageOut = components["schemas"]["MessageOut"];
@@ -367,43 +376,17 @@ test("a chat deleted while open shows not found, not Reconnecting (story 4.5)", 
   expect(GET).toHaveBeenCalledTimes(2);
   expect(screen.queryByText("Reconnecting…")).not.toBeInTheDocument();
 });
-
-test("a chat with a Booking Request shows its card above the Messages (Story 6.8)", async () => {
+test("the Booking Request card sits above the Messages and gets the snapshot's Booking state (Story 6.8)", async () => {
   const thread = poll([message(1, "Fan not working")]);
   (thread as { data: { snapshot: object } }).data.snapshot = {
     conversation_state: "agent",
     booking_state: "requested",
   };
-  const card = {
-    booking_id: "b-1",
-    service_name: "Fan repair",
-    price_paise: 49900,
-    starts_at: "2026-11-30T04:30:00Z",
-    ends_at: "2026-11-30T05:30:00Z",
-    expires_at: "2099-01-01T00:00:00Z",
-    timezone: "Asia/Kolkata",
-    actions: ["confirm", "change", "decline"],
-    technicians: [],
-    address: null,
-    customer_name: null,
-    customer_phone: null,
-    problem: null,
-  };
-  GET.mockImplementation(((path: string) =>
-    Promise.resolve(
-      path.endsWith("/booking-request")
-        ? { data: card, response: new Response(null, { status: 200 }) }
-        : thread,
-    )) as never);
+  GET.mockResolvedValue(thread);
   view();
   await wait();
-  expect(GET).toHaveBeenCalledWith(
-    "/api/v1/inbox/conversations/{conversation_id}/booking-request",
-    {
-      params: { path: { conversation_id: ID } },
-    },
-  );
   const region = screen.getByRole("region", { name: "Booking Request" });
+  expect(region).toHaveTextContent("state: requested");
   // DOCUMENT_POSITION_FOLLOWING: the Messages come after the card.
   expect(
     region.compareDocumentPosition(screen.getByRole("log")) &

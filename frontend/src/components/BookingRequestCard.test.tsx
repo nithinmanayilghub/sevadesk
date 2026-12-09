@@ -108,19 +108,13 @@ test("shows the request", async () => {
   }
 });
 
-test("no request, or not a requested Booking: shows nothing", async () => {
+test("no open request: shows nothing", async () => {
   serve(null);
   renderCard();
   await waitFor(() => expect(cardLoads()).toBe(1));
   expect(
     screen.queryByRole("region", { name: "Booking Request" }),
   ).not.toBeInTheDocument();
-
-  GET.mockReset();
-  render(
-    <BookingRequestCard conversationId="chat-1" bookingState="confirmed" />,
-  );
-  expect(GET).not.toHaveBeenCalled(); // only a requested Booking can have a card
 });
 
 test("hides actions when expired", async () => {
@@ -281,4 +275,35 @@ test("the message stays when the reload finds no request", async () => {
   expect(screen.getByRole("alert")).toHaveTextContent(
     "This Booking is declined now.",
   );
+});
+
+test("an open request shows even when the chat's newest Booking is another one (review fix)", async () => {
+  // Staff booked a second job in this chat ("Book a job"): the snapshot says "confirmed", but the
+  // request is still open. The card must still show, or nobody can act on it before it expires.
+  serve();
+  render(
+    <BookingRequestCard conversationId="chat-1" bookingState="confirmed" />,
+  );
+  expect(
+    await screen.findByRole("region", { name: "Booking Request" }),
+  ).toBeInTheDocument();
+});
+
+test("change on a turned-off Service says why (review fix)", async () => {
+  // The Slot list answers 404 for a turned-off Service: say so, never an empty time list.
+  GET.mockImplementation(((path: string) =>
+    path === "/api/v1/bookings/slots"
+      ? answer(404)
+      : answer(200, CARD)) as never);
+  renderCard();
+  fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+  const sheet = await screen.findByRole("dialog");
+  expect(
+    await within(sheet).findByText(
+      "This Service is turned off. Confirm or decline instead.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(sheet).queryByRole("button", { name: "Confirm new time" }),
+  ).not.toBeInTheDocument();
 });

@@ -1,8 +1,8 @@
 "use client";
 // BookingRequestCard (Story 6.8, FR-25, UX-DR10/21): a Customer's Booking Request, shown in its
 // chat. The team Confirms it, Changes its time (then confirms), or Declines it with a reason.
-// - It loads only while the poll snapshot says the chat's Booking is "requested". When that state
-//   changes (a request arrives, someone else acts, it expires), the card loads again by itself.
+// - It loads when the chat opens, and again when the poll snapshot's Booking state changes (a
+//   request arrives, someone else acts, it expires). No open request: it shows nothing.
 // - The buttons show only when the SERVER lists them in `actions`, and only before the request
 //   expires (an open card does not learn about expiry from the poll, so it checks the clock).
 // - The backend owns every rule (UX-DR33). A 409 (someone acted first, or the time or Technician
@@ -68,17 +68,13 @@ export function BookingRequestCard({
   bookingState: string | null | undefined;
 }) {
   const [message, setMessage] = useState("");
-  // Only a requested Booking can have a card: no request at all for any other state.
+  // Always asked: the snapshot names only the chat's NEWEST Booking, and a request can stay open
+  // behind a later job booked by hand. bookingState is only the trigger to load again.
   const request = useLoad<Card | null>(
     () =>
-      bookingState === "requested"
-        ? api.GET(
-            "/api/v1/inbox/conversations/{conversation_id}/booking-request",
-            {
-              params: { path: { conversation_id: conversationId } },
-            },
-          )
-        : Promise.resolve({ data: null, response: new Response() }),
+      api.GET("/api/v1/inbox/conversations/{conversation_id}/booking-request", {
+        params: { path: { conversation_id: conversationId } },
+      }),
     [conversationId, bookingState],
   );
 
@@ -379,6 +375,15 @@ function ChangeForm({
     [card.service_id],
   );
   const pickTechnician = card.technicians.length > 1;
+
+  // The Slot list answers 404 for a turned-off Service: Change cannot work, so say why.
+  if (slots.status === "not_found") {
+    return (
+      <p role="alert" className="px-4 text-sm">
+        This Service is turned off. Confirm or decline instead.
+      </p>
+    );
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
