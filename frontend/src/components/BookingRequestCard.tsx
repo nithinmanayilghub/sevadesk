@@ -9,6 +9,7 @@
 //   is taken) shows the server's message and loads the card again. The message stays when the
 //   card goes, so the User still reads why their tap did nothing.
 // - The Customer learns the decision from a system Message in the chat (the backend writes it).
+import { Check } from "lucide-react";
 import { useRef, useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
@@ -24,21 +25,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatRupees } from "@/lib/money";
-import {
-  expiresIn,
-  formatClockRange,
-  formatDate,
-  formatSlot,
-  localDate,
-} from "@/lib/time";
+import { expiresIn, formatClockRange, formatDate, formatSlot, localDate } from "@/lib/time";
 import { useLoad } from "@/lib/useLoad";
 import { AMBER } from "./BookingStatus";
 import { SELECT } from "./BookingSheet";
@@ -47,18 +36,11 @@ import { LoadFailed } from "./LoadFailed";
 type Card = components["schemas"]["BookingRequestCard"];
 type ErrorEnvelope = components["schemas"]["ErrorEnvelope"];
 // What one POST tells the card: done, someone acted first (409), or a message to show here.
-type Outcome =
-  | { kind: "done" }
-  | { kind: "conflict"; message: string }
-  | { kind: "refused"; message: string };
+type Outcome = { kind: "done" } | { kind: "conflict"; message: string } | { kind: "refused"; message: string };
 
 const FAILED = "Could not save. Try again.";
 // The ready reasons (UX-DR21). The Customer reads the reason word for word.
-const REASONS = [
-  "No technician free at this time",
-  "Outside our service area",
-  "We don't do this job",
-];
+const REASONS = ["No technician free at this time", "Outside our service area", "We don't do this job"];
 
 export function BookingRequestCard({
   conversationId,
@@ -88,11 +70,7 @@ export function BookingRequestCard({
     <>
       {request.status === "ready" && request.data && (
         // key: another request starts fresh (no old picks or open dialogs).
-        <RequestDetails
-          key={request.data.booking_id}
-          card={request.data}
-          onSettled={settled}
-        />
+        <RequestDetails key={request.data.booking_id} card={request.data} onSettled={settled} />
       )}
       {request.status === "failed" && <LoadFailed onRetry={request.reload} />}
       {message && (
@@ -104,13 +82,7 @@ export function BookingRequestCard({
   );
 }
 
-function RequestDetails({
-  card,
-  onSettled,
-}: {
-  card: Card;
-  onSettled: (why: string) => void;
-}) {
+function RequestDetails({ card, onSettled }: { card: Card; onSettled: (why: string) => void }) {
   const [technicianId, setTechnicianId] = useState("");
   const [declining, setDeclining] = useState(false);
   const [changing, setChanging] = useState(false);
@@ -120,8 +92,7 @@ function RequestDetails({
 
   // Worked out on each render: the 5 s poll re-renders often enough for an hour-level count.
   const expiry = expiresIn(card.expires_at, new Date());
-  const may = (action: Card["actions"][number]) =>
-    expiry !== "Expired" && card.actions.includes(action);
+  const may = (action: Card["actions"][number]) => expiry !== "Expired" && card.actions.includes(action);
   // With one Technician the server assigns them: no picker, no question (UX-DR29).
   const pickTechnician = card.technicians.length > 1;
   const path = { params: { path: { booking_id: card.booking_id } } };
@@ -143,13 +114,8 @@ function RequestDetails({
       const envelope = error as ErrorEnvelope | undefined;
       if (data) return { kind: "done" };
       // A 422 names the field: its message is the clearest one.
-      const message =
-        envelope?.error.fields?.[0]?.message ??
-        envelope?.error.message ??
-        FAILED;
-      return response.status === 409
-        ? { kind: "conflict", message }
-        : { kind: "refused", message };
+      const message = envelope?.error.fields?.[0]?.message ?? envelope?.error.message ?? FAILED;
+      return response.status === 409 ? { kind: "conflict", message } : { kind: "refused", message };
     } catch {
       return { kind: "refused", message: FAILED }; // network down
     } finally {
@@ -170,8 +136,7 @@ function RequestDetails({
       api.POST("/api/v1/inbox/booking-requests/{booking_id}/confirm", {
         ...path,
         body: {
-          technician_membership_id:
-            pickTechnician && technicianId ? technicianId : null,
+          technician_membership_id: pickTechnician && technicianId ? technicianId : null,
         },
       }),
     );
@@ -180,19 +145,12 @@ function RequestDetails({
 
   const day = formatDate(localDate(card.starts_at, card.timezone));
   return (
-    <section
-      aria-labelledby="booking-request-heading"
-      className="flex flex-col gap-3 rounded-lg border bg-card p-4"
-    >
+    <section aria-labelledby="booking-request-heading" className="flex flex-col gap-3 rounded-lg border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id="booking-request-heading" className="font-semibold">
           Booking Request
         </h3>
-        <span
-          className={`rounded-full px-2 py-0.5 text-xs font-medium ${AMBER}`}
-        >
-          {expiry}
-        </span>
+        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${AMBER}`}>{expiry}</span>
       </div>
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
@@ -202,10 +160,7 @@ function RequestDetails({
           <>
             <dt className="text-muted-foreground">Phone</dt>
             <dd>
-              <a
-                className="text-brand underline"
-                href={`tel:${card.customer_phone}`}
-              >
+              <a className="text-brand underline" href={`tel:${card.customer_phone}`}>
                 {card.customer_phone}
               </a>
             </dd>
@@ -232,12 +187,7 @@ function RequestDetails({
       {may("confirm") && pickTechnician && (
         <div className="flex flex-col gap-1">
           <Label htmlFor="confirm-technician">Technician</Label>
-          <TechnicianSelect
-            id="confirm-technician"
-            card={card}
-            value={technicianId}
-            onChange={setTechnicianId}
-          />
+          <TechnicianSelect id="confirm-technician" card={card} value={technicianId} onChange={setTechnicianId} />
         </div>
       )}
 
@@ -245,11 +195,15 @@ function RequestDetails({
         <div className="flex flex-wrap gap-2">
           {/* aria-disabled, not disabled: a disabled button loses keyboard focus. send() ignores taps. */}
           {may("confirm") && (
+            // button-action (DESIGN.md): a pill with a nested circle icon, for this Confirm only.
             <Button
-              className="min-h-11"
+              className="min-h-11 gap-2 rounded-full pl-1"
               aria-disabled={busy || undefined}
               onClick={() => void confirm()}
             >
+              <span className="grid size-9 place-items-center rounded-full bg-card text-primary">
+                <Check className="size-4" aria-hidden="true" />
+              </span>
               Confirm
             </Button>
           )}
@@ -280,9 +234,7 @@ function RequestDetails({
         <SheetContent>
           <SheetHeader>
             <SheetTitle>Change the time</SheetTitle>
-            <SheetDescription>
-              Pick a new time. The booking is then confirmed.
-            </SheetDescription>
+            <SheetDescription>Pick a new time. The booking is then confirmed.</SheetDescription>
           </SheetHeader>
           {/* Only rendered while open, so the free times load when it opens. */}
           {changing && (
@@ -290,12 +242,7 @@ function RequestDetails({
               card={card}
               busy={busy}
               onSubmit={(body) =>
-                send(() =>
-                  api.POST(
-                    "/api/v1/inbox/booking-requests/{booking_id}/change",
-                    { ...path, body },
-                  ),
-                )
+                send(() => api.POST("/api/v1/inbox/booking-requests/{booking_id}/change", { ...path, body }))
               }
               onFinish={finish}
             />
@@ -333,12 +280,7 @@ function TechnicianSelect({
   onChange: (value: string) => void;
 }) {
   return (
-    <select
-      id={id}
-      className={SELECT}
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-    >
+    <select id={id} className={SELECT} value={value} onChange={(event) => onChange(event.target.value)}>
       <option value="">Pick a technician</option>
       {card.technicians.map((technician) => (
         <option key={technician.membership_id} value={technician.membership_id}>
@@ -358,10 +300,7 @@ function ChangeForm({
 }: {
   card: Card;
   busy: boolean;
-  onSubmit: (body: {
-    starts_at: string;
-    technician_membership_id: string | null;
-  }) => Promise<Outcome | null>;
+  onSubmit: (body: { starts_at: string; technician_membership_id: string | null }) => Promise<Outcome | null>;
   onFinish: (outcome: Outcome) => void;
 }) {
   const [start, setStart] = useState("");
@@ -390,8 +329,7 @@ function ChangeForm({
     setMessage("");
     const outcome = await onSubmit({
       starts_at: start,
-      technician_membership_id:
-        pickTechnician && technicianId ? technicianId : null,
+      technician_membership_id: pickTechnician && technicianId ? technicianId : null,
     });
     if (!outcome) return;
     // A 409 (time taken, or the request was decided) closes the sheet: the card says why and
@@ -401,11 +339,7 @@ function ChangeForm({
   }
 
   return (
-    <form
-      onSubmit={(event) => void submit(event)}
-      className="flex flex-col gap-4 px-4"
-      noValidate
-    >
+    <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-4 px-4" noValidate>
       <div className="flex flex-col gap-1">
         <Label htmlFor="change-starts-at">New time</Label>
         <select
@@ -414,9 +348,7 @@ function ChangeForm({
           value={start}
           onChange={(event) => setStart(event.target.value)}
         >
-          <option value="">
-            {slots.status === "loading" ? "Loading times…" : "Pick a time"}
-          </option>
+          <option value="">{slots.status === "loading" ? "Loading times…" : "Pick a time"}</option>
           {slots.status === "ready" &&
             slots.data.slots.map((slot) => (
               <option key={slot.start} value={slot.start}>
@@ -426,20 +358,13 @@ function ChangeForm({
         </select>
       </div>
       {slots.status === "ready" && slots.data.slots.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          No free times in the next 7 days.
-        </p>
+        <p className="text-sm text-muted-foreground">No free times in the next 7 days.</p>
       )}
       {slots.status === "failed" && <LoadFailed onRetry={slots.reload} />}
       {pickTechnician && (
         <div className="flex flex-col gap-1">
           <Label htmlFor="change-technician">Technician</Label>
-          <TechnicianSelect
-            id="change-technician"
-            card={card}
-            value={technicianId}
-            onChange={setTechnicianId}
-          />
+          <TechnicianSelect id="change-technician" card={card} value={technicianId} onChange={setTechnicianId} />
         </div>
       )}
       {message && (
@@ -447,11 +372,7 @@ function ChangeForm({
           {message}
         </p>
       )}
-      <Button
-        type="submit"
-        className="min-h-11 self-start"
-        aria-disabled={busy || undefined}
-      >
+      <Button type="submit" className="min-h-11 self-start" aria-disabled={busy || undefined}>
         Confirm new time
       </Button>
     </form>
@@ -495,20 +416,12 @@ function DeclineDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Decline this request?</AlertDialogTitle>
-          <AlertDialogDescription>
-            The customer sees your reason in the chat.
-          </AlertDialogDescription>
+          <AlertDialogDescription>The customer sees your reason in the chat.</AlertDialogDescription>
         </AlertDialogHeader>
-        <fieldset
-          className="flex flex-col gap-2"
-          aria-describedby={message ? "decline-reason-error" : undefined}
-        >
+        <fieldset className="flex flex-col gap-2" aria-describedby={message ? "decline-reason-error" : undefined}>
           <legend className="mb-1 text-sm font-medium">Reason</legend>
           {REASONS.map((text) => (
-            <label
-              key={text}
-              className="flex min-h-11 items-center gap-2 text-sm"
-            >
+            <label key={text} className="flex min-h-11 items-center gap-2 text-sm">
               <input
                 type="radio"
                 name="decline-reason"
@@ -536,18 +449,12 @@ function DeclineDialog({
           />
         </div>
         {message && (
-          <p
-            id="decline-reason-error"
-            role="alert"
-            className="text-sm text-destructive"
-          >
+          <p id="decline-reason-error" role="alert" className="text-sm text-destructive">
             {message}
           </p>
         )}
         <AlertDialogFooter>
-          <AlertDialogCancel className="min-h-11">
-            Keep request
-          </AlertDialogCancel>
+          <AlertDialogCancel className="min-h-11">Keep request</AlertDialogCancel>
           <Button
             variant="destructive"
             className="min-h-11"

@@ -712,7 +712,7 @@ def _settle(session: Session, actor: Actor, action: BookingAction, booking_id: u
     """The frame every request action shares (Story 6.8, AD-9, AR-14):
 
     1. Role check, then the capacity lock (_capacity_writer), with the action's own Permission.
-    2. The request must be ours and live right now (_open_request): else 404 / 409.
+    2. The request must be ours and live right now (_live_request_or_raise): else 404 / 409.
     3. decide(): the action's own checks and the values it writes (a Technician, a new Slot).
     4. ONE guarded UPDATE (settle_request): only a live request changes. The lock already makes
        a second User wait, so this is the last net; if it ever changes 0 rows, we say why.
@@ -720,7 +720,7 @@ def _settle(session: Session, actor: Actor, action: BookingAction, booking_id: u
     move = MOVES[action]
     bookings = _capacity_writer(session, actor, move.permission)  # step 1
     clock = business_service.business_clock(session)
-    row = _open_request(bookings, booking_id, clock.now)  # step 2
+    row = _live_request_or_raise(bookings, booking_id, clock.now)  # step 2
     values = decide(bookings, row, clock)  # step 3
     changed = bookings.settle_request(booking_id, clock.now, {"state": move.to_state, **values})  # step 4
     session.refresh(row)  # the UPDATE ran in SQL: read the row as it is now
@@ -732,7 +732,7 @@ def _settle(session: Session, actor: Actor, action: BookingAction, booking_id: u
     return _to_out(row, clock.now, actor)
 
 
-def _open_request(bookings: BookingRepository, booking_id: uuid.UUID, now: datetime) -> Booking:
+def _live_request_or_raise(bookings: BookingRepository, booking_id: uuid.UUID, now: datetime) -> Booking:
     """The request to act on. Missing (or another Business's) -> 404. Not a LIVE request any more
     (confirmed, declined, or expired on read) -> 409 that names its state now."""
     row = bookings.get(booking_id)

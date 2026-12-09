@@ -1,13 +1,7 @@
 // Tests for BookingRequestCard (Story 6.8, FR-25, UX-DR10/21): a Customer's Booking Request in the
 // chat, with Confirm, Change and Decline. The SERVER decides which actions show (`actions`) and
 // every rule; the card shows the request, asks what it must, and shows the server's message.
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
@@ -37,10 +31,7 @@ const CARD: Card = {
   customer_phone: "+919876543210",
   problem: "Fan makes a noise",
 };
-const TWO_TECHNICIANS = [
-  ...CARD.technicians,
-  { membership_id: "t-2", email: "sita@example.com" },
-];
+const TWO_TECHNICIANS = [...CARD.technicians, { membership_id: "t-2", email: "sita@example.com" }];
 const SLOTS = {
   timezone: "Asia/Kolkata",
   slots: [{ start: "2026-11-30T06:30:00Z", end: "2026-11-30T07:30:00Z" }],
@@ -57,20 +48,14 @@ function answer(status: number, data?: unknown, error?: unknown) {
 // The card's GET answers `card`; the Change sheet's Slot GET answers SLOTS.
 function serve(card: Card | null = CARD) {
   GET.mockImplementation(((path: string) =>
-    path === "/api/v1/bookings/slots"
-      ? answer(200, SLOTS)
-      : answer(200, card)) as never);
+    path === "/api/v1/bookings/slots" ? answer(200, SLOTS) : answer(200, card)) as never);
 }
 
 const cardLoads = () =>
-  (GET.mock.calls as unknown[][]).filter(([path]) =>
-    String(path).endsWith("/booking-request"),
-  ).length;
+  (GET.mock.calls as unknown[][]).filter(([path]) => String(path).endsWith("/booking-request")).length;
 
 function renderCard() {
-  render(
-    <BookingRequestCard conversationId="chat-1" bookingState="requested" />,
-  );
+  render(<BookingRequestCard conversationId="chat-1" bookingState="requested" />);
 }
 
 beforeEach(() => {
@@ -88,21 +73,12 @@ test("shows the request", async () => {
   serve();
   renderCard();
   const card = await screen.findByRole("region", { name: "Booking Request" });
-  for (const text of [
-    "Asha",
-    "Fan repair",
-    "₹499",
-    "Mon, 30 Nov",
-    "10:00 am – 11:00 am",
-    "12 MG Road, Pune",
-  ]) {
+  for (const text of ["Asha", "Fan repair", "₹499", "Mon, 30 Nov", "10:00 am – 11:00 am", "12 MG Road, Pune"]) {
     expect(card).toHaveTextContent(text);
   }
   expect(card).toHaveTextContent("Fan makes a noise");
   expect(card).toHaveTextContent("Expires in 12 h");
-  expect(
-    within(card).getByRole("link", { name: "+919876543210" }),
-  ).toHaveAttribute("href", "tel:+919876543210");
+  expect(within(card).getByRole("link", { name: "+919876543210" })).toHaveAttribute("href", "tel:+919876543210");
   for (const name of ["Confirm", "Change", "Decline"]) {
     expect(within(card).getByRole("button", { name })).toBeInTheDocument();
   }
@@ -112,9 +88,7 @@ test("no open request: shows nothing", async () => {
   serve(null);
   renderCard();
   await waitFor(() => expect(cardLoads()).toBe(1));
-  expect(
-    screen.queryByRole("region", { name: "Booking Request" }),
-  ).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Booking Request" })).not.toBeInTheDocument();
 });
 
 test("hides actions when expired", async () => {
@@ -131,13 +105,10 @@ test("confirm with one technician posts no technician", async () => {
   renderCard();
   fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
   await waitFor(() => expect(cardLoads()).toBe(2)); // the card loads again
-  expect(POST).toHaveBeenCalledWith(
-    "/api/v1/inbox/booking-requests/{booking_id}/confirm",
-    {
-      params: { path: { booking_id: "b-1" } },
-      body: { technician_membership_id: null },
-    },
-  );
+  expect(POST).toHaveBeenCalledWith("/api/v1/inbox/booking-requests/{booking_id}/confirm", {
+    params: { path: { booking_id: "b-1" } },
+    body: { technician_membership_id: null },
+  });
   expect(screen.queryByLabelText("Technician")).not.toBeInTheDocument(); // one: no question
 });
 
@@ -166,28 +137,17 @@ test("decline needs a reason", async () => {
   expect(within(group).getAllByRole("radio")).toHaveLength(3);
   expect(within(dialog).getByLabelText("Other reason")).toBeInTheDocument();
 
-  fireEvent.click(
-    within(dialog).getByRole("button", { name: "Decline request" }),
-  );
-  expect(
-    await within(dialog).findByText("Pick or type a reason."),
-  ).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Decline request" }));
+  expect(await within(dialog).findByText("Pick or type a reason.")).toBeInTheDocument();
   expect(POST).not.toHaveBeenCalled();
 
-  fireEvent.click(
-    within(dialog).getByRole("radio", { name: "Outside our service area" }),
-  );
-  fireEvent.click(
-    within(dialog).getByRole("button", { name: "Decline request" }),
-  );
+  fireEvent.click(within(dialog).getByRole("radio", { name: "Outside our service area" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Decline request" }));
   await waitFor(() => expect(POST).toHaveBeenCalled());
-  expect(POST).toHaveBeenCalledWith(
-    "/api/v1/inbox/booking-requests/{booking_id}/decline",
-    {
-      params: { path: { booking_id: "b-1" } },
-      body: { reason: "Outside our service area" },
-    },
-  );
+  expect(POST).toHaveBeenCalledWith("/api/v1/inbox/booking-requests/{booking_id}/decline", {
+    params: { path: { booking_id: "b-1" } },
+    body: { reason: "Outside our service area" },
+  });
 });
 
 test("decline with a typed reason posts that text", async () => {
@@ -199,9 +159,7 @@ test("decline with a typed reason posts that text", async () => {
   fireEvent.change(within(dialog).getByLabelText("Other reason"), {
     target: { value: "Shop closed for Diwali" },
   });
-  fireEvent.click(
-    within(dialog).getByRole("button", { name: "Decline request" }),
-  );
+  fireEvent.click(within(dialog).getByRole("button", { name: "Decline request" }));
   await waitFor(() => expect(POST).toHaveBeenCalled());
   expect(POST.mock.calls[0][1]).toMatchObject({
     body: { reason: "Shop closed for Diwali" },
@@ -225,20 +183,15 @@ test("change posts the new time", async () => {
   fireEvent.change(within(sheet).getByLabelText("Technician"), {
     target: { value: "t-1" },
   });
-  fireEvent.click(
-    within(sheet).getByRole("button", { name: "Confirm new time" }),
-  );
+  fireEvent.click(within(sheet).getByRole("button", { name: "Confirm new time" }));
   await waitFor(() => expect(POST).toHaveBeenCalled());
-  expect(POST).toHaveBeenCalledWith(
-    "/api/v1/inbox/booking-requests/{booking_id}/change",
-    {
-      params: { path: { booking_id: "b-1" } },
-      body: {
-        starts_at: "2026-11-30T06:30:00Z",
-        technician_membership_id: "t-1",
-      },
+  expect(POST).toHaveBeenCalledWith("/api/v1/inbox/booking-requests/{booking_id}/change", {
+    params: { path: { booking_id: "b-1" } },
+    body: {
+      starts_at: "2026-11-30T06:30:00Z",
+      technician_membership_id: "t-1",
     },
-  );
+  });
 });
 
 test("shows the server message and reloads on 409", async () => {
@@ -250,9 +203,7 @@ test("shows the server message and reloads on 409", async () => {
   );
   renderCard();
   fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "This Booking is declined now.",
-  );
+  expect(await screen.findByRole("alert")).toHaveTextContent("This Booking is declined now.");
   await waitFor(() => expect(cardLoads()).toBe(2));
 });
 
@@ -267,43 +218,33 @@ test("the message stays when the reload finds no request", async () => {
   renderCard();
   fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
   serve(null);
-  await waitFor(() =>
-    expect(
-      screen.queryByRole("region", { name: "Booking Request" }),
-    ).not.toBeInTheDocument(),
-  );
-  expect(screen.getByRole("alert")).toHaveTextContent(
-    "This Booking is declined now.",
-  );
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Booking Request" })).not.toBeInTheDocument());
+  expect(screen.getByRole("alert")).toHaveTextContent("This Booking is declined now.");
 });
 
 test("an open request shows even when the chat's newest Booking is another one (review fix)", async () => {
   // Staff booked a second job in this chat ("Book a job"): the snapshot says "confirmed", but the
   // request is still open. The card must still show, or nobody can act on it before it expires.
   serve();
-  render(
-    <BookingRequestCard conversationId="chat-1" bookingState="confirmed" />,
-  );
-  expect(
-    await screen.findByRole("region", { name: "Booking Request" }),
-  ).toBeInTheDocument();
+  render(<BookingRequestCard conversationId="chat-1" bookingState="confirmed" />);
+  expect(await screen.findByRole("region", { name: "Booking Request" })).toBeInTheDocument();
 });
 
 test("change on a turned-off Service says why (review fix)", async () => {
   // The Slot list answers 404 for a turned-off Service: say so, never an empty time list.
   GET.mockImplementation(((path: string) =>
-    path === "/api/v1/bookings/slots"
-      ? answer(404)
-      : answer(200, CARD)) as never);
+    path === "/api/v1/bookings/slots" ? answer(404) : answer(200, CARD)) as never);
   renderCard();
   fireEvent.click(await screen.findByRole("button", { name: "Change" }));
   const sheet = await screen.findByRole("dialog");
-  expect(
-    await within(sheet).findByText(
-      "This Service is turned off. Confirm or decline instead.",
-    ),
-  ).toBeInTheDocument();
-  expect(
-    within(sheet).queryByRole("button", { name: "Confirm new time" }),
-  ).not.toBeInTheDocument();
+  expect(await within(sheet).findByText("This Service is turned off. Confirm or decline instead.")).toBeInTheDocument();
+  expect(within(sheet).queryByRole("button", { name: "Confirm new time" })).not.toBeInTheDocument();
+});
+
+test("Confirm has the button-action look: a pill with a hidden circle icon (DESIGN.md)", async () => {
+  serve();
+  renderCard();
+  const confirm = await screen.findByRole("button", { name: "Confirm" });
+  expect(confirm).toHaveClass("rounded-full");
+  expect(confirm.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
 });

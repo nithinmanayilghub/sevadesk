@@ -48,21 +48,14 @@ export function ConversationNotFound() {
   return (
     <div className="flex flex-col items-start gap-3">
       <p>This conversation was not found.</p>
-      <Link
-        href="/app/inbox"
-        className="inline-flex min-h-11 items-center font-medium underline"
-      >
+      <Link href="/app/inbox" className="inline-flex min-h-11 items-center font-medium underline">
         Back to Inbox
       </Link>
     </div>
   );
 }
 
-export function ConversationView({
-  conversationId,
-}: {
-  conversationId: string;
-}) {
+export function ConversationView({ conversationId }: { conversationId: string }) {
   const path = { conversation_id: conversationId };
   const [showHint, setShowHint] = useState(() => !hintSeen()); // the composer only shows after load
   const [busy, setBusy] = useState(false);
@@ -76,9 +69,7 @@ export function ConversationView({
             params: { path, query: { cursor } },
             signal,
           })
-        : api.GET("/api/v1/inbox/conversations/{conversation_id}/messages", {
-            params: { path },
-          }),
+        : api.GET("/api/v1/inbox/conversations/{conversation_id}/messages", { params: { path } }),
     post: (body, clientMessageId) =>
       api.POST("/api/v1/inbox/conversations/{conversation_id}/messages", {
         params: { path },
@@ -99,14 +90,8 @@ export function ConversationView({
     try {
       const { data } =
         to === "take-over"
-          ? await api.POST(
-              "/api/v1/inbox/conversations/{conversation_id}/take-over",
-              { params: { path } },
-            )
-          : await api.POST(
-              "/api/v1/inbox/conversations/{conversation_id}/give-back",
-              { params: { path } },
-            );
+          ? await api.POST("/api/v1/inbox/conversations/{conversation_id}/take-over", { params: { path } })
+          : await api.POST("/api/v1/inbox/conversations/{conversation_id}/give-back", { params: { path } });
       if (data) thread.setConversationState(data.state);
       else setBarFailed(true);
     } catch {
@@ -122,10 +107,7 @@ export function ConversationView({
   const conversationState = thread.data?.snapshot?.conversation_state;
 
   return (
-    <section
-      aria-labelledby="conversation-heading"
-      className="flex flex-col gap-4"
-    >
+    <section aria-labelledby="conversation-heading" className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-2">
         <h2 id="conversation-heading" className="text-lg font-semibold">
           Conversation
@@ -143,8 +125,7 @@ export function ConversationView({
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-2">
         <p role="status" aria-label="Who replies" className="text-sm">
           {conversationState === "agent" && "Agent is replying"}
-          {conversationState === "handoff" &&
-            "You are replying. The Agent is paused."}
+          {conversationState === "handoff" && "You are replying. The Agent is paused."}
         </p>
         {(conversationState === "agent" || conversationState === "handoff") && (
           // aria-disabled, not disabled: a disabled button loses keyboard focus.
@@ -152,25 +133,16 @@ export function ConversationView({
             type="button"
             className={`${PILL_BUTTON} min-h-11`}
             aria-disabled={busy}
-            onClick={() =>
-              void flip(
-                conversationState === "agent" ? "take-over" : "give-back",
-              )
-            }
+            onClick={() => void flip(conversationState === "agent" ? "take-over" : "give-back")}
           >
             {conversationState === "agent" ? "Take over" : "Give back to Agent"}
           </button>
         )}
       </div>
-      {barFailed && (
-        <p role="alert">Could not change who replies. Try again.</p>
-      )}
+      {barFailed && <p role="alert">Could not change who replies. Try again.</p>}
 
       {/* The open Booking Request, if any (Story 6.8): loads again when the snapshot's Booking state changes. */}
-      <BookingRequestCard
-        conversationId={conversationId}
-        bookingState={thread.data?.snapshot?.booking_state}
-      />
+      <BookingRequestCard conversationId={conversationId} bookingState={thread.data?.snapshot?.booking_state} />
 
       <p role="status" className="text-sm text-muted-foreground">
         {thread.reconnecting ? "Reconnecting…" : ""}
@@ -186,23 +158,13 @@ export function ConversationView({
               label={authorLabel(entry.message.author_type, TEAM)}
             />
           ) : (
-            <SentBubble
-              key={entry.item.clientMessageId}
-              item={entry.item}
-              authorType="user"
-              label={TEAM}
-              onRetry={thread.retry}
-            />
+            <SentBubble key={entry.item.clientMessageId} item={entry.item} authorType="user" label={TEAM} onRetry={thread.retry} />
           ),
         )}
       </ol>
 
       {thread.status === "loading" && (
-        <div
-          aria-busy="true"
-          aria-label="Loading conversation"
-          className="h-24 animate-pulse rounded-xl bg-muted"
-        />
+        <div aria-busy="true" aria-label="Loading conversation" className="h-24 animate-pulse rounded-xl bg-muted" />
       )}
 
       {thread.status === "ready" && (
@@ -211,11 +173,7 @@ export function ConversationView({
           label="Reply"
           placeholder="Type a reply…"
           onSend={thread.send}
-          hint={
-            showHint && conversationState === "agent"
-              ? "Your reply pauses the Agent."
-              : undefined
-          }
+          hint={showHint && conversationState === "agent" ? "Your reply pauses the Agent." : undefined}
         />
       )}
     </section>
