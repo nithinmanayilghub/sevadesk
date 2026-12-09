@@ -36,6 +36,7 @@ from app.modules.accounts import service as accounts_service
 from app.modules.accounts.schemas import Actor, Permission
 from app.modules.bookings import service as bookings_service
 from app.modules.bookings.schemas import (
+    BookingBadge,
     BookingFor,
     BookingOut,
     CalendarOut,
@@ -633,9 +634,9 @@ class InvalidCursor(AppError):
         super().__init__(code="invalid_cursor", message="This list is out of date. Reload the page.", status_code=422)
 
 
-def _row(conversation: Conversation, newest: Message, booking_request: bool) -> InboxRow:
+def _row(conversation: Conversation, newest: Message, booking_badge: BookingBadge | None) -> InboxRow:
     return InboxRow(
-        booking_request=booking_request,
+        booking_badge=booking_badge,
         conversation_id=conversation.id,
         state=conversation.state,
         last_message_preview=preview(newest.body),
@@ -664,10 +665,10 @@ def list_inbox(session: Session, actor: Actor, cursor: str | None, limit: int) -
             pinned=last.state == "handoff", last_message_at=last.last_message_at, conversation_id=last.id
         ).format()
     facts = business_service.inbox_facts(session)
-    # The "Booking Request" badge (Story 6.8): one query for the whole page, derived on read.
-    with_request = bookings_service.chats_with_open_request(session, {conversation.id for conversation, _ in shown})
+    # The Booking pill (Stories 6.8, 6.9): one call for the whole page, derived on read.
+    badges = bookings_service.chat_request_badges(session, {conversation.id for conversation, _ in shown})
     return InboxPage(
-        conversations=[_row(conversation, newest, conversation.id in with_request) for conversation, newest in shown],
+        conversations=[_row(conversation, newest, badges.get(conversation.id)) for conversation, newest in shown],
         next_cursor=next_cursor,
         chat_slug=facts.chat_slug,
         timezone=facts.timezone,

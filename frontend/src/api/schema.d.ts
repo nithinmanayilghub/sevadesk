@@ -931,6 +931,8 @@ export interface components {
             reply_pending: boolean;
             /** Booking State */
             booking_state: ("requested" | "confirmed" | "declined" | "expired" | "completed" | "cancelled") | null;
+            /** Booking Expires At */
+            booking_expires_at: string | null;
         };
         /**
          * ChipRef
@@ -1125,8 +1127,8 @@ export interface components {
              * Format: date-time
              */
             last_message_at: string;
-            /** Booking Request */
-            booking_request: boolean;
+            /** Booking Badge */
+            booking_badge: ("requested" | "expired") | null;
         };
         /**
          * InviteCreated

@@ -44,7 +44,12 @@ def test_first_poll_returns_all_and_a_cursor(client, shop):
     answer = poll(client, shop.slug)
     assert answer["changed"] is True
     assert seqs(answer) == [1, 2]
-    assert answer["snapshot"] == {"conversation_state": "agent", "reply_pending": True, "booking_state": None}
+    assert answer["snapshot"] == {
+        "conversation_state": "agent",
+        "reply_pending": True,
+        "booking_state": None,
+        "booking_expires_at": None,
+    }
     assert answer["cursor"] is not None
 
 
@@ -304,3 +309,20 @@ def test_snapshot_has_booking_state(make_client, sign_up_owner, monkeypatch):
     after = poll(customer, slug, first["cursor"])
     assert after["changed"] is True
     assert after["snapshot"]["booking_state"] == "requested"
+    # Story 6.9: with an open request, the snapshot also says WHEN it expires (UTC, 12 h after
+    # NOW), so the Chat Page can flip to "Not confirmed…" by itself, without a new poll.
+    assert after["snapshot"]["booking_expires_at"] == "2026-11-30T06:30:00Z"
+
+    # Once it is confirmed, there is no expiry to show.
+    from tests.integration.booking_helpers import owner_actor
+
+    from app.core.tenancy import tenant_scope
+    from app.modules.bookings import service as bookings_service
+    from app.modules.bookings.models import Booking
+
+    with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
+        booking_id = session.scalars(select(Booking.id).where(Booking.conversation_id == chat)).one()
+        bookings_service.confirm_request(session, owner_actor(business_id), booking_id, None)
+    confirmed = poll(customer, slug, after["cursor"])
+    assert confirmed["snapshot"]["booking_state"] == "confirmed"
+    assert confirmed["snapshot"]["booking_expires_at"] is None

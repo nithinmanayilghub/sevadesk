@@ -74,7 +74,12 @@ def test_poll_after_fallback_stops_still_working(make_client, sign_up_owner):
     with tenant_scope(business_id), Session(get_engine()) as session, session.begin():
         assert service.save_fallback_reply(session, conversation_id, 1, "ai_failed") is not None
     answer = poll(customer, slug)
-    assert answer["snapshot"] == {"conversation_state": "handoff", "reply_pending": False, "booking_state": None}
+    assert answer["snapshot"] == {
+        "conversation_state": "handoff",
+        "reply_pending": False,
+        "booking_state": None,
+        "booking_expires_at": None,
+    }
     assert [(m["author_type"], m["body"]) for m in answer["messages"]][-1] == ("system", FR22)
 
 

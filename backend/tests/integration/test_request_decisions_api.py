@@ -187,9 +187,9 @@ def test_inbox_row_badge(asked, make_client):
     # Behaviour: the Inbox row of a chat with an open request says so; other rows do not.
     post(make_client(), asked.slug, "Another visitor")
     rows = asked.owner.get("/api/v1/inbox/conversations").json()["conversations"]
-    badges = {row["conversation_id"]: row["booking_request"] for row in rows}
-    assert badges.pop(str(asked.chat)) is True
-    assert list(badges.values()) == [False]
+    badges = {row["conversation_id"]: row["booking_badge"] for row in rows}
+    assert badges.pop(str(asked.chat)) == "requested"
+    assert list(badges.values()) == [None]
 
 
 def test_decision_lines_hide_the_time_from_the_ai(asked):

@@ -4044,13 +4044,26 @@
               }
             ],
             "title": "Booking State"
+          },
+          "booking_expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booking Expires At"
           }
         },
         "type": "object",
         "required": [
           "conversation_state",
           "reply_pending",
-          "booking_state"
+          "booking_state",
+          "booking_expires_at"
         ],
         "title": "ChatSnapshot",
         "description": "The Conversation's state now: who has it, whether a reply is owed (6.1), its Booking (6.6, AD-7)."
@@ -4456,9 +4469,20 @@
             "format": "date-time",
             "title": "Last Message At"
           },
-          "booking_request": {
-            "type": "boolean",
-            "title": "Booking Request"
+          "booking_badge": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "requested",
+                  "expired"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booking Badge"
           }
         },
         "type": "object",
@@ -4467,7 +4491,7 @@
           "state",
           "last_message_preview",
           "last_message_at",
-          "booking_request"
+          "booking_badge"
         ],
         "title": "InboxRow",
         "description": "One Conversation in the Inbox list. No name or phone yet: no story has collected them."

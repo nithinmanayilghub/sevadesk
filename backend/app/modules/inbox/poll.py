@@ -96,6 +96,8 @@ def poll_conversation(session: Session, conversation: Conversation | None, after
     # reply. The page then polls fast once more and gets both right.
     pending = service.reply_pending(conversation.state, messages.newest_seqs(conversation.id))
     rows = messages.list_after(conversation.id, after_seq)
+    # Read after the version too: a Request that commits later bumps it, so the next poll reads again.
+    booking = bookings_service.chat_booking(session, conversation.id)
     # The newest seq we really send. Not conversation.last_seq: that was read by an earlier
     # query and can be older than a row this query saw (each query sees the newest commits).
     # min(): a forged, too-high after_seq comes back down, so new Messages are never hidden.
@@ -106,8 +108,8 @@ def poll_conversation(session: Session, conversation: Conversation | None, after
         snapshot=ChatSnapshot(
             conversation_state=conversation.state,
             reply_pending=pending,
-            # Read after the version too: a Request that commits later bumps it, so the next poll reads again.
-            booking_state=bookings_service.chat_booking_state(session, conversation.id),
+            booking_state=None if booking is None else booking.state,
+            booking_expires_at=None if booking is None else booking.expires_at,
         ),
         cursor=ChatCursor(business_id=business_id, after_seq=next_seq, version=version).format(),
     )

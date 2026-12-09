@@ -13,9 +13,10 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from tests.integration.booking_helpers import HOUR, MON_10, NOW, book, fixed_clock, make_shop  # noqa: F401
-from tests.integration.test_booking_requests import ready_chat, request
+from tests.integration.test_booking_requests import ready_chat, request, sql
 from tests.integration.test_booking_versions import _version
-from tests.integration.test_price_quotes import move_clock
+from tests.integration.test_inbox_list import page
+from tests.integration.test_price_quotes import accept, move_clock, quote
 
 from app.core.db import get_engine
 from app.core.tenancy import SystemScopeRequired
@@ -107,6 +108,34 @@ def test_due_businesses_lists_each_business_once(sign_up_owner, monkeypatch):
     assert {business_a, business_b} <= set(result)
     assert business_c not in result
     assert len(result) == len(set(result))
+
+
+def test_inbox_badge_requested_expired_or_none(sign_up_owner, monkeypatch):
+    # Behaviour: each Inbox row says "requested" (open request), "expired" (its newest Booking
+    # expired: swept or not yet), or nothing. A new request after an expired one says "requested".
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    swept, _ = chat_request(business_id, service_id, MON_10 + timedelta(days=1))
+    unswept, _ = chat_request(business_id, service_id, MON_10 + timedelta(days=2))
+    asks_again, _ = chat_request(business_id, service_id, MON_10 + timedelta(days=3))
+    nothing, _ = ready_chat(business_id, service_id)
+    move_clock(monkeypatch, DUE)
+    sql("UPDATE bookings SET state = 'expired' WHERE conversation_id = :c", c=swept)  # as the sweep would
+    second = quote(business_id, asks_again, service_id).quote_id
+    assert accept(business_id, asks_again, second)
+    request(business_id, asks_again, second, MON_10 + timedelta(days=4))
+    move_clock(monkeypatch, NOW + timedelta(hours=14))
+    open_one, _ = chat_request(business_id, service_id, MON_10 + timedelta(days=5))
+
+    rows = page(owner)["conversations"]
+
+    badges = {uuid.UUID(row["conversation_id"]): row["booking_badge"] for row in rows}
+    assert badges == {
+        swept: "expired",
+        unswept: "expired",
+        asks_again: "requested",
+        nothing: None,
+        open_one: "requested",
+    }
 
 
 def test_due_query_needs_system_scope():
