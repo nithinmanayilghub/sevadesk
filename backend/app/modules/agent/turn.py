@@ -5,7 +5,11 @@
 #                        A tool call? Code runs it (tools.run_tool).
 #   AI call 2 (speak) -> tools OFF. It sees the tool's REAL result and the new step, and writes
 #                        the reply. So the reply can never claim a save that failed.
-# At most 1 tool call and 2 AI calls today; Story 6.7 adds one rewrite call (3 in all, AR-12).
+#   Post-check        -> code checks the reply text (guardrails.check_reply, Story 6.7, AD-8): no
+#                        money, time, or date. A failed draft gets ONE rewrite call: tools off, the
+#                        same tool result (the tool is NOT run again), plus the rewrite note. A
+#                        rewrite that fails too ends the turn: guardrail, a person takes over.
+# At most 1 tool call and 3 AI calls (act, speak, rewrite; AR-12). Usually 1 or 2.
 # Each AI call counts against the daily cap and the monthly wallet (metered_reply).
 #
 # Code, not the AI, decides the step, the tools, and the chips: the turn asks the BookingFlow
@@ -28,10 +32,10 @@ from dataclasses import dataclass
 from app.modules.agent.ai import AIModel, AIReply, ToolStep
 from app.modules.agent.context import TurnFacts, system_prompt
 from app.modules.agent.flow import BookingFlow, Step
-from app.modules.agent.guardrails import other_script
+from app.modules.agent.guardrails import check_reply, other_script
 from app.modules.agent.metered import NoAIReply, metered_reply
 from app.modules.agent.pricing import cost_micro_usd
-from app.modules.agent.prompts import REPLY_PROMPT
+from app.modules.agent.prompts import REPLY_PROMPT, REWRITE_PROMPT
 from app.modules.agent.settle import settle_tap
 from app.modules.agent.tools import TOOLS, handoff_reason, run_tool, tools_for
 from app.modules.inbox.schemas import ChatAction
@@ -89,12 +93,15 @@ def run_turn(
         return TurnResult(settled.fixed_text, flow.chips())
     tools = tools_for(flow.allowed_tools)
 
-    def call(current: BookingFlow, steps: list[ToolStep], may_call_tools: bool) -> AIReply:
+    def call(current: BookingFlow, steps: list[ToolStep], may_call_tools: bool, rewrite: bool = False) -> AIReply:
+        system = system_prompt(facts, current)
+        if rewrite:  # the post-check failed: the same prompt, plus the rewrite note
+            system += "\n\n" + REWRITE_PROMPT.template
         ai_reply = metered_reply(
             ai,
             business_id,
-            REPLY_PROMPT.version,
-            system_prompt(facts, current),
+            REWRITE_PROMPT.version if rewrite else REPLY_PROMPT.version,
+            system,
             facts.turns,
             turn_deadline,
             tools=tools,
@@ -105,12 +112,26 @@ def run_turn(
         record.cost_micro_usd += cost_micro_usd(ai.model_id, ai_reply.input_tokens, ai_reply.output_tokens)
         return ai_reply
 
+    def finish(current: BookingFlow, steps: list[ToolStep], text: str) -> TurnResult:
+        """The post-check (AD-8), on every AI-written reply. A failed draft gets ONE rewrite: tools
+        off, the same steps (the tool's real result; the tool is NOT run again). Never logs text."""
+        failure = check_reply(text)
+        if failure is None:
+            return TurnResult(text.strip(), current.chips())
+        record.post_check = failure
+        again = call(current, steps, False, rewrite=True)
+        if again.tool_call is not None:
+            raise NoAIReply("ai_failed")  # tools are off for the rewrite
+        if check_reply(again.text) is not None:
+            raise NoAIReply("guardrail")  # failed twice: a person takes over, with the Handoff copy
+        return TurnResult(again.text.strip(), current.chips())
+
     # AI call 1: act.
     may_call_tools = turn_deadline - time.monotonic() > FINAL_RESERVE_SECONDS
     acted = call(flow, [], may_call_tools)
     if acted.tool_call is None:
         # Never blank: metered_reply raises for a reply with no text and no tool call.
-        return TurnResult(acted.text.strip(), flow.chips())
+        return finish(flow, [], acted.text)
     if not may_call_tools:
         # The adapters refuse this too. Checked here as well, so the limit never depends on every
         # adapter getting it right.
@@ -133,4 +154,4 @@ def run_turn(
     spoken = call(flow, [outcome.step], False)
     if spoken.tool_call is not None:
         raise NoAIReply("ai_failed")  # a second tool call: never run (at most 1 per turn)
-    return TurnResult(spoken.text.strip(), flow.chips())
+    return finish(flow, [outcome.step], spoken.text)

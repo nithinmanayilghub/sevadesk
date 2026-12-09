@@ -1,0 +1,1 @@
+Your last draft broke the Facts rule: it had a number, an amount, a time, or a date. Write your reply again with the same meaning. Use no digits, no amounts, no times, and no dates, in any script or in words. The buttons show them.

@@ -36,8 +36,17 @@ MESSAGE_OVERHEAD_TOKENS = 1_000
 
 # Why there is no reply. inbox turns each one into the FR-22 copy or the Handoff copy
 # (inbox.service.HANDOFF_COPY_REASONS). chat_limit is decided in reply.py, once per turn.
+# guardrail: a draft and its one rewrite both failed the post-check (turn.py, Story 6.7).
 NoReplyReason = Literal[
-    "deadline", "daily_cap", "monthly_budget", "chat_limit", "cap_unavailable", "ai_failed", "tool_failed", "hand_off"
+    "deadline",
+    "daily_cap",
+    "monthly_budget",
+    "chat_limit",
+    "cap_unavailable",
+    "ai_failed",
+    "tool_failed",
+    "hand_off",
+    "guardrail",
 ]
 
 
