@@ -54,6 +54,7 @@ from app.modules.bookings.schemas import (
     BookingFor,
     BookingOptionsOut,
     BookingOut,
+    BookingRequestOut,
     CalendarBooking,
     CalendarOut,
     CalendarView,
@@ -741,3 +742,42 @@ def _open_request(bookings: BookingRepository, booking_id: uuid.UUID, now: datet
     if state != "requested":
         raise BookingStateChanged(state)
     return row
+
+
+def open_request_for_chat(session: Session, actor: Actor, conversation_id: uuid.UUID) -> BookingRequestOut | None:
+    """The chat's open Booking Request for the card (Story 6.8, UX-DR10), or None.
+
+    Role check first (Owner and Staff). Read only: no lock. The caller (inbox) has already
+    checked that the chat is this Business's (404 otherwise)."""
+    accounts_service.require_roles(actor, Permission.USE_INBOX_AND_BOOKINGS)
+    clock = business_service.business_clock(session)
+    row = BookingRepository(session).open_request_for_chat(conversation_id, clock.now)
+    if row is None:
+        return None
+    # The database says every request has an expiry (request_has_expiry): only for the type checker.
+    assert row.expires_at is not None
+    status = status_of(row, clock.now, accounts_service.permissions_for(actor.roles))
+    return BookingRequestOut(
+        booking_id=row.id,
+        customer_id=row.customer_id,
+        service_id=row.service_id,
+        # service_names includes Services turned off since; the foreign key says it exists.
+        service_name=business_service.service_names(session, {row.service_id})[row.service_id],
+        price_paise=row.price_paise,
+        starts_at=row.starts_at,
+        ends_at=row.ends_at,
+        expires_at=row.expires_at,
+        address=row.address,
+        timezone=clock.timezone,
+        actions=list(status.actions),
+        technicians=accounts_service.active_technicians(session),
+    )
+
+
+def chats_with_open_request(session: Session, conversation_ids: set[uuid.UUID]) -> set[uuid.UUID]:
+    """Which of these chats have an open Booking Request: the Inbox badge (Story 6.8, AD-10:
+    derived, never stored). No Role check: the caller (inbox.list_inbox) checked it."""
+    if not conversation_ids:
+        return set()
+    now = business_service.business_clock(session).now
+    return BookingRepository(session).chats_with_open_request(conversation_ids, now)

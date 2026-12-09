@@ -21,7 +21,7 @@ from tests.integration.booking_helpers import (  # noqa: F401
     owner_actor,
 )
 from tests.integration.conftest import membership_of, set_owner_roles
-from tests.integration.test_booking_requests import ready_chat, request, sql
+from tests.integration.test_booking_requests import ADDRESS, ready_chat, request, sql
 from tests.integration.test_price_quotes import move_clock
 
 from app.core.db import get_engine
@@ -228,3 +228,66 @@ def test_expired_request_cannot_be_changed_or_declined(shop, monkeypatch):
     with pytest.raises(BookingStateChanged):
         change(business_id, booking_id, MON_10 + timedelta(days=1, hours=2))
     assert row_of(booking_id).state == "requested"
+
+
+# ---------------------------------------------------------------- reads for the card and the badge
+
+
+def card(business_id, chat):
+    return run(business_id, bookings_service.open_request_for_chat, chat)
+
+
+def badge_ids(business_id, chats) -> set:
+    with Session(get_engine()) as session, tenant_scope(business_id):
+        return bookings_service.chats_with_open_request(session, set(chats))
+
+
+def test_card_shows_the_open_request(shop):
+    # Behaviour: the card gets every fact Staff need to decide, plus what they may do.
+    business_id, service_id = shop
+    chat, quote_id = ready_chat(business_id, service_id)
+    booking_id = request(business_id, chat, quote_id).booking_id
+    out = card(business_id, chat)
+    assert out.booking_id == booking_id
+    assert (out.service_name, out.price_paise, out.address) == ("Fan repair", 49900, ADDRESS)
+    assert (out.starts_at, out.ends_at) == (MON_10, MON_10 + HOUR)
+    assert out.expires_at == NOW + timedelta(hours=12)
+    assert out.timezone == "Asia/Kolkata"
+    assert out.actions == ["confirm", "change", "decline"]
+    assert [t.membership_id for t in out.technicians] == [membership_of(business_id)]
+
+
+def test_card_is_none_without_open_request(shop, monkeypatch):
+    # Behaviour: no request, a declined one, or an expired one -> no card.
+    business_id, service_id = shop
+    chat, quote_id = ready_chat(business_id, service_id)
+    assert card(business_id, chat) is None
+    booking_id = request(business_id, chat, quote_id).booking_id
+    decline(business_id, booking_id)
+    assert card(business_id, chat) is None
+    other_chat, other_quote = ready_chat(business_id, service_id)
+    request(business_id, other_chat, other_quote, MON_10 + timedelta(days=1))
+    move_clock(monkeypatch, NOW + timedelta(hours=12))
+    assert card(business_id, other_chat) is None
+
+
+def test_card_survives_a_later_manual_booking(shop):
+    # Behaviour: a job booked by hand on the same chat later does not hide the open request.
+    business_id, service_id = shop
+    chat, quote_id = ready_chat(business_id, service_id)
+    booking_id = request(business_id, chat, quote_id).booking_id
+    later = book(business_id, service_id, MON_10 + 3 * HOUR, "confirmed")
+    sql("UPDATE bookings SET conversation_id = :c WHERE id = :b", c=chat, b=later)
+    assert card(business_id, chat).booking_id == booking_id
+
+
+def test_badge_ids(shop, monkeypatch):
+    # Behaviour: only chats with a LIVE request get the badge (same rule as the card).
+    business_id, service_id = shop
+    with_request, quote_id = ready_chat(business_id, service_id)
+    request(business_id, with_request, quote_id, MON_10 + timedelta(days=1))
+    without, _ = ready_chat(business_id, service_id)
+    assert badge_ids(business_id, [with_request, without]) == {with_request}
+    assert badge_ids(business_id, []) == set()
+    move_clock(monkeypatch, NOW + timedelta(hours=12))
+    assert badge_ids(business_id, [with_request, without]) == set()

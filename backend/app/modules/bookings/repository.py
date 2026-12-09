@@ -1,9 +1,10 @@
 # Database access for the bookings table (story 5.1). A tenant repository: the base adds
 # "WHERE business_id = <current Business>" to every query (AD-3).
 import uuid
+from collections.abc import Collection
 from datetime import datetime
 
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, and_, func, select
 
 from app.core.repository import TenantRepository
 from app.core.tenancy import current_business_id
@@ -13,6 +14,12 @@ from app.modules.bookings.status import is_live  # THE live rule lives in status
 # The first number of the capacity lock's two-number key. Any fixed number works: it keeps our
 # lock apart from any other advisory lock the app may take later (story 5.2, AD-9).
 BOOKINGS_LOCK_NAMESPACE = 1001
+
+
+def _open_request(now: datetime) -> ColumnElement[bool]:
+    """An OPEN Booking Request: requested and not expired yet (AD-9: expiry is worked out on read).
+    The anti-hoarding counts, the card and the badge all use this one rule."""
+    return and_(Booking.state == "requested", Booking.expires_at > now)
 
 
 class BookingRepository(TenantRepository[Booking]):
@@ -101,8 +108,23 @@ class BookingRepository(TenantRepository[Booking]):
 
         Open = state 'requested' and not expired yet. A confirmed job is no longer a request,
         and an expired one holds nothing, so neither counts."""
-        query = self._select().where(Booking.state == "requested", Booking.expires_at > now, where)
+        query = self._select().where(_open_request(now), where)
         return self.session.scalar(query.with_only_columns(func.count(), maintain_column_froms=True))
+
+    def open_request_for_chat(self, conversation_id: uuid.UUID, now: datetime) -> Booking | None:
+        """The chat's OPEN request, or None (Story 6.8: the Booking Request card).
+
+        Not "the chat's newest Booking": a job booked by hand later must not hide the request.
+        At most one exists (MAX_OPEN_REQUESTS_PER_CHAT); newest first just in case."""
+        query = self._select().where(_open_request(now), Booking.conversation_id == conversation_id)
+        return self.session.scalars(query.order_by(Booking.id.desc()).limit(1)).first()
+
+    def chats_with_open_request(self, conversation_ids: Collection[uuid.UUID], now: datetime) -> set[uuid.UUID]:
+        """Which of these chats have an OPEN request (Story 6.8: the Inbox badge). One query.
+
+        The SAME rule as the card (_open_request), so a badge and a card always agree."""
+        query = self._select().where(_open_request(now), Booking.conversation_id.in_(conversation_ids))
+        return set(self.session.scalars(query.with_only_columns(Booking.conversation_id).distinct()))
 
     def newest_for_chat(self, conversation_id: uuid.UUID) -> Booking | None:
         """The chat's newest Booking, any state (Story 6.6). uuid7 ids grow with time."""
