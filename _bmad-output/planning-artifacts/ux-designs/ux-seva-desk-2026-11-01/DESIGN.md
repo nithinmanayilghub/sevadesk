@@ -135,7 +135,7 @@ This section wins over the older values below where they differ. Code: `frontend
 - **Green stays "done or confirmed"** (`brand` #047857). Amber "requested" is now #9A4506 (5.6:1 on cream).
 - **Type:** Instrument Serif (one weight, 400) for display and every `h1`/`h2`, with no faked bold. Inter stays for body and UI. The Chat Page keeps its headings in Inter, so it never downloads the serif (NFR-6, 200 KB).
 - **Main action:** an espresso pill with an ember icon tile ("Start free").
-- **Landing photos:** real photos of Indian trade work, free under the Unsplash License, credited in the footer. Each photo is used once. They live in `frontend/public/images/landing/` and `next/image` serves resized WebP copies.
+- **Landing photos:** real photos of Indian trade work, free under the Unsplash License (no credit needed, so the page shows none). Each photo is used once, and each one shows the product's use: a customer messaging from home, or trade work. They live in `frontend/public/images/landing/` and `next/image` serves resized WebP copies.
 - **Gestalt rules on the landing page:** figure/ground (cream panels and espresso bands take turns), common region (one rounded panel per group), proximity (small gaps inside a group, large between groups), similarity (one pill style for every main action; green only for "done"), continuity (the three booking steps on one line), closure (the cut-off footer word).
 - Glass panels and the grain texture are retired.
 

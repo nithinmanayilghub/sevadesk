@@ -207,12 +207,12 @@ function HowItWorks() {
     >
       <div className="flex flex-col gap-4">
         <Photo
-          src="customer-phone.jpg"
-          alt="A man on a stool outside a blue shopfront in Mumbai types a message on his phone"
+          src="customer-at-home.jpg"
+          alt="A woman in a pink sari sits at home and types a message on her phone"
           sizes="(min-width: 1024px) 22vw, 90vw"
-          className="aspect-[4/3]"
+          className="aspect-[4/5] [&_img]:object-[center_65%]"
         />
-        <p className="font-heading text-2xl leading-tight">Your customers already live on their phones.</p>
+        <p className="font-heading text-2xl leading-tight">Your customers message you from home, any time of day.</p>
       </div>
 
       <div className="flex flex-col items-center gap-8 text-center">
@@ -381,10 +381,7 @@ function Footer() {
           ]}
         />
       </div>
-      <p className="mt-10 border-t border-border py-5 text-xs text-muted-foreground">
-        Photos by Shubham Nayak, bhagya laxmi, Timur Shakerzianov, Muhammed Faizan Hussain, atelierbyvineeth and Barn
-        Images on Unsplash.
-      </p>
+      <div className="mt-10 border-t border-border" />
       {/* Closure: the giant word is cut at the bottom; the eye fills in the rest. */}
       <p
         aria-hidden
