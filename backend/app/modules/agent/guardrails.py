@@ -12,7 +12,8 @@
 # The trade-off: a false alarm costs one more AI call (the rewrite), then a Handoff. A missed
 # amount or date is a promise the Business may not keep. So the lists below lean strict, but they
 # skip very common words with a second meaning ("may", Hinglish "saath" = with, "do" = give,
-# "bees" = the insects, "rupay" = the RuPay card).
+# "bees" = the insects). "rupay" stays: it is a Hinglish spelling of rupees, and a missed amount
+# costs more than a rare false alarm on the RuPay card.
 import re
 import unicodedata
 from typing import Literal
@@ -42,6 +43,7 @@ _MONEY = re.compile(
         "rupees",
         "rupaye",
         "rupaiye",
+        "rupay",
         "रुपये",
         "रुपए",
         "रुपया",
@@ -87,6 +89,34 @@ _MONEY = re.compile(
         "सत्तर",
         "अस्सी",
         "नब्बे",
+        # teens: an amount too ("fifteen")
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+        "gyarah",
+        "barah",
+        "terah",
+        "chaudah",
+        "pandrah",
+        "solah",
+        "satrah",
+        "atharah",
+        "unnis",
+        "ग्यारह",
+        "बारह",
+        "तेरह",
+        "चौदह",
+        "पंद्रह",
+        "सोलह",
+        "सत्रह",
+        "अठारह",
+        "उन्नीस",
     )  # fmt: skip
 )
 

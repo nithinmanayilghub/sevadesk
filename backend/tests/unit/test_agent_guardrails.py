@@ -106,10 +106,10 @@ def test_check_reply_rejects_part_of_day_and_week_words(text, failure):
 
 @pytest.mark.parametrize(
     "text",
-    ["Good morning! What is your name?", "Good evening, Asha.", "We handle bees and wasps.", "Can you pay by RuPay?"],
+    ["Good morning! What is your name?", "Good evening, Asha.", "We handle bees and wasps."],
 )
 def test_greetings_and_lookalike_words_pass(text):
-    # Regression (Story 6.7 review): a greeting, pests ("bees"), and a card name ("RuPay") are not promises.
+    # Regression (Story 6.7 review): a greeting and pests ("bees") are not promises.
     assert check_reply(text) is None
 
 
@@ -118,3 +118,13 @@ def test_the_business_service_names_may_hold_digits():
     names = ("2BHK deep clean",)
     assert check_reply("Do you need the 2BHK Deep Clean?", allowed=names) is None
     assert check_reply("The 2BHK deep clean costs 499.", allowed=names) == "digit"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["paanch rupay lagenge", "It costs fifteen.", "pandrah sau", "सत्रह", "unnis only"],
+)
+def test_check_reply_rejects_rupay_and_teen_numbers(text):
+    # Regression (Story 6.7 spec review): "rupay" is a Hinglish spelling of rupees, and a teen
+    # number is an amount ("fifteen"). A missed amount is a promise; a false alarm only costs a Handoff.
+    assert check_reply(text) == "money"
