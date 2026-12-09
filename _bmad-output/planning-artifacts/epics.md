@@ -1361,6 +1361,8 @@ So that the Customer gets an answer fast.
 
 **Notes for later stories (from Story 6.8):** a decision is told to the Customer as a `system` Message (the AI sees only a neutral line, never the time). A decision ends a pending Agent reply (accepted limit). `InboxRow.booking_request` is a bool, so Story 6.9's "Expired" badge needs its own field. The Calendar sheet and the Dashboard do not show the card yet (UX-DR10 names both): Confirm, Change and Decline live on the card in the chat.
 
+**Notes for later stories (from Story 6.9):** the hourly sweep lives in `bookings/expiry.py`: one audited cross-tenant read (`system_scope("expiry_sweep")`), then one `expire_requests` job per Business. It is NOT a capacity write (an overdue request is already not live), so it takes no capacity lock; the guarded UPDATE alone wins the race with a Confirm. `status.is_expired` is the one SQL rule for "overdue, not swept". The Chat Page flips to the Expired copy at `snapshot.booking_expires_at` by itself (a "no change" poll never reads Postgres). The Inbox "Expired" badge follows the chat's NEWEST Booking: a phone-in Booking has no chat, so it does not clear it; a new request from the chat does. The Chat Page bundle is 204,708 of 204,800 bytes: the next Chat Page change needs room first.
+
 ### Story 6.9: Booking Requests expire after 12 hours
 
 As a Customer,
