@@ -296,3 +296,11 @@ Plain-word meanings. Newest terms at the bottom.
 - **Recount** - Checking again, while holding the lock, that a time is still free just before writing the Booking. A list shown earlier may be stale.
 - **Callback** - A function you give to other code so that it can call it at the right moment. `create_request` calls inbox's chat-lock step after it takes the capacity lock.
 - **Used-up quote** - A quote that already made a Booking. One quote makes at most one Booking, so the chat gets a new quote instead of reusing it.
+- **Post-check (guardrail)** - A check in code that reads every AI draft before the Customer sees it (Story 6.7). It fails a draft with a digit, an amount, a time or a date. A failed draft gets one rewrite; a second failure hands the chat to a person with the reason `guardrail`.
+- **Rewrite call** - The one extra AI call after a failed post-check. Tools are off, and a short note says which rule the draft broke. It is the third and last AI call a turn may make.
+- **Handoff reason** - Why a chat went to a person: `asked_for_person`, `out_of_scope`, `not_understood`, `other_language`, or `guardrail`. It goes to the log line, never the chat text.
+- **Bounded retry** - Trying again a fixed number of times (here, once), then stopping. It keeps the cost and the wait known.
+- **Allow-list** - A list of text that is known to be safe, removed before a check runs. The Business's Service names are the allow-list, so "2BHK deep clean" does not fail the digit rule.
+- **NFC** - A Unicode rule that joins a letter and its marks into one standard form. Two ways of typing the same Hindi word then match the same pattern.
+- **Word edge** - The point where a word starts or ends. Python's `\b` finds it for English, but not reliably for Devanagari vowel signs, so the post-check uses its own edges.
+- **Script (writing system)** - The set of letters a language is written in: Latin, Devanagari, Tamil, Arabic. A letter from a script other than Latin or Devanagari makes the chat hand off.

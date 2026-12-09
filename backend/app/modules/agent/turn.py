@@ -5,7 +5,11 @@
 #                        A tool call? Code runs it (tools.run_tool).
 #   AI call 2 (speak) -> tools OFF. It sees the tool's REAL result and the new step, and writes
 #                        the reply. So the reply can never claim a save that failed.
-# At most 1 tool call and 2 AI calls today; Story 6.7 adds one rewrite call (3 in all, AR-12).
+#   Post-check        -> code checks the reply text (guardrails.check_reply, Story 6.7, AD-8): no
+#                        money, time, or date. A failed draft gets ONE rewrite call: tools off, the
+#                        same tool result (the tool is NOT run again), plus the rewrite note. A
+#                        rewrite that fails too ends the turn: guardrail, a person takes over.
+# At most 1 tool call and 3 AI calls (act, speak, rewrite; AR-12). Usually 1 or 2.
 # Each AI call counts against the daily cap and the monthly wallet (metered_reply).
 #
 # Code, not the AI, decides the step, the tools, and the chips: the turn asks the BookingFlow
@@ -28,11 +32,12 @@ from dataclasses import dataclass
 from app.modules.agent.ai import AIModel, AIReply, ToolStep
 from app.modules.agent.context import TurnFacts, system_prompt
 from app.modules.agent.flow import BookingFlow, Step
+from app.modules.agent.guardrails import check_reply, other_script
 from app.modules.agent.metered import NoAIReply, metered_reply
 from app.modules.agent.pricing import cost_micro_usd
-from app.modules.agent.prompts import REPLY_PROMPT
+from app.modules.agent.prompts import REPLY_PROMPT, REWRITE_PROMPT
 from app.modules.agent.settle import settle_tap
-from app.modules.agent.tools import TOOLS, run_tool, tools_for
+from app.modules.agent.tools import TOOLS, handoff_reason, run_tool, tools_for
 from app.modules.inbox.schemas import ChatAction
 
 # Read at call time, so tests can change it.
@@ -57,6 +62,8 @@ class TurnRecord:
     tool: str | None = None
     ai_calls: int = 0  # AI calls that answered (a failed call has its own "ai call finished" line)
     cost_micro_usd: int = 0  # their cost together
+    handoff_reason: str | None = None  # why the chat went to a person (Story 6.7), else None
+    post_check: str | None = None  # the rule the first draft broke (guardrails.check_reply), else None
 
 
 def run_turn(
@@ -71,6 +78,11 @@ def run_turn(
     (AR-4): the tool call opens its own short one. Raises NoAIReply (with a reason) when there is
     no reply, like metered_reply; hand_off raises NoAIReply("hand_off"), and so does a code action
     after a person took the chat."""
+    # A Message in a script the Agent cannot read (Tamil, Arabic, ...): a person takes over at once,
+    # with no AI call (FR-19). The Handoff copy is the short English reply.
+    newest = facts.turns[-1] if facts.turns else None
+    if newest is not None and newest.role == "customer" and other_script(newest.text):
+        raise NoAIReply("hand_off", why="other_language")
     # Code acts on the tapped chip first (settle.py): hand off, the Price quote, the Booking Request,
     # in that one order. So call 1 already sees the step that follows (price -> slot -> sent).
     settled = settle_tap(conversation_id, facts.flow, facts.tapped_chip)
@@ -81,12 +93,15 @@ def run_turn(
         return TurnResult(settled.fixed_text, flow.chips())
     tools = tools_for(flow.allowed_tools)
 
-    def call(current: BookingFlow, steps: list[ToolStep], may_call_tools: bool) -> AIReply:
+    def call(current: BookingFlow, steps: list[ToolStep], may_call_tools: bool, rewrite: bool = False) -> AIReply:
+        system = system_prompt(facts, current)
+        if rewrite:  # the post-check failed: the same prompt, plus the rewrite note
+            system += "\n\n" + REWRITE_PROMPT.template
         ai_reply = metered_reply(
             ai,
             business_id,
-            REPLY_PROMPT.version,
-            system_prompt(facts, current),
+            REWRITE_PROMPT.version if rewrite else REPLY_PROMPT.version,
+            system,
             facts.turns,
             turn_deadline,
             tools=tools,
@@ -97,12 +112,27 @@ def run_turn(
         record.cost_micro_usd += cost_micro_usd(ai.model_id, ai_reply.input_tokens, ai_reply.output_tokens)
         return ai_reply
 
+    def finish(current: BookingFlow, steps: list[ToolStep], text: str) -> TurnResult:
+        """The post-check (AD-8), on every AI-written reply. A failed draft gets ONE rewrite: tools
+        off, the same steps (the tool's real result; the tool is NOT run again). Never logs text."""
+        names = tuple(service.name for service in current.services)  # the Business's own words: allowed
+        failure = check_reply(text, names)
+        if failure is None:
+            return TurnResult(text.strip(), current.chips())
+        record.post_check = failure
+        again = call(current, steps, False, rewrite=True)
+        if again.tool_call is not None:
+            raise NoAIReply("ai_failed")  # tools are off for the rewrite
+        if check_reply(again.text, names) is not None:
+            raise NoAIReply("guardrail")  # failed twice: a person takes over, with the Handoff copy
+        return TurnResult(again.text.strip(), current.chips())
+
     # AI call 1: act.
     may_call_tools = turn_deadline - time.monotonic() > FINAL_RESERVE_SECONDS
     acted = call(flow, [], may_call_tools)
     if acted.tool_call is None:
         # Never blank: metered_reply raises for a reply with no text and no tool call.
-        return TurnResult(acted.text.strip(), flow.chips())
+        return finish(flow, [], acted.text)
     if not may_call_tools:
         # The adapters refuse this too. Checked here as well, so the limit never depends on every
         # adapter getting it right.
@@ -110,7 +140,8 @@ def run_turn(
     known = {tool.name for tool in TOOLS}
     record.tool = acted.tool_call.name if acted.tool_call.name in known else "unknown"
     if acted.tool_call.name == "hand_off":
-        raise NoAIReply("hand_off")  # inbox sends the Handoff copy; a person takes the chat
+        # inbox sends the Handoff copy; a person takes the chat
+        raise NoAIReply("hand_off", why=handoff_reason(acted.tool_call))
     # A person who took the chat during this turn ends it here (NoAIReply "hand_off"): no speak
     # call, since its reply would be dropped and it costs money.
     outcome = run_tool(conversation_id, acted.tool_call, flow.allowed_tools)
@@ -124,4 +155,4 @@ def run_turn(
     spoken = call(flow, [outcome.step], False)
     if spoken.tool_call is not None:
         raise NoAIReply("ai_failed")  # a second tool call: never run (at most 1 per turn)
-    return TurnResult(spoken.text.strip(), flow.chips())
+    return finish(flow, [outcome.step], spoken.text)

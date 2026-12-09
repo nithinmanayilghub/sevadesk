@@ -144,6 +144,7 @@ def _answer_locked(
         result = run_turn(ai, business_id, conversation_id, facts, turn_deadline, record)
     except NoAIReply as no_reply:
         # The Customer gets the FR-22 or Handoff copy at once, and a person takes over.
+        record.handoff_reason = no_reply.why  # set only for a hand-off someone asked for (Story 6.7)
         return _turn_finished(record, no_reply.reason)
 
     # Transaction 2: save, if still allowed. Checked again under the row lock.
@@ -169,6 +170,8 @@ def _turn_finished[T](record: TurnRecord, outcome: T) -> T:
             "ai_calls": record.ai_calls,
             "cost_usd": record.cost_micro_usd / 1_000_000,
             "outcome": outcome,
+            "handoff_reason": record.handoff_reason,
+            "post_check": record.post_check,
         },
     )
     return outcome

@@ -54,7 +54,7 @@ def settle_tap(conversation_id: uuid.UUID, flow: BookingFlow, tapped: ChatAction
     (context.tapped_chip), or None (e.g. after a save). The caller is inside the chat's
     tenant_scope, with no transaction open. Raises NoAIReply."""
     if isinstance(tapped, ActionChip) and tapped.action == "talk_to_team":
-        raise NoAIReply("hand_off")  # 1. a person, before any write
+        raise NoAIReply("hand_off", why="asked_for_person")  # 1. a person, before any write
     flow = _settle_quote(conversation_id, flow, tapped)  # 2.
     if flow.step == "slot" and isinstance(tapped, SlotChip):
         return _request(conversation_id, flow, tapped)  # 3.

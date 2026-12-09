@@ -6,6 +6,7 @@
 # for OpenAI that is {"type": "function", "function": {name, description, parameters}}.
 #   save_booking_details  -> inbox stores the details; the result says what is still missing.
 #   hand_off              -> a person takes the chat. The turn handles it (no transaction here).
+#                            It must give a reason (HANDOFF_REASONS, Story 6.7), for the turn log.
 # Facts (Services, open days) are no longer tools: code reads them first (agent/context.py).
 # Chips are no longer a tool: code builds them (agent/flow.py).
 #
@@ -29,8 +30,11 @@ from app.modules.inbox.schemas import BookingDetailsIn
 
 logger = logging.getLogger(__name__)
 
-NO_ARGUMENTS = {"type": "object", "properties": {}, "additionalProperties": False}
 _DETAIL = {"type": "string"}
+
+# Why the AI hands off (Story 6.7, FR-19, FR-21). Logged on the "agent turn finished" line only:
+# no table (architecture D7). The Customer sees the same Handoff copy for each.
+HANDOFF_REASONS = ("asked_for_person", "out_of_scope", "not_understood", "other_language")
 
 
 TOOLS: tuple[ToolSpec, ...] = (
@@ -54,13 +58,32 @@ TOOLS: tuple[ToolSpec, ...] = (
     ),
     ToolSpec(
         name="hand_off",
-        description=(
-            "Hand the chat to a person from the team. Use it when the Customer asks for a person, "
-            "or asks about something other than booking a visit."
-        ),
-        parameters=NO_ARGUMENTS,
+        description="Hand the chat to a person from the team, with the reason.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string",
+                    "enum": list(HANDOFF_REASONS),
+                    "description": (
+                        "Why: asked_for_person (they asked for a person), out_of_scope (a complaint, a "
+                        "refund, or not about booking a visit), not_understood (you failed to understand "
+                        "them twice in a row), other_language (not English or Hindi)."
+                    ),
+                },
+            },
+            "required": ["reason"],
+            "additionalProperties": False,
+        },
     ),
 )
+
+
+def handoff_reason(call: ToolCall) -> str:
+    """The reason a hand_off call gives, or "unknown" when it is missing or not one of ours. A bad
+    reason never blocks the hand-off: a Customer who wants a person must get one (Story 6.7)."""
+    reason = call.arguments.get("reason")
+    return reason if reason in HANDOFF_REASONS else "unknown"
 
 
 def tools_for(allowed: frozenset[str]) -> tuple[ToolSpec, ...]:

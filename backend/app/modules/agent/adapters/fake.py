@@ -50,5 +50,8 @@ class FakeAI:
         unanswered: list[str] = []
         for turn in turns:
             unanswered = [] if turn.role == "business" else [*unanswered, turn.text]
-        text = "Fake reply: " + " | ".join(unanswered)
+        # Digits become "#": FakeAI plays a model that obeys the Facts rule (Story 6.7), so the
+        # post-check never hands a staging chat off just because the Customer typed a phone number.
+        echo = "".join("#" if char.isdigit() else char for char in " | ".join(unanswered))
+        text = "Fake reply: " + echo
         return AIReply(text, input_words, len(text.split()))
