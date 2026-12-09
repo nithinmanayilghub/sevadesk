@@ -38,7 +38,12 @@ test("the three booking steps read in order", () => {
   expect(items[2]).toMatch(/confirm/i);
 });
 
-test("the footer credits the photographers", () => {
+test("the footer has no photo credit line (the Unsplash License needs none)", () => {
   render(<LandingPage />);
-  expect(screen.getByRole("contentinfo")).toHaveTextContent(/unsplash/i);
+  expect(screen.getByRole("contentinfo")).not.toHaveTextContent(/photos by|unsplash/i);
+});
+
+test("the customer photo shows someone messaging from home", () => {
+  render(<LandingPage />);
+  expect(screen.getByAltText(/at home.*phone/i)).toBeInTheDocument();
 });
