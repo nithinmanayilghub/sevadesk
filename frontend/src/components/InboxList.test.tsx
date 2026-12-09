@@ -141,3 +141,12 @@ describe("polling", () => {
     expect(screen.getByText("message c24")).toBeInTheDocument();
   });
 });
+
+test("a row with an open Booking Request shows that badge too (Story 6.8)", async () => {
+  GET.mockResolvedValue(answer([row("c1", { booking_request: true }), row("c2")]));
+  render(<InboxList />);
+  const withRequest = await screen.findByRole("link", { name: /message c1/ });
+  expect(withRequest).toHaveTextContent("Booking Request");
+  expect(withRequest).toHaveTextContent("Agent");
+  expect(screen.getByRole("link", { name: /message c2/ })).not.toHaveTextContent("Booking Request");
+});

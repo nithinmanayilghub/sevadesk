@@ -3,6 +3,7 @@
 // - First load: skeleton rows; a failure shows "Try again" (UX-DR25).
 // - Empty: the share message and a Copy link button (UX-DR24).
 // - Load more: the next page below (UX-DR25: pages, not infinite scroll, for slow networks).
+// - Each row: the state badge, plus a "Booking Request" badge when the chat has an open request (6.8).
 // - Polling (FR-24): every 5 s it asks again for the top rows on screen and redraws them.
 //   No poll while Load more runs: an older answer would wipe the page just added.
 // The server sorts; this file never re-sorts.
@@ -12,7 +13,7 @@ import { api } from "@/api/client";
 import { usePoll } from "@/api/usePoll";
 import { CopyChatLinkButton } from "@/components/CopyChatLinkButton";
 import { LoadFailed } from "@/components/LoadFailed";
-import { StatusBadge } from "@/components/StatusBadge";
+import { BookingRequestBadge, StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { appendPage, mergePoll, pollLimit } from "@/lib/inboxList";
 import { formatListTime } from "@/lib/time";
@@ -98,6 +99,8 @@ export function InboxList() {
               </span>
               <span className="flex min-w-0 items-center gap-2">
                 <StatusBadge state={row.state} />
+                {/* A second pill (Story 6.8): the chat has an open Booking Request. */}
+                {row.booking_request && <BookingRequestBadge />}
                 <span className="truncate text-sm text-muted-foreground">{row.last_message_preview}</span>
               </span>
             </Link>

@@ -140,8 +140,10 @@ function Details({
         </p>
       )}
 
-      {booking.actions.length > 0 && (
-        <div className="flex flex-wrap gap-2">
+      {/* Only Cancel and Complete live here. A request's confirm, change and decline are acted on
+          from its chat (Story 6.8), so a requested job shows no empty button row. */}
+      {(may("cancel") || may("complete")) && (
+        <div data-testid="booking-actions" className="flex flex-wrap gap-2">
           {/* aria-disabled, not disabled: a disabled button loses keyboard focus. change() ignores taps. */}
           {may("complete") && (
             <Button className="min-h-11" aria-disabled={busy || undefined} onClick={() => void change("complete")}>
