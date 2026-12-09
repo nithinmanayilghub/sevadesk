@@ -33,7 +33,7 @@ const FIELDS = ["customer_name", "customer_phone", "service_id", "starts_at", "t
 type Field = (typeof FIELDS)[number];
 
 // The same look as <Input>, for the native <select>s (there is no shadcn Select in this app).
-const SELECT = "h-11 w-full rounded-md border border-input bg-background px-3 text-base";
+export const SELECT = "h-11 w-full rounded-md border border-input bg-background px-3 text-base";
 
 export function BookingSheet({ conversationId, onBooked }: { conversationId?: string; onBooked?: () => void }) {
   const mayBook = usePermissions().includes("use_inbox_and_bookings");
