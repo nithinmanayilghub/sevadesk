@@ -75,7 +75,8 @@ def bookings_of(chat) -> list[Booking]:
 
 def state_of(business_id, chat):
     with Session(get_engine()) as session, tenant_scope(business_id):
-        return bookings_service.chat_booking_state(session, chat)
+        booking = bookings_service.chat_booking(session, chat)
+        return None if booking is None else booking.state
 
 
 def free_starts(business_id, service_id) -> set:
@@ -250,7 +251,7 @@ def test_two_requests_for_last_slot_one_wins(shop):
     assert len(bookings_of(first_chat)) == 1 and bookings_of(second_chat) == []
 
 
-def test_chat_booking_state(shop, monkeypatch):
+def test_chat_booking_has_the_effective_state(shop, monkeypatch):
     # Behaviour: the chat's newest Booking, with its effective state (expired is worked out on read).
     business_id, service_id = shop
     chat, quote_id = ready_chat(business_id, service_id)
