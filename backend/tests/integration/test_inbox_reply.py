@@ -230,7 +230,12 @@ def test_open_conversation_shows_full_history(sign_up_owner):
     answer = open_thread(owner, conversation_id)
     assert answer["changed"] is True
     assert [m["body"] for m in answer["messages"]] == ["first", "second"]
-    assert answer["snapshot"] == {"conversation_state": "agent", "reply_pending": True, "booking_state": None}
+    assert answer["snapshot"] == {
+        "conversation_state": "agent",
+        "reply_pending": True,
+        "booking_state": None,
+        "booking_expires_at": None,
+    }
     assert answer["cursor"]
 
 
@@ -254,7 +259,12 @@ def test_reply_route(sign_up_owner):
     after = open_thread(owner, conversation_id, cursor)
     assert after["changed"] is True
     assert [m["body"] for m in after["messages"]] == ["On my way"]
-    assert after["snapshot"] == {"conversation_state": "handoff", "reply_pending": False, "booking_state": None}
+    assert after["snapshot"] == {
+        "conversation_state": "handoff",
+        "reply_pending": False,
+        "booking_state": None,
+        "booking_expires_at": None,
+    }
 
 
 def test_chat_page_poll_sees_team_reply(sign_up_owner, make_client):

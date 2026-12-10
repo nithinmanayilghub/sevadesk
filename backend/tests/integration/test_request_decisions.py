@@ -237,9 +237,9 @@ def card(business_id, chat):
     return run(business_id, bookings_service.open_request_for_chat, chat)
 
 
-def badge_ids(business_id, chats) -> set:
+def badges(business_id, chats) -> dict:
     with Session(get_engine()) as session, tenant_scope(business_id):
-        return bookings_service.chats_with_open_request(session, set(chats))
+        return bookings_service.chat_request_badges(session, set(chats))
 
 
 def test_card_shows_the_open_request(shop):
@@ -281,13 +281,14 @@ def test_card_survives_a_later_manual_booking(shop):
     assert card(business_id, chat).booking_id == booking_id
 
 
-def test_badge_ids(shop, monkeypatch):
-    # Behaviour: only chats with a LIVE request get the badge (same rule as the card).
+def test_badges(shop, monkeypatch):
+    # Behaviour: a chat with a LIVE request gets "requested" (same rule as the card); once it
+    # passes its 12 h, "expired" (Story 6.9), even before the sweep writes it; others get none.
     business_id, service_id = shop
     with_request, quote_id = ready_chat(business_id, service_id)
     request(business_id, with_request, quote_id, MON_10 + timedelta(days=1))
     without, _ = ready_chat(business_id, service_id)
-    assert badge_ids(business_id, [with_request, without]) == {with_request}
-    assert badge_ids(business_id, []) == set()
+    assert badges(business_id, [with_request, without]) == {with_request: "requested"}
+    assert badges(business_id, []) == {}
     move_clock(monkeypatch, NOW + timedelta(hours=12))
-    assert badge_ids(business_id, [with_request, without]) == set()
+    assert badges(business_id, [with_request, without]) == {with_request: "expired"}

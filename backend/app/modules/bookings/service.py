@@ -19,7 +19,7 @@
 #   on the Agent reply, and that reply bumps).
 # - create_request (Story 6.6, AR-14): a Slot chip tap saves a requested Booking. Capacity lock
 #   first, then the caller's chat lock, then quote checks, anti-hoarding, and the recount.
-#   free_slots_for_chat and chat_booking_state: what the Agent and the Chat Page read.
+#   free_slots_for_chat, chat_booking and chat_booking_state: what the Agent and the Chat Page read.
 # - confirm_request, change_request, decline_request (Story 6.8, FR-25): Staff act on a Booking
 #   Request. Each goes through _capacity_writer, then _settle: one guarded UPDATE that only a
 #   live request passes (AR-14). inbox tells the Customer afterwards.
@@ -50,6 +50,7 @@ from app.modules.accounts.schemas import Actor, Permission
 from app.modules.bookings.models import Booking, BookingState, PriceQuote
 from app.modules.bookings.repository import BookingRepository, QuoteRepository
 from app.modules.bookings.schemas import (
+    BookingBadge,
     BookingChoice,
     BookingFor,
     BookingOptionsOut,
@@ -58,6 +59,7 @@ from app.modules.bookings.schemas import (
     CalendarBooking,
     CalendarOut,
     CalendarView,
+    ChatBooking,
     CustomerFacts,
     CustomerMove,
     FreeSlotsOut,
@@ -556,15 +558,23 @@ def free_slots_for_chat(session: Session, service_id: uuid.UUID) -> list[SlotOut
     return _free_slots(session, service, business_service.business_clock(session))
 
 
-def chat_booking_state(session: Session, conversation_id: uuid.UUID) -> BookingState | None:
-    """The effective state of the chat's newest Booking, or None (Story 6.6).
+def chat_booking(session: Session, conversation_id: uuid.UUID) -> ChatBooking | None:
+    """The chat's newest Booking for the Chat Page snapshot, or None (Stories 6.6, 6.9).
 
-    For the Agent's step (a live request = "sent") and for the Chat Page snapshot. "Expired" is
-    worked out on read (status_of), like everywhere else."""
+    "Expired" is worked out on read (status_of), like everywhere else. expires_at is given only
+    while the request is open: the page flips to the Expired copy by itself at that moment."""
     row = BookingRepository(session).newest_for_chat(conversation_id)
     if row is None:
         return None
-    return status_of(row, business_service.business_clock(session).now, ()).state
+    state = status_of(row, business_service.business_clock(session).now, ()).state
+    return ChatBooking(state=state, expires_at=row.expires_at if state == "requested" else None)
+
+
+def chat_booking_state(session: Session, conversation_id: uuid.UUID) -> BookingState | None:
+    """The effective state of the chat's newest Booking, or None (Story 6.6): for the Agent's
+    step (a live request = "sent")."""
+    booking = chat_booking(session, conversation_id)
+    return None if booking is None else booking.state
 
 
 def create_request(session: Session, choice: RequestChoice, lock_chat: Callable[[], RequestFor]) -> BookingOut:
@@ -781,10 +791,11 @@ def open_request_for_chat(session: Session, actor: Actor, conversation_id: uuid.
     )
 
 
-def chats_with_open_request(session: Session, conversation_ids: set[uuid.UUID]) -> set[uuid.UUID]:
-    """Which of these chats have an open Booking Request: the Inbox badge (Story 6.8, AD-10:
-    derived, never stored). No Role check: the caller (inbox.list_inbox) checked it."""
+def chat_request_badges(session: Session, conversation_ids: set[uuid.UUID]) -> dict[uuid.UUID, BookingBadge]:
+    """The Inbox row's Booking pill per chat (Stories 6.8, 6.9; AD-10: derived, never stored):
+    "requested" (an open request) or "expired" (the newest Booking expired). A chat with
+    neither is not in the dict. No Role check: the caller (inbox.list_inbox) checked it."""
     if not conversation_ids:
-        return set()
+        return {}
     now = business_service.business_clock(session).now
-    return BookingRepository(session).chats_with_open_request(conversation_ids, now)
+    return BookingRepository(session).chat_badges(conversation_ids, now)

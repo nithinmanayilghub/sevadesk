@@ -76,7 +76,7 @@ development_status:
   5-5-deleting-a-customer-also-deletes-their-bookings: done
   epic-5-retrospective: optional
 
-  epic-6: in-progress
+  epic-6: done
   6-1-the-agent-replies-in-the-background: done
   6-2-safe-fallback-when-the-ai-fails: done
   6-3-every-ai-call-is-traced-and-capped: done
@@ -88,7 +88,7 @@ development_status:
   6-6-the-agent-offers-free-slots-and-creates-a-booking-request: done
   6-7-the-agent-never-invents-facts-and-hands-off-by-itself: done
   6-8-staff-confirm-change-or-decline-a-booking-request: done
-  6-9-booking-requests-expire-after-12-hours: backlog
+  6-9-booking-requests-expire-after-12-hours: done
   epic-6-retrospective: optional
 
   epic-7: backlog

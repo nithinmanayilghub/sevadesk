@@ -1,4 +1,4 @@
-# SevaDesk architecture map (end of Epic 4, after Story 4.5)
+# SevaDesk architecture map (end of Epic 6, after Story 6.9)
 
 Epic 1 built the **skeleton**: every part exists and talks to the others, but the app only says
 "Namaste". Epics 2+ put real features into this skeleton.
@@ -307,3 +307,48 @@ flowchart LR
 Epic 5 in one line: the team sees real free Slots, books a job from a chat or a phone call
 without double-booking, cancels or completes it, sees the day or week on a Calendar, and a
 Customer delete now erases their Bookings too.
+
+## 12. Epic 6 complete: the AI Agent books, Staff decide, requests expire (Stories 6.1–6.11)
+
+```mermaid
+flowchart LR
+    subgraph Customer["Customer (Chat Page, no account)"]
+        MSG[Send a Message] -->|POST /chat/slug/messages| SAVE
+        POLL["Poll every few s<br/>(Redis version first)"] --> SNAP
+        FLIP["useExpiryFlip<br/>timer + visibilitychange"] -.->|12 h passed| COPY["'Not confirmed…' copy"]
+    end
+    subgraph Worker["SAQ worker (job payload = tenant)"]
+        TURN["agent turn<br/>budget check → AI call (traced, capped) → tools → post-check"]
+        CRON["cron :17 every hour<br/>due_businesses (system scope)"] -->|one job per Business| EXP["expire_business<br/>guarded UPDATE requested → expired"]
+    end
+    subgraph Team["Owner / Staff (Inbox)"]
+        CARD["Booking Request card<br/>Confirm / Change / Decline"] --> SETTLE
+        BADGE["Inbox badge<br/>Requested / Expired"]
+    end
+    SAVE["inbox: save Message"] -->|enqueue| TURN
+    TURN -->|quote, free Slots, create request| REQ["bookings: create_request<br/>capacity lock → recount → save (12 h expiry)"]
+    TURN -->|cannot help| HO[Handoff to a person]
+    SETTLE["bookings._settle<br/>Role → capacity lock → guarded UPDATE"] --> PG[(Postgres)]
+    REQ --> PG
+    EXP --> PG
+    EXP -->|after commit| VER[(Redis chat version)]
+    SETTLE --> VER
+    SNAP["poll snapshot<br/>booking_state + booking_expires_at"] --> VER
+    BADGE --> PG
+```
+
+| Part | Lives in | What it guarantees |
+|---|---|---|
+| Background Agent turn | `agent/`, `worker.py` | the Customer's Message saves at once; the AI answers from a job, never inside the request |
+| Safe fallback + Handoff | `agent/` | a failed or unsafe AI answer never reaches the Customer; a person takes over |
+| Trace + cost cap + monthly budget | `agent/`, `core/` | every AI call is traced; one turn and one month have hard limits |
+| Act, then speak | `agent/flow.py` | the AI's tools change data first; the reply only describes what really happened |
+| `create_request` | `bookings/service.py` | a request holds its Slot under the same capacity lock as a Staff booking |
+| `_settle` (Confirm / Change / Decline) | `bookings/service.py` | one frame: Role → lock → guarded UPDATE; two Staff at once → one wins, one gets 409 |
+| `is_live`, `is_expired`, `status_of` | `bookings/status.py` | "expired" is true on read from second one; SQL and Python forms agree (tested) |
+| Expiry sweep | `bookings/expiry.py`, `worker.py` | hourly, one cross-tenant read, one job per Business; it only writes down what reads already see |
+| `useExpiryFlip` | `frontend/src/lib/bookingState.ts` | the Chat Page flips at 12 h even when the poll says "no change" |
+
+Epic 6 in one line: the AI Agent answers every chat in the background, quotes prices, offers free
+Slots and makes a Booking Request without inventing facts; Staff confirm, change or decline it;
+and a request no one answers expires after 12 hours, safely, for every Business.

@@ -4,8 +4,11 @@
 # - link_customer_phone: the Agent's phone link (story 6.4). No User, so no Role check.
 # - create_request: the Agent's Booking Request (Story 6.6). No User either; lock FIRST, then
 #   the chat (its callback).
-# So the lock order is written once, and a new write (Epic 6: confirm, decline, expire, ...)
+# So the lock order is written once, and a new write (Epic 6: confirm, decline, ...)
 # cannot skip it or take the steps in the wrong order.
+# The expiry sweep (bookings/expiry.py, Story 6.9) is NOT a capacity write: an overdue request
+# is already not live, so expiring it frees nothing a count still sees. It takes no lock; its
+# guarded UPDATE alone keeps it safe against a Confirm (test_expiry_race.py).
 #
 # These tests read the source code (they do not run it). Tests are not scanned.
 import ast

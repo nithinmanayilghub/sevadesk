@@ -5,11 +5,13 @@ from collections.abc import Collection
 from datetime import datetime
 
 from sqlalchemy import ColumnElement, and_, func, select
+from sqlalchemy.orm import Session
 
 from app.core.repository import TenantRepository
-from app.core.tenancy import current_business_id
+from app.core.tenancy import current_business_id, require_system_scope
 from app.modules.bookings.models import Booking, PriceQuote
-from app.modules.bookings.status import is_live  # THE live rule lives in status.py
+from app.modules.bookings.schemas import BookingBadge
+from app.modules.bookings.status import is_expired, is_live, status_of  # THE rules live in status.py
 
 # The first number of the capacity lock's two-number key. Any fixed number works: it keeps our
 # lock apart from any other advisory lock the app may take later (story 5.2, AD-9).
@@ -60,6 +62,17 @@ class BookingRepository(TenantRepository[Booking]):
         """
         live = (Booking.id == booking_id, Booking.state == "requested", Booking.expires_at > now)
         return self.update_where(values, *live) == 1
+
+    def expire_due(self, now: datetime) -> list[uuid.UUID | None]:
+        """Write down every overdue request of THIS Business as 'expired' (Story 6.9, AR-14).
+        Returns the chat id of each row it changed (None for a row without a chat).
+
+        UPDATE bookings SET state = 'expired' WHERE state = 'requested' AND expires_at <= :now
+        RETURNING conversation_id. The same guard as move_state: if Staff confirm a row at the
+        same moment, Postgres makes one wait for the other's row lock, then checks the WHERE
+        again. The row is no longer 'requested', so the second one changes 0 rows.
+        """
+        return self.update_returning({"state": "expired"}, Booking.conversation_id, is_expired(now))
 
     def count_for_customer(self, customer_id: uuid.UUID) -> int:
         """How many Bookings this Customer has, in ANY state (story 5.5).
@@ -119,12 +132,32 @@ class BookingRepository(TenantRepository[Booking]):
         query = self._select().where(_open_request(now), Booking.conversation_id == conversation_id)
         return self.session.scalars(query.order_by(Booking.id.desc()).limit(1)).first()
 
-    def chats_with_open_request(self, conversation_ids: Collection[uuid.UUID], now: datetime) -> set[uuid.UUID]:
-        """Which of these chats have an OPEN request (Story 6.8: the Inbox badge). One query.
+    def chat_badges(self, conversation_ids: Collection[uuid.UUID], now: datetime) -> dict[uuid.UUID, BookingBadge]:
+        """The Inbox pill of each of these chats (Stories 6.8, 6.9). At most two queries.
 
-        The SAME rule as the card (_open_request), so a badge and a card always agree."""
+        1. "requested": the chat has an OPEN request. The SAME rule as the card (_open_request),
+           so a badge and a card always agree. A later job on the chat does not hide it.
+        2. "expired": for the other chats, the NEWEST Booking is expired (swept, or overdue and
+           not swept yet: status_of works both out). Staff should follow up; a new request from
+           the chat clears it.
+        A chat with neither is left out."""
         query = self._select().where(_open_request(now), Booking.conversation_id.in_(conversation_ids))
-        return set(self.session.scalars(query.with_only_columns(Booking.conversation_id).distinct()))
+        badges: dict[uuid.UUID, BookingBadge] = {
+            chat: "requested" for chat in self.session.scalars(query.with_only_columns(Booking.conversation_id))
+        }
+        others = set(conversation_ids) - badges.keys()
+        if others:
+            # DISTINCT ON (conversation_id) keeps the first row per chat in this order: its newest.
+            newest = (
+                self._select()
+                .where(Booking.conversation_id.in_(others))
+                .distinct(Booking.conversation_id)
+                .order_by(Booking.conversation_id, Booking.id.desc())
+            )
+            for row in self.session.scalars(newest):
+                if status_of(row, now, ()).state == "expired":
+                    badges[row.conversation_id] = "expired"
+        return badges
 
     def newest_for_chat(self, conversation_id: uuid.UUID) -> Booking | None:
         """The chat's newest Booking, any state (Story 6.6). uuid7 ids grow with time."""
@@ -135,6 +168,18 @@ class BookingRepository(TenantRepository[Booking]):
         """(starts_at, ends_at) of every live Booking that overlaps [start, end)."""
         query = self._select().where(is_live(now), Booking.starts_at < end, Booking.ends_at > start)
         return [(row.starts_at, row.ends_at) for row in self.session.scalars(query)]
+
+
+def businesses_with_due_requests(session: Session, now: datetime) -> list[uuid.UUID]:
+    """Every Business that has at least one overdue request, each once (Story 6.9, AR-6).
+
+    The ONE cross-tenant read of the sweep: it has no Business yet, so it skips the tenant
+    filter on purpose. That is allowed only inside the audited system_scope("expiry_sweep").
+    It reads ids only; each Business's own job then does the write in its tenant scope.
+    """
+    require_system_scope()
+    query = select(Booking.business_id).where(is_expired(now)).distinct()
+    return list(session.scalars(query))
 
 
 class QuoteRepository(TenantRepository[PriceQuote]):

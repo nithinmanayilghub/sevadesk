@@ -83,3 +83,13 @@ def test_worker_settings_schedule_heartbeat(client):
     job = worker.settings["cron_jobs"][0]
     assert job.function is worker.write_heartbeat
     assert job.cron == "* * * * * */10"
+
+
+def test_worker_settings_schedule_expiry_sweep(client):
+    # Behaviour: the worker runs the expiry sweep once an hour, at minute 17 (Story 6.9, AR-22),
+    # and knows the per-Business expire_requests job.
+    from app import worker
+
+    sweeps = [job for job in worker.settings["cron_jobs"] if job.function is worker.sweep_expired_requests]
+    assert [job.cron for job in sweeps] == ["17 * * * *"]
+    assert "expire_requests" in [f.__name__ for f in worker.settings["functions"]]

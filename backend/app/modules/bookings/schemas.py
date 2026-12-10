@@ -172,6 +172,19 @@ class CustomerMove(BaseModel):
     to_customer_id: uuid.UUID
 
 
+class ChatBooking(BaseModel):
+    """The chat's newest Booking, as the Chat Page snapshot needs it (Stories 6.6, 6.9)."""
+
+    state: BookingState  # the effective state (status.py): an unswept old request is "expired"
+    # Set ONLY while the request is open. The poll's "no change" path never reads Postgres, so
+    # the Chat Page cannot learn the expiry from a poll: it flips by itself at this moment.
+    expires_at: datetime | None
+
+
+# The Inbox row's Booking pill (Stories 6.8, 6.9): an open request, or the newest one expired.
+BookingBadge = Literal["requested", "expired"]
+
+
 class QuoteOut(BaseModel):
     """One Price quote in one chat (Story 6.5). The agent module builds the Price chip from it.
 

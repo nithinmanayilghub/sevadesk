@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_core import PydanticCustomError
 
-from app.modules.bookings.schemas import BookingChoice, BookingRequestOut, BookingState, RequestChange
+from app.modules.bookings.schemas import BookingBadge, BookingChoice, BookingRequestOut, BookingState, RequestChange
 
 MAX_BODY = 2000  # characters
 
@@ -149,8 +149,11 @@ class ChatSnapshot(BaseModel):
     # never stored: see inbox.service.reply_pending. The Chat Page then polls faster and shows "…".
     reply_pending: bool
     # The effective state of the chat's newest Booking, or None (Story 6.6). "requested" -> the Chat
-    # Page shows "Request sent ✓". Derived on read (bookings.chat_booking_state), like reply_pending.
+    # Page shows "Request sent ✓". Derived on read (bookings.chat_booking), like reply_pending.
     booking_state: BookingState | None
+    # When the open request expires (Story 6.9), else None. A "no change" poll never reads
+    # Postgres, so the Chat Page flips to "Not confirmed…" by itself at this moment.
+    booking_expires_at: datetime | None
 
 
 class ChatPollOut(BaseModel):
@@ -216,8 +219,9 @@ class InboxRow(BaseModel):
     state: Literal["agent", "handoff", "closed"]  # the badge: Agent / Needs Human / Closed
     last_message_preview: str  # one line, at most PREVIEW_CHARS
     last_message_at: datetime  # sorts the list; shown in the Business timezone
-    # The chat has an OPEN Booking Request (Story 6.8, AD-10): derived on read, never stored.
-    booking_request: bool
+    # The Booking pill (Stories 6.8, 6.9; AD-10: derived on read, never stored): "requested" =
+    # an open Booking Request; "expired" = its newest Booking expired (follow up); None = neither.
+    booking_badge: BookingBadge | None
 
 
 class InboxPage(BaseModel):

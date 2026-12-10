@@ -14,7 +14,7 @@ function row(id: string, overrides: object = {}) {
     state: "agent",
     last_message_preview: `message ${id}`,
     last_message_at: "2020-01-01T06:00:00Z", // Wed, 1 Jan 2020 in IST
-    booking_request: false,
+    booking_badge: null,
     ...overrides,
   };
 }
@@ -143,10 +143,20 @@ describe("polling", () => {
 });
 
 test("a row with an open Booking Request shows that badge too (Story 6.8)", async () => {
-  GET.mockResolvedValue(answer([row("c1", { booking_request: true }), row("c2")]));
+  GET.mockResolvedValue(answer([row("c1", { booking_badge: "requested" }), row("c2")]));
   render(<InboxList />);
   const withRequest = await screen.findByRole("link", { name: /message c1/ });
   expect(withRequest).toHaveTextContent("Booking Request");
   expect(withRequest).toHaveTextContent("Agent");
   expect(screen.getByRole("link", { name: /message c2/ })).not.toHaveTextContent("Booking Request");
+});
+
+test("a row whose request expired shows an Expired badge (Story 6.9)", async () => {
+  // Behaviour: the chat stays in the list with a zinc "Expired" pill, so the team can follow up.
+  GET.mockResolvedValue(answer([row("c1", { booking_badge: "expired" }), row("c2")]));
+  render(<InboxList />);
+  const expired = await screen.findByRole("link", { name: /message c1/ });
+  expect(expired).toHaveTextContent("Expired");
+  expect(expired).not.toHaveTextContent("Booking Request");
+  expect(screen.getByRole("link", { name: /message c2/ })).not.toHaveTextContent("Expired");
 });
