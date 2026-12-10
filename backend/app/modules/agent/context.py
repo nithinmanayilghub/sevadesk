@@ -19,7 +19,6 @@ from app.modules.agent.ai import Turn
 from app.modules.agent.flow import BookingFlow, ServiceFact, SlotTime, slot_label
 from app.modules.agent.prompts import REPLY_PROMPT
 from app.modules.bookings import service as bookings_service
-from app.modules.bookings.schemas import QuoteOut
 from app.modules.bookings.service import WEEKDAYS
 from app.modules.business import service as business_service
 from app.modules.inbox import service as inbox_service
@@ -93,28 +92,9 @@ def read_facts(session: Session, conversation_id: uuid.UUID, history: list[Messa
     today = business_service.business_clock(session).today
     days = [today + timedelta(days=offset) for offset in range(7)]
     hours = business_service.open_hours(session, days)
-    missing = tuple(inbox_service.missing_booking_details(session, conversation_id))
-    booking_state = bookings_service.chat_booking_state(session, conversation_id)
     tapped = tapped_chip(history)
-    flow = BookingFlow(
-        missing=missing,
-        services=tuple(ServiceFact(s.service_id, s.name) for s in business_service.list_active_services(session)),
-        quote=_open_quote(session, conversation_id),
-        booking_state=booking_state,
-    )
-    # The free times, read only at step slot (every detail saved, so the Service is chosen AND still
-    # active; an accepted quote; no open Request). After an Accept tap in this turn, settle.py reads
-    # them itself.
-    if flow.step == "slot":
-        service_id = inbox_service.chosen_service_id(session, conversation_id)
-        after = offered_until(history) if _is_other_times(tapped) else None
-        if service_id is not None:
-            times = read_slot_times(session, service_id, after)
-            if not times and after is not None:
-                # Every later time is gone: show the earlier free ones again, never "no free time"
-                # while times are free (Story 6.6 review).
-                times = read_slot_times(session, service_id, None)
-            flow = flow.with_slots(times)
+    # "Other times" shows the times after the ones the last reply offered.
+    flow = read_flow(session, conversation_id, offered_until(history) if _is_other_times(tapped) else None)
     return TurnFacts(
         business_name=business_service.business_name(session),
         turns=cap_history(as_turns(history)),
@@ -124,7 +104,47 @@ def read_facts(session: Session, conversation_id: uuid.UUID, history: list[Messa
     )
 
 
-def read_slot_times(session: Session, service_id: uuid.UUID, after: datetime | None) -> tuple[SlotTime, ...]:
+def read_flow(session: Session, conversation_id: uuid.UUID, after: datetime | None = None) -> BookingFlow:
+    """Where this chat's booking stands, read in ONE place (2026-12-10 refactor): the missing
+    details, the active Services, the open quote, the newest Booking's state, and (only at step
+    slot) the free times. The caller is inside the chat's tenant_scope, in a transaction.
+    after: for "Other times", keep only times after it; None for all.
+
+    The chosen Service is read once and feeds both the quote and the times. It may be a Service
+    turned off since: inbox's missing_booking_details then lists it again, so the step is collect,
+    never slot, and no times are read for it."""
+    service_id = inbox_service.chosen_service_id(session, conversation_id)
+    booking = bookings_service.chat_booking(session, conversation_id)
+    flow = BookingFlow(
+        missing=tuple(inbox_service.missing_booking_details(session, conversation_id)),
+        services=tuple(ServiceFact(s.service_id, s.name) for s in business_service.list_active_services(session)),
+        quote=None if service_id is None else bookings_service.current_quote(session, conversation_id, service_id),
+        booking_state=None if booking is None else booking.state,
+    )
+    # The free times, read only at step slot (every detail saved, so the Service is chosen AND still
+    # active; an accepted quote; no open Request).
+    if flow.step == "slot" and service_id is not None:
+        flow = flow.with_slots(_times_with_fallback(session, service_id, after))
+    return flow
+
+
+def free_times(session: Session, conversation_id: uuid.UUID) -> tuple[SlotTime, ...]:
+    """All free times now for the chat's chosen Service, or () when none is chosen. settle.py
+    reads them after an accept, and after a tapped time was taken (Story 6.6)."""
+    service_id = inbox_service.chosen_service_id(session, conversation_id)
+    return () if service_id is None else _slot_times(session, service_id, None)
+
+
+def _times_with_fallback(session: Session, service_id: uuid.UUID, after: datetime | None) -> tuple[SlotTime, ...]:
+    times = _slot_times(session, service_id, after)
+    if not times and after is not None:
+        # Every later time is gone: show the earlier free ones again, never "no free time" while
+        # times are free (Story 6.6 review).
+        times = _slot_times(session, service_id, None)
+    return times
+
+
+def _slot_times(session: Session, service_id: uuid.UUID, after: datetime | None) -> tuple[SlotTime, ...]:
     """The free times of this Service, soonest first, each with its chip label (Story 6.6).
     after: keep only times that start after it ("Other times"), or None for all.
     The same Slot list a tap is recounted against (bookings._free_slots, AD-9)."""
@@ -148,12 +168,6 @@ def offered_until(history: list[MessageOut]) -> datetime | None:
 
 def _is_other_times(chip: ChatAction | None) -> bool:
     return isinstance(chip, ActionChip) and chip.action == "other_times"
-
-
-def _open_quote(session: Session, conversation_id: uuid.UUID) -> QuoteOut | None:
-    """The open quote for the chat's chosen Service, or None (no Service yet, or no open quote)."""
-    service_id = inbox_service.chosen_service_id(session, conversation_id)
-    return None if service_id is None else bookings_service.current_quote(session, conversation_id, service_id)
 
 
 def tapped_chip(history: list[MessageOut]) -> ChatAction | None:

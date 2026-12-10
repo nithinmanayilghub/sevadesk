@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import NotFound
 from app.modules.agent.actions import run_action, run_write
-from app.modules.agent.context import read_slot_times
+from app.modules.agent.context import free_times
 from app.modules.agent.flow import BookingFlow, SlotTime
 from app.modules.agent.metered import NoAIReply
 from app.modules.bookings import service as bookings_service
@@ -131,9 +131,4 @@ def _request(conversation_id: uuid.UUID, flow: BookingFlow, tapped: SlotChip) ->
 
 def _free_times(conversation_id: uuid.UUID) -> tuple[SlotTime, ...]:
     """The free times now, for the chat's chosen Service. A read only: no chat lock needed."""
-
-    def read(session: Session) -> tuple[SlotTime, ...]:
-        service_id = inbox_service.chosen_service_id(session, conversation_id)
-        return () if service_id is None else read_slot_times(session, service_id, None)
-
-    return run_action(read)
+    return run_action(lambda session: free_times(session, conversation_id))

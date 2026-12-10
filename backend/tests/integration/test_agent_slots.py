@@ -188,7 +188,7 @@ def test_reply_failure_keeps_booking(chat):
     [booking] = bookings_of(chat)
     assert booking.state == "requested"
     with tenant_scope(chat.business_id), Session(get_engine()) as session:
-        assert bookings_service.chat_booking_state(session, chat.conversation_id) == "requested"
+        assert bookings_service.chat_booking(session, chat.conversation_id).state == "requested"
 
 
 def test_after_request_expires_customer_gets_new_price_and_can_book(chat, monkeypatch):
