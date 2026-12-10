@@ -309,3 +309,9 @@ Plain-word meanings. Newest terms at the bottom.
 - **Booking Request card** - The box in a chat that shows a Customer's open request, with Confirm, Change and Decline (Story 6.8). It loads again when the poll's Booking state changes.
 - **System Message** - A chat Message written by the backend, not by a person or the AI (for example "Confirmed: Fan repair, Mon, 30 Nov, 10:00 am."). Only the backend can write one, so the code can trust its author.
 - **Decision line** - The system Message that tells the Customer a team decision. The AI sees only a neutral line in its place, never the time.
+- **Lazy expiry** - "Expired" is worked out when data is read, from `expires_at`, not stored by a timer. It is true from the first second, even before any job runs.
+- **Sweep** - A background job that writes down what is already true on read (Story 6.9: overdue requests become `expired`). It runs hourly so the database can sleep between runs.
+- **Fan-out cron** - A timed job that does one small cross-tenant read, then enqueues one job per Business. Each job works in its own tenant scope, and one failure does not stop the others.
+- **RETURNING** - A Postgres word on an UPDATE that gives back columns of the rows it changed, in the same step. The sweep uses it to learn which chats to bump.
+- **Mutation check** - Break the code on purpose (for example, remove a guard) and run the tests. If no test fails, the tests do not protect that code.
+- **visibilitychange** - A browser event that fires when a tab is hidden or shown again. A sleeping phone pauses timers, so the Chat Page also redraws on this event.
