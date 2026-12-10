@@ -76,7 +76,7 @@ development_status:
   5-5-deleting-a-customer-also-deletes-their-bookings: done
   epic-5-retrospective: optional
 
-  epic-6: in-progress
+  epic-6: done
   6-1-the-agent-replies-in-the-background: done
   6-2-safe-fallback-when-the-ai-fails: done
   6-3-every-ai-call-is-traced-and-capped: done
