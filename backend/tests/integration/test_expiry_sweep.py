@@ -17,6 +17,7 @@ from tests.integration.test_booking_requests import ready_chat, request, sql
 from tests.integration.test_booking_versions import _version
 from tests.integration.test_inbox_list import page
 from tests.integration.test_price_quotes import accept, move_clock, quote
+from tests.integration.test_request_decisions import decline
 
 from app.core.db import get_engine
 from app.core.tenancy import SystemScopeRequired
@@ -142,3 +143,14 @@ def test_due_query_needs_system_scope():
     # Behaviour: the cross-tenant read refuses to run outside the audited system scope (AD-3).
     with Session(get_engine()) as session, pytest.raises(SystemScopeRequired):
         businesses_with_due_requests(session, DUE)
+
+
+def test_sweep_leaves_a_declined_request_alone(sign_up_owner, monkeypatch):
+    # Behaviour: the sweep never touches a declined request, even after its expires_at.
+    _, business_id, service_id = make_shop(sign_up_owner)
+    _, booking_id = chat_request(business_id, service_id, MON_10 + timedelta(days=1))
+    decline(business_id, booking_id)  # the row keeps its expires_at
+    move_clock(monkeypatch, DUE)
+
+    assert expiry.expire_business(business_id) == 0
+    assert state_of(booking_id) == "declined"
