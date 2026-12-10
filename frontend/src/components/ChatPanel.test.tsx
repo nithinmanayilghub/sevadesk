@@ -747,5 +747,42 @@ describe("Request sent banner (Story 6.6)", () => {
       expect(screen.getByText(EXPIRED_TEXT)).toBeInTheDocument();
       expect(screen.queryByText(SENT)).not.toBeInTheDocument();
     });
+
+    test("flips when the page comes back after the phone slept past expires_at (Story 6.9)", async () => {
+      // Behaviour: a sleeping phone pauses timers. When the Customer looks again, the page
+      // checks the clock at once instead of waiting for the late timer or the hourly sweep.
+      vi.setSystemTime(new Date("2026-11-30T06:29:00Z"));
+      GET.mockResolvedValueOnce({
+        data: {
+          changed: true,
+          messages: [message(1, "Today 10:00 am")],
+          snapshot: {
+            conversation_state: "agent",
+            reply_pending: false,
+            booking_state: "requested",
+            booking_expires_at: "2026-11-30T06:30:00Z",
+          },
+          cursor: "c1",
+        },
+        response: new Response(null, { status: 200 }),
+      } as never);
+      GET.mockResolvedValue({
+        data: { changed: false, messages: [], snapshot: null, cursor: "c1" },
+        response: new Response(null, { status: 200 }),
+      } as never);
+      panel();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByText(SENT)).toBeInTheDocument();
+
+      // The phone slept: the wall clock moved on, but no timer ran.
+      vi.setSystemTime(new Date("2026-11-30T08:00:00Z"));
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+
+      expect(screen.getByText(EXPIRED_TEXT)).toBeInTheDocument();
+    });
   });
 });

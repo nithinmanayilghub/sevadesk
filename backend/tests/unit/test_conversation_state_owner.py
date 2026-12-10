@@ -17,6 +17,8 @@ ALLOWED = {
     (SERVICE, "start_handoff"),
     (SERVICE, "end_handoff"),
     ("app/modules/bookings/repository.py", "move_state"),
+    # Story 6.9: the sweep's one guarded UPDATE (requested -> expired).
+    ("app/modules/bookings/repository.py", "expire_due"),
 }
 _SQL_SET_STATE = re.compile(r"SET\s+state\b", re.IGNORECASE)
 
@@ -51,8 +53,8 @@ def _writes_state(node: ast.AST) -> bool:
                 return True
         if name in {"Conversation", "values"} and any(k.arg == "state" for k in node.keywords):
             return True
-        # TenantRepository.update_where takes the new values as a dict: {"state": …}.
-        if name == "update_where" and node.args and isinstance(node.args[0], ast.Dict):
+        # TenantRepository.update_where / update_returning take the new values as a dict: {"state": …}.
+        if name in {"update_where", "update_returning"} and node.args and isinstance(node.args[0], ast.Dict):
             if any(isinstance(k, ast.Constant) and k.value == "state" for k in node.args[0].keys):
                 return True
     return isinstance(node, ast.Constant) and isinstance(node.value, str) and bool(_SQL_SET_STATE.search(node.value))

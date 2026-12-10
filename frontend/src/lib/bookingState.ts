@@ -22,14 +22,21 @@ export function chatBookingState(
 // "Now", plus ONE timer that re-renders the page at expires_at. Not a poll (usePoll stays the
 // only poller): nothing is fetched, the page only draws again. No timer when there is no
 // expiry or it has already passed.
+// A sleeping phone pauses timers, so the timer can fire late. So the page also draws again
+// when it is shown again (visibilitychange): the Customer sees the right copy at once.
 export function useExpiryFlip(expiresAtIso: string | null): Date {
   const [, setFlips] = useState(0);
   useEffect(() => {
     if (expiresAtIso === null) return;
     const msLeft = new Date(expiresAtIso).getTime() - Date.now();
     if (msLeft <= 0) return;
-    const timer = setTimeout(() => setFlips((count) => count + 1), msLeft);
-    return () => clearTimeout(timer);
+    const flip = () => setFlips((count) => count + 1);
+    const timer = setTimeout(flip, msLeft);
+    document.addEventListener("visibilitychange", flip);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", flip);
+    };
   }, [expiresAtIso]);
   return new Date();
 }
