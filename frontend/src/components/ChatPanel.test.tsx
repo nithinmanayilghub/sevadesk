@@ -667,8 +667,7 @@ describe("Request sent banner (Story 6.6)", () => {
         snapshot: {
           conversation_state: "agent",
           reply_pending: false,
-          booking_state: bookingState,
-          booking_expires_at: expiresAt,
+          booking: bookingState === null ? null : { state: bookingState, expires_at: expiresAt },
         },
         cursor: "c1",
       },
@@ -723,8 +722,7 @@ describe("Request sent banner (Story 6.6)", () => {
           snapshot: {
             conversation_state: "agent",
             reply_pending: false,
-            booking_state: "requested",
-            booking_expires_at: "2026-11-30T06:30:00Z",
+            booking: { state: "requested", expires_at: "2026-11-30T06:30:00Z" },
           },
           cursor: "c1",
         },
@@ -759,8 +757,7 @@ describe("Request sent banner (Story 6.6)", () => {
           snapshot: {
             conversation_state: "agent",
             reply_pending: false,
-            booking_state: "requested",
-            booking_expires_at: "2026-11-30T06:30:00Z",
+            booking: { state: "requested", expires_at: "2026-11-30T06:30:00Z" },
           },
           cursor: "c1",
         },

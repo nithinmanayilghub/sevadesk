@@ -142,7 +142,7 @@ export function ConversationView({ conversationId }: { conversationId: string })
       {barFailed && <p role="alert">Could not change who replies. Try again.</p>}
 
       {/* The open Booking Request, if any (Story 6.8): loads again when the snapshot's Booking state changes. */}
-      <BookingRequestCard conversationId={conversationId} bookingState={thread.data?.snapshot?.booking_state} />
+      <BookingRequestCard conversationId={conversationId} bookingState={thread.data?.snapshot?.booking?.state} />
 
       <p role="status" className="text-sm text-muted-foreground">
         {thread.reconnecting ? "Reconnecting…" : ""}

@@ -106,15 +106,13 @@ export function useLiveThread({
   function setConversationState(next: string) {
     localChanges.current += 1;
     // reply_pending: only an `agent` chat can owe a reply; the next poll brings the exact value.
-    // booking_state and booking_expires_at: a take-over does not change the Booking, so keep
-    // them (Stories 6.6, 6.9).
+    // booking: a take-over does not change the Booking, so keep it whole (Stories 6.6, 6.9).
     state.replace((current) => ({
       ...current,
       snapshot: {
         conversation_state: next,
         reply_pending: next === "agent" && (current.snapshot?.reply_pending ?? false),
-        booking_state: current.snapshot?.booking_state ?? null,
-        booking_expires_at: current.snapshot?.booking_expires_at ?? null,
+        booking: current.snapshot?.booking ?? null,
       },
     }));
   }

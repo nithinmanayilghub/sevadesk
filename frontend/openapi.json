@@ -3887,6 +3887,41 @@
         "title": "CalendarOut",
         "description": "The days one Calendar view shows, and the jobs that START on them, earliest first."
       },
+      "ChatBooking": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "confirmed",
+              "declined",
+              "expired",
+              "completed",
+              "cancelled"
+            ],
+            "title": "State"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "expires_at"
+        ],
+        "title": "ChatBooking",
+        "description": "The chat's newest Booking, as the Chat Page snapshot needs it (Stories 6.6, 6.9)."
+      },
       "ChatPageOut": {
         "properties": {
           "business_name": {
@@ -4026,44 +4061,22 @@
             "type": "boolean",
             "title": "Reply Pending"
           },
-          "booking_state": {
+          "booking": {
             "anyOf": [
               {
-                "type": "string",
-                "enum": [
-                  "requested",
-                  "confirmed",
-                  "declined",
-                  "expired",
-                  "completed",
-                  "cancelled"
-                ]
+                "$ref": "#/components/schemas/ChatBooking"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Booking State"
-          },
-          "booking_expires_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Booking Expires At"
+            ]
           }
         },
         "type": "object",
         "required": [
           "conversation_state",
           "reply_pending",
-          "booking_state",
-          "booking_expires_at"
+          "booking"
         ],
         "title": "ChatSnapshot",
         "description": "The Conversation's state now: who has it, whether a reply is owed (6.1), its Booking (6.6, AD-7)."

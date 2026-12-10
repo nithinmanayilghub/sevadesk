@@ -268,7 +268,7 @@ test("a chat deleted while open shows not found, not Reconnecting (story 4.5)", 
 
 test("the Booking Request card sits above the Messages and gets the snapshot's Booking state (Story 6.8)", async () => {
   const thread = poll([message(1, "Fan not working")]);
-  (thread as { data: { snapshot: object } }).data.snapshot = { conversation_state: "agent", booking_state: "requested" };
+  (thread as { data: { snapshot: object } }).data.snapshot = { conversation_state: "agent", booking: { state: "requested", expires_at: null } };
   GET.mockResolvedValue(thread);
   view();
   await wait();

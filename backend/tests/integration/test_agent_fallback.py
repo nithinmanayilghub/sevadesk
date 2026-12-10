@@ -77,8 +77,7 @@ def test_poll_after_fallback_stops_still_working(make_client, sign_up_owner):
     assert answer["snapshot"] == {
         "conversation_state": "handoff",
         "reply_pending": False,
-        "booking_state": None,
-        "booking_expires_at": None,
+        "booking": None,
     }
     assert [(m["author_type"], m["body"]) for m in answer["messages"]][-1] == ("system", FR22)
 

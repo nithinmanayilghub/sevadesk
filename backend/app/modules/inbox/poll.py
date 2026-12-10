@@ -108,8 +108,7 @@ def poll_conversation(session: Session, conversation: Conversation | None, after
         snapshot=ChatSnapshot(
             conversation_state=conversation.state,
             reply_pending=pending,
-            booking_state=None if booking is None else booking.state,
-            booking_expires_at=None if booking is None else booking.expires_at,
+            booking=booking,
         ),
         cursor=ChatCursor(business_id=business_id, after_seq=next_seq, version=version).format(),
     )
