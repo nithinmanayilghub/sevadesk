@@ -17,7 +17,7 @@
 // Keep this light (NFR-6, 200 KB first load): plain elements, no ui/button, no icon sets.
 import { useEffect } from "react";
 import { api } from "@/api/client";
-import { chatBookingState, useExpiryFlip } from "@/lib/bookingState";
+import { useChatBooking } from "@/lib/bookingState";
 import { useLiveThread } from "@/lib/useLiveThread";
 import { authorLabel, Bubble, SentBubble } from "./ChatBubble";
 import { Composer } from "./Composer";
@@ -75,12 +75,9 @@ export function ChatPanel({
   // One list, sorted by seq: a reply polled after the Customer's send shows below it.
   const { items } = thread;
 
-  // The chat's Booking, with "expired" worked out here at expires_at (Story 6.9): a "no change"
-  // poll never says so. useExpiryFlip draws the page again at that moment.
-  const snapshot = thread.data?.snapshot;
-  const expiresAt = snapshot?.booking_expires_at ?? null;
-  const now = useExpiryFlip(expiresAt);
-  const booking = chatBookingState(snapshot?.booking_state ?? null, expiresAt, now);
+  // The chat's Booking, with "expired" worked out at expires_at (Story 6.9): a "no change" poll
+  // never says so, and useChatBooking draws the page again at that moment.
+  const booking = useChatBooking(thread.data?.snapshot?.booking);
   const hasMessages = items.length > 0;
 
   // Chips (stories 6.4, 6.5, UX-DR9): only under the LAST item, and only while the Agent has

@@ -94,7 +94,7 @@ def test_confirm_tells_the_customer(asked):
     assert after["changed"] is True
     last = after["messages"][-1]
     assert (last["author_type"], last["body"]) == ("system", "Confirmed: Fan repair, Mon, 30 Nov, 10:00 am.")
-    assert after["snapshot"]["booking_state"] == "confirmed"
+    assert after["snapshot"]["booking"]["state"] == "confirmed"
     assert after["snapshot"]["conversation_state"] == "agent"  # a decision does not take the chat
 
 

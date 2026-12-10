@@ -233,8 +233,7 @@ def test_open_conversation_shows_full_history(sign_up_owner):
     assert answer["snapshot"] == {
         "conversation_state": "agent",
         "reply_pending": True,
-        "booking_state": None,
-        "booking_expires_at": None,
+        "booking": None,
     }
     assert answer["cursor"]
 
@@ -262,8 +261,7 @@ def test_reply_route(sign_up_owner):
     assert after["snapshot"] == {
         "conversation_state": "handoff",
         "reply_pending": False,
-        "booking_state": None,
-        "booking_expires_at": None,
+        "booking": None,
     }
 
 

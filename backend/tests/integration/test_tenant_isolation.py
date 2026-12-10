@@ -329,8 +329,7 @@ def _b_chat_unchanged(owners: TwoOwners, conversation_id: str) -> None:
     assert answer["snapshot"] == {
         "conversation_state": "agent",
         "reply_pending": True,
-        "booking_state": None,
-        "booking_expires_at": None,
+        "booking": None,
     }
 
 
@@ -367,8 +366,7 @@ def check_give_back_conversation(owners: TwoOwners) -> None:
     assert answer["snapshot"] == {
         "conversation_state": "handoff",
         "reply_pending": False,
-        "booking_state": None,
-        "booking_expires_at": None,
+        "booking": None,
     }  # still B's handoff
 
 

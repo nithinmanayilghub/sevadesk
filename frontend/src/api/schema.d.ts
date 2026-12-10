@@ -871,6 +871,19 @@ export interface components {
             /** Bookings */
             bookings: components["schemas"]["CalendarBooking"][];
         };
+        /**
+         * ChatBooking
+         * @description The chat's newest Booking, as the Chat Page snapshot needs it (Stories 6.6, 6.9).
+         */
+        ChatBooking: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "requested" | "confirmed" | "declined" | "expired" | "completed" | "cancelled";
+            /** Expires At */
+            expires_at: string | null;
+        };
         /** ChatPageOut */
         ChatPageOut: {
             /** Business Name */
@@ -929,10 +942,7 @@ export interface components {
             conversation_state: string;
             /** Reply Pending */
             reply_pending: boolean;
-            /** Booking State */
-            booking_state: ("requested" | "confirmed" | "declined" | "expired" | "completed" | "cancelled") | null;
-            /** Booking Expires At */
-            booking_expires_at: string | null;
+            booking: components["schemas"]["ChatBooking"] | null;
         };
         /**
          * ChipRef

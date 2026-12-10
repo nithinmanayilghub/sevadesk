@@ -19,7 +19,7 @@ function answer(seqs: number[], state = "agent", cursor: string | null = "c1") {
       actions: [],
       created_at: "2026-11-27T10:00:00Z",
     })),
-    snapshot: { conversation_state: state, reply_pending: false, booking_state: null, booking_expires_at: null },
+    snapshot: { conversation_state: state, reply_pending: false, booking: null },
     cursor,
   };
   return { data, response: new Response(null, { status: 200 }) };
@@ -102,14 +102,13 @@ test("a local state change keeps the Booking state (Story 6.6)", async () => {
   requested.data.snapshot = {
     conversation_state: "agent",
     reply_pending: false,
-    booking_state: "requested",
-    booking_expires_at: "2026-11-30T06:30:00Z",
+    booking: { state: "requested", expires_at: "2026-11-30T06:30:00Z" },
   };
   const fetch = vi.fn<FetchThread>().mockResolvedValue(requested);
   const { result } = thread(fetch);
   await wait();
   act(() => result.current.setConversationState("handoff"));
-  expect(result.current.data?.snapshot?.booking_state).toBe("requested");
+  expect(result.current.data?.snapshot?.booking?.state).toBe("requested");
   // Story 6.9: and when it expires, so the expired copy still shows on time.
-  expect(result.current.data?.snapshot?.booking_expires_at).toBe("2026-11-30T06:30:00Z");
+  expect(result.current.data?.snapshot?.booking?.expires_at).toBe("2026-11-30T06:30:00Z");
 });
