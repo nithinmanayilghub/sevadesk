@@ -1,6 +1,7 @@
 # Owner actions on the team (story 2.5, FR-9, FR-10): invite people, list and manage members.
 # Every function checks the Role FIRST, before it reads or changes anything (story 2.4).
-# Only accounts' own team_router calls this file. service.py must never import it
+# Callers: accounts' own team_router, and the demo seed (story 7.1: it invites the fake
+# Technicians). service.py must never import it
 # (this file imports service.py, so the other way round would be an import cycle).
 import uuid
 from datetime import UTC, datetime, timedelta

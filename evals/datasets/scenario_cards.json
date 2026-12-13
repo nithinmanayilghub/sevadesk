@@ -1,0 +1,22 @@
+{
+  "cards": [
+    {
+      "id": "solo-ac-service-en-happy",
+      "business": "solo",
+      "scenario": "happy_path",
+      "service": "AC service",
+      "language": "en",
+      "behavior": "Wants an AC service this week. Gives name, phone, address and the problem when asked, and accepts the Price.",
+      "expected_result": "booking_request"
+    },
+    {
+      "id": "team-tap-hinglish-person",
+      "business": "team",
+      "scenario": "asks_for_person",
+      "service": null,
+      "language": "hinglish",
+      "behavior": "Has a leaking tap, but says early that they want to talk to a real person, not a bot.",
+      "expected_result": "handoff"
+    }
+  ]
+}

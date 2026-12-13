@@ -315,3 +315,9 @@ Plain-word meanings. Newest terms at the bottom.
 - **RETURNING** - A Postgres word on an UPDATE that gives back columns of the rows it changed, in the same step. The sweep uses it to learn which chats to bump.
 - **Mutation check** - Break the code on purpose (for example, remove a guard) and run the tests. If no test fails, the tests do not protect that code.
 - **visibilitychange** - A browser event that fires when a tab is hidden or shown again. A sleeping phone pauses timers, so the Chat Page also redraws on this event.
+- **Golden case** - One full test for the AI: a conversation plus what should happen (details, Service, Price shown, result). Stored as one JSON file in `evals/datasets/golden/`.
+- **Scenario Card** - A short test idea (Business, scenario, Service, language, how the Customer acts, expected result). The `draft` command turns it into a Golden case.
+- **Human in the loop** - An AI does the fast first draft; a person checks and approves it before it is used.
+- **Seed** - Code that fills a database with known fake data, so tests and demos start from the same place.
+- **extra="forbid"** - A Pydantic setting: an unknown key is an error, not silently ignored.
+- **Exclusive or (`!=` on booleans)** - True only when two yes/no answers differ. Use it for a "both or neither" rule.

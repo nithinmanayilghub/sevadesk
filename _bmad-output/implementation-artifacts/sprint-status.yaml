@@ -91,8 +91,8 @@ development_status:
   6-9-booking-requests-expire-after-12-hours: done
   epic-6-retrospective: optional
 
-  epic-7: backlog
-  7-1-golden-dataset-format-and-draft-and-review-tool: backlog
+  epic-7: in-progress
+  7-1-golden-dataset-format-and-draft-and-review-tool: done
   7-2-code-checks-run-the-real-agent-loop: backlog
   7-3-the-first-30-reviewed-cases-and-the-baseline: backlog
   7-4-tone-judge-and-merge-gates-in-ci: backlog
