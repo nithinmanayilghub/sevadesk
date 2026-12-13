@@ -68,6 +68,8 @@ class ScenarioCard(_Strict):
     def _check(self) -> ScenarioCard:
         if self.expected_result == "booking_request" and self.service is None:
             raise ValueError("a booking_request card must name a service")
+        if (self.scenario == "unsupported_language") != (self.language == "other"):
+            raise ValueError("an unsupported_language card must have language other, and only that card")
         _check_service(self.business, self.service, None)
         return self
 

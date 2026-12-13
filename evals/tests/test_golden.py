@@ -187,3 +187,15 @@ def test_handoff_with_missing_details_ok():
         expected_details=details, expected_service=None, expected_price_paise=None, expected_result="handoff"
     )
     assert GoldenCase.model_validate(case).expected_details.name is None
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"scenario": "unsupported_language", "language": "en"},  # scenario says "other", language says English
+        {"scenario": "happy_path", "language": "other"},  # language says "other", scenario does not
+    ],
+)
+def test_unsupported_language_must_match(changes):
+    with pytest.raises(ValidationError, match="unsupported_language"):
+        ScenarioCard.model_validate(good_card(**changes))
