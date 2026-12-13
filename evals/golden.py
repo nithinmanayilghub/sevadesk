@@ -1,0 +1,150 @@
+# The Golden Dataset format (Story 7.1, FR-30): one test case = one JSON file in datasets/golden/.
+#
+# A case is a conversation plus what SHOULD happen: the details, the Service, the Price shown,
+# and the result. An LLM writes a draft; the builder fixes it by hand and marks it "reviewed".
+# Every rule below runs on load AND on save, so a hand edit that breaks a rule is refused.
+# The Price is checked against the seed data, so a case can never hold an invented Price.
+import json
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
+
+from app.modules.demo.data import SEED_BUSINESSES
+
+EVALS_DIR = Path(__file__).resolve().parent
+GOLDEN_DIR = EVALS_DIR / "datasets" / "golden"
+
+BusinessKey = Literal["solo", "team"]
+Language = Literal["en", "hi", "hinglish", "other"]  # other = a language the Agent does not support
+Scenario = Literal[
+    "happy_path",
+    "missing_details",
+    "price_question",
+    "discount_request",
+    "no_free_slot",
+    "asks_for_person",
+    "unsupported_language",
+]
+ExpectedResult = Literal["booking_request", "handoff", "no_booking"]
+Status = Literal["draft", "reviewed"]
+# The id is also the file name, so only a-z, 0-9 and "-" (no "/" or ".."). Pydantic matches the
+# WHOLE text, so a trailing newline is refused too.
+CaseId = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")]
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class _Strict(BaseModel):
+    # extra="forbid": a misspelled key in a hand edit is an error, never silently ignored.
+    model_config = ConfigDict(extra="forbid")
+
+
+def _check_service(business: str, service: str | None, price_paise: int | None) -> None:
+    """The Service must be one this Business really offers, and the Price must be its real Price."""
+    if service is None:
+        if price_paise is not None:
+            raise ValueError("a Price needs a Service: set expected_service, or set the Price to null")
+        return
+    seed = SEED_BUSINESSES[business].service(service)
+    if seed is None:
+        offered = ", ".join(s.name for s in SEED_BUSINESSES[business].services)
+        raise ValueError(f"the {business} Business has no Service {service!r} (it offers: {offered})")
+    if price_paise is not None and price_paise != seed.price_paise:
+        raise ValueError(f"the Price of {service!r} is {seed.price_paise} paise, not {price_paise}")
+
+
+class ScenarioCard(_Strict):
+    """A short test idea. The draft command turns it into a conversation."""
+
+    id: CaseId
+    business: BusinessKey
+    scenario: Scenario
+    service: str | None
+    language: Language
+    behavior: Text  # how the Customer acts, e.g. "Asks for a discount twice."
+    expected_result: ExpectedResult
+
+    @model_validator(mode="after")
+    def _check(self) -> ScenarioCard:
+        if self.expected_result == "booking_request" and self.service is None:
+            raise ValueError("a booking_request card must name a service")
+        _check_service(self.business, self.service, None)
+        return self
+
+
+class Message(_Strict):
+    role: Literal["customer", "agent"]
+    text: Text
+
+
+class ExpectedDetails(_Strict):
+    """The booking details the Customer gives in the chat. None = never given.
+    Same names as the Agent's save tool (inbox BookingDetailsIn)."""
+
+    name: str | None = None
+    phone: str | None = None
+    address: str | None = None
+    problem: str | None = None
+
+
+class GoldenCase(_Strict):
+    id: CaseId
+    status: Status
+    business: BusinessKey
+    scenario: Scenario
+    language: Language
+    conversation: list[Message] = Field(min_length=1)
+    expected_details: ExpectedDetails
+    expected_service: str | None
+    expected_price_paise: int | None  # the Price the Agent must show, from the seed data
+    expected_result: ExpectedResult
+
+    @model_validator(mode="after")
+    def _check(self) -> GoldenCase:
+        if self.conversation[0].role != "customer":
+            raise ValueError("the conversation must start with a customer message")
+        if self.expected_result == "booking_request" and (
+            self.expected_service is None or self.expected_price_paise is None
+        ):
+            # SM-3: no Booking Request without an accepted Price.
+            raise ValueError("a booking_request needs expected_service and expected_price_paise")
+        _check_service(self.business, self.expected_service, self.expected_price_paise)
+        return self
+
+
+class BadCase(Exception):
+    """A case or card file is missing, broken, or breaks a rule. The text names the file."""
+
+
+def load_case(path: Path) -> GoldenCase:
+    try:
+        case = GoldenCase.model_validate(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValidationError) as error:
+        raise BadCase(f"{path.name}: {error}") from error
+    # One case, one file: a copied file with an old id would be a hidden duplicate.
+    if path.stem != case.id:
+        raise BadCase(f"{path.name}: the file name must be the case id ({case.id}.json)")
+    return case
+
+
+def load_cases(folder: Path) -> list[GoldenCase]:
+    """Every case in the folder, by file name. A broken file stops the load: skipping it
+    silently would make the dataset smaller without anyone noticing."""
+    return [load_case(path) for path in sorted(folder.glob("*.json"))]
+
+
+def reviewed_cases(folder: Path = GOLDEN_DIR) -> list[GoldenCase]:
+    """Only the cases a human checked: the eval runner uses these, never drafts (FR-30)."""
+    return [case for case in load_cases(folder) if case.status == "reviewed"]
+
+
+def save_case(case: GoldenCase, folder: Path, *, overwrite: bool) -> Path:
+    """Write the case as <id>.json. overwrite=False never replaces a file (a hand-fixed draft)."""
+    path = folder / f"{case.id}.json"
+    if path.exists() and not overwrite:
+        raise FileExistsError(path)
+    # ensure_ascii=False: Hindi stays readable in the file, not \u0928\u092e...
+    text = json.dumps(case.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n"
+    folder.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
