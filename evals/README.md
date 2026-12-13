@@ -33,6 +33,34 @@ uv run --project backend pytest evals/tests         # test the eval runner itsel
 | `datasets/placeholder/dataset.json` | The cases, with a dataset `version` |
 | `baseline.json` | The stored baseline scores |
 | `results/latest.json` | The last run (not in Git). It names the prompt version and the dataset version |
+| `golden.py` | The Golden case format and its rules; `reviewed_cases()` |
+| `golden_tool.py` | The `draft` and `review` commands |
+| `prompts/draft.v1.md` | The instructions for the AI that writes drafts |
+| `datasets/scenario_cards.json` | The Scenario Cards |
+| `datasets/golden/` | The Golden cases, one `<id>.json` file each |
+
+## Golden Dataset (Story 7.1)
+
+A **Scenario Card** is a short test idea: the Business (`solo` or `team`), the scenario, the Service, the language, how the Customer behaves, and the expected result. A **Golden case** is one full test: the conversation, plus what should happen (details, Service, Price shown, result).
+
+The fake Businesses live in `backend/app/modules/demo/data.py`. Fake data only: no real names, phones, or addresses.
+
+1. Add a card to `datasets/scenario_cards.json`.
+2. Draft it. The AI writes the conversation; code adds the Service and the Price from the seed data.
+
+   ```
+   uv run --project backend python -m evals.golden_tool draft <card id>
+   ```
+
+   It needs `AI_PROVIDER`, `AI_MODEL`, the provider key, and `DATABASE_URL` / `REDIS_URL` (the settings need them). Groq also needs `APP_ENV=local`. Settings never read `.env` by themselves, so export the variables first.
+3. Read `datasets/golden/<card id>.json` and fix it by hand.
+4. Review it. Every rule is checked; if one fails, the file is not changed.
+
+   ```
+   uv run --project backend python -m evals.golden_tool review <case id>
+   ```
+
+Only `reviewed` cases are used by the eval runner. `draft` never overwrites a file: delete it first to draft again.
 
 ## Changing the baseline
 
