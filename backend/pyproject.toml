@@ -58,7 +58,8 @@ name = "module layers: agent -> inbox -> bookings -> business -> accounts -> cor
 type = "layers"
 # bookings never imports inbox: it keeps customer_id and conversation_id as plain ids.
 # agent sits on top (story 6.1): it calls the other modules; none of them calls agent.
-layers = ["app.modules.agent", "app.modules.inbox", "app.modules.bookings", "app.modules.business", "app.modules.accounts", "app.core"]
+# demo sits above agent (story 7.1): the seed calls the other modules; none of them calls demo.
+layers = ["app.modules.demo", "app.modules.agent", "app.modules.inbox", "app.modules.bookings", "app.modules.business", "app.modules.accounts", "app.core"]
 
 # AD-2: inbox uses business only through its front doors (service.py, dependencies.py).
 [[tool.importlinter.contracts]]
@@ -101,6 +102,29 @@ forbidden_modules = [
 allow_indirect_imports = true
 
 # AD-2: agent uses the other modules only through their front doors (story 6.1).
+# AD-2: the seed (story 7.1) builds Businesses only through public functions, like the API does.
+# accounts.team is allowed: it is the only place that makes an invite.
+[[tool.importlinter.contracts]]
+name = "demo uses other modules only through their front doors"
+type = "forbidden"
+source_modules = ["app.modules.demo"]
+forbidden_modules = [
+    "app.modules.inbox.models",
+    "app.modules.inbox.repository",
+    "app.modules.inbox.router",
+    "app.modules.business.models",
+    "app.modules.business.repository",
+    "app.modules.business.router",
+    "app.modules.bookings.models",
+    "app.modules.bookings.repository",
+    "app.modules.bookings.router",
+    "app.modules.accounts.models",
+    "app.modules.accounts.repository",
+    "app.modules.accounts.router",
+    "app.modules.accounts.team_router",
+]
+allow_indirect_imports = true
+
 [[tool.importlinter.contracts]]
 name = "agent uses other modules only through their front doors"
 type = "forbidden"

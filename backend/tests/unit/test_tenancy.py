@@ -85,3 +85,9 @@ def test_expiry_sweep_is_an_allowed_caller():
     # Behaviour: the hourly sweep may list Businesses with overdue requests (audited, AD-3, Story 6.9).
     with system_scope("expiry_sweep"):
         require_system_scope()
+
+
+def test_seed_is_an_allowed_caller():
+    # Behaviour: the seed that makes the fake eval Businesses is audited (AD-3, Story 7.1).
+    with system_scope("seed"):
+        require_system_scope()
