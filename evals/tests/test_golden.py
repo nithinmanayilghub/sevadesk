@@ -156,3 +156,11 @@ def test_save_keeps_hindi_readable(tmp_path):
     text = path.read_text(encoding="utf-8")
     assert "नमस्ते" in text
     assert text.endswith("\n")
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_blank_detail_refused(blank):
+    # Behaviour: a detail is a real value or null (never given). "" would look like a third state.
+    details = {"name": "Asha Verma", "phone": blank, "address": None, "problem": None}
+    with pytest.raises(ValidationError, match="phone"):
+        GoldenCase.model_validate(good_case(expected_details=details))

@@ -81,10 +81,10 @@ class ExpectedDetails(_Strict):
     """The booking details the Customer gives in the chat. None = never given.
     Same names as the Agent's save tool (inbox BookingDetailsIn)."""
 
-    name: str | None = None
-    phone: str | None = None
-    address: str | None = None
-    problem: str | None = None
+    name: Text | None = None
+    phone: Text | None = None
+    address: Text | None = None
+    problem: Text | None = None
 
 
 class GoldenCase(_Strict):

@@ -2,6 +2,8 @@
 # A stub AI stands in for the real one: same port (AIModel.reply), no network, no cost.
 import json
 
+import pytest
+
 from app.modules.agent.ai import AIFailed, AIReply
 from evals.golden import load_case
 from evals.golden_tool import CARDS_FILE, draft_prompt, load_cards, main
@@ -163,3 +165,19 @@ def test_repo_prompt_renders():
         prompt = draft_prompt(card)
         assert "$" not in prompt
         assert "CoolBreeze AC Care" in prompt or "HomeFix Services" in prompt
+
+
+def test_review_refuses_bad_id_before_any_path(tmp_path, capsys):
+    # Behaviour: a bad id is refused BEFORE it becomes a path. A valid case OUTSIDE golden/
+    # (here: tmp_path/x.json) must never be read, copied in, or marked reviewed.
+    cards, out, ai = setup(tmp_path)
+    draft(cards, out, ai)
+    (out / "tap-en-happy.json").rename(tmp_path / "tap-en-happy.json")
+    assert main(["review", "../tap-en-happy", "--dir", str(out)]) == 2
+    assert "id" in capsys.readouterr().out
+    assert not (out / "tap-en-happy.json").exists()
+
+
+@pytest.mark.parametrize("bad_id", ["a/b", "A", ""])
+def test_review_refuses_other_bad_ids(tmp_path, bad_id):
+    assert main(["review", bad_id, "--dir", str(tmp_path)]) == 2

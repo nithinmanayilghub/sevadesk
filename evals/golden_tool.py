@@ -12,11 +12,11 @@ import json
 from pathlib import Path
 from string import Template
 
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from app.modules.agent.ai import AIConfigError, AIFailed, AIModel, Turn, get_ai
 from app.modules.demo.data import SEED_BUSINESSES
-from evals.golden import EVALS_DIR, GOLDEN_DIR, BadCase, GoldenCase, ScenarioCard, load_case, save_case
+from evals.golden import EVALS_DIR, GOLDEN_DIR, BadCase, CaseId, GoldenCase, ScenarioCard, load_case, save_case
 
 DRAFT_PROMPT = EVALS_DIR / "prompts" / "draft.v1.md"
 CARDS_FILE = EVALS_DIR / "datasets" / "scenario_cards.json"
@@ -112,6 +112,11 @@ def draft_case(card: ScenarioCard, ai: AIModel) -> GoldenCase:
 def review(case_id: str, folder: Path) -> GoldenCase:
     """Check every rule on the hand-fixed case, then mark it reviewed. A broken rule raises
     BadCase BEFORE anything is written, so the file stays as the builder left it."""
+    # Check the id FIRST: it becomes a path, so "../x" must never reach the file system.
+    try:
+        TypeAdapter(CaseId).validate_python(case_id)
+    except ValidationError:
+        raise BadCase(f"{case_id!r} is not a case id (use only a-z, 0-9 and -)") from None
     case = load_case(folder / f"{case_id}.json")
     reviewed = case.model_copy(update={"status": "reviewed"})
     save_case(reviewed, folder, overwrite=True)
