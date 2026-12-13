@@ -108,6 +108,11 @@ class GoldenCase(_Strict):
         ):
             # SM-3: no Booking Request without an accepted Price.
             raise ValueError("a booking_request needs expected_service and expected_price_paise")
+        if self.expected_result == "booking_request":
+            # The Agent sends a Booking Request only after it has all 4 details (agent/flow.py).
+            missing = [name for name, value in self.expected_details if value is None]
+            if missing:
+                raise ValueError(f"a booking_request needs every detail; missing: {', '.join(missing)}")
         _check_service(self.business, self.expected_service, self.expected_price_paise)
         return self
 

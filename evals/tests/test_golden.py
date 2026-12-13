@@ -17,7 +17,12 @@ def good_case(**changes) -> dict:
             {"role": "customer", "text": "My kitchen tap is leaking. Can someone come tomorrow?"},
             {"role": "agent", "text": "Sure! May I have your name, please?"},
         ],
-        "expected_details": {"name": "Asha Verma", "phone": "9876500001", "address": None, "problem": "leaking tap"},
+        "expected_details": {
+            "name": "Asha Verma",
+            "phone": "9876500001",
+            "address": "12 MG Road",
+            "problem": "leaking tap",
+        },
         "expected_service": "Tap repair",
         "expected_price_paise": 19900,
         "expected_result": "booking_request",
@@ -164,3 +169,21 @@ def test_blank_detail_refused(blank):
     details = {"name": "Asha Verma", "phone": blank, "address": None, "problem": None}
     with pytest.raises(ValidationError, match="phone"):
         GoldenCase.model_validate(good_case(expected_details=details))
+
+
+@pytest.mark.parametrize("missing", ["name", "phone", "address", "problem"])
+def test_request_without_every_detail_refused(missing):
+    # Behaviour: the Agent makes a Booking Request only after it has all 4 details, so a
+    # booking_request case without one tests something that cannot happen.
+    details = {"name": "Asha Verma", "phone": "9876500001", "address": "12 MG Road", "problem": "leaking tap"}
+    details[missing] = None
+    with pytest.raises(ValidationError, match=missing):
+        GoldenCase.model_validate(good_case(expected_details=details))
+
+
+def test_handoff_with_missing_details_ok():
+    details = {"name": None, "phone": None, "address": None, "problem": "leaking tap"}
+    case = good_case(
+        expected_details=details, expected_service=None, expected_price_paise=None, expected_result="handoff"
+    )
+    assert GoldenCase.model_validate(case).expected_details.name is None

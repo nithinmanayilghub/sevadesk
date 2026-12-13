@@ -22,7 +22,12 @@ AI_ANSWER = {
         {"role": "customer", "text": "My tap is leaking."},
         {"role": "agent", "text": "Sorry to hear that! What is your name?"},
     ],
-    "expected_details": {"name": "Asha Verma", "phone": None, "address": None, "problem": "leaking tap"},
+    "expected_details": {
+        "name": "Asha Verma",
+        "phone": "9876500001",
+        "address": "12 MG Road",
+        "problem": "leaking tap",
+    },
 }
 GOOD_ANSWER = json.dumps(AI_ANSWER)
 

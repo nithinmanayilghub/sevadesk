@@ -101,7 +101,6 @@ forbidden_modules = [
 ]
 allow_indirect_imports = true
 
-# AD-2: agent uses the other modules only through their front doors (story 6.1).
 # AD-2: the seed (story 7.1) builds Businesses only through public functions, like the API does.
 # accounts.team is allowed: it is the only place that makes an invite.
 [[tool.importlinter.contracts]]
@@ -125,6 +124,7 @@ forbidden_modules = [
 ]
 allow_indirect_imports = true
 
+# AD-2: agent uses the other modules only through their front doors (story 6.1).
 [[tool.importlinter.contracts]]
 name = "agent uses other modules only through their front doors"
 type = "forbidden"
