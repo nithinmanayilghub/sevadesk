@@ -202,9 +202,13 @@ def test_golden_does_not_load_settings_before_world(tmp_path, monkeypatch):
     get_settings.cache_clear()
 
 
-def test_golden_result_records_versions(tmp_path, world):
+def test_golden_result_records_versions(tmp_path, world, capsys):
     case = solo_booking_case("runner-happy")
     assert golden(tmp_path, golden_dir(tmp_path, case), ai=booking_ai(), world=world) == 0
+    output = capsys.readouterr().out
+    # Story 7.3: the run shows whether SM-2 and SM-5 are met, and saves it.
+    assert "SM-2 correct bookings" in output and "(target 0.90) MET" in output
+    assert "SM-5 language match" in output
     result = json.loads((tmp_path / "g.json").read_text(encoding="utf-8"))
     assert result["mode"] == "golden"
     assert result["model"] == "script"
@@ -213,6 +217,8 @@ def test_golden_result_records_versions(tmp_path, world):
     assert result["dataset_version"] == dataset_version([case])
     assert result["scores"]["no_invented_price_or_slot"] == 1.0
     assert result["cases"]["runner-happy"]["result"] == "booking_request"
+    assert result["success_measures"]["SM-2"] == {"score": 1.0, "target": 0.9, "met": True}
+    assert result["cases"]["runner-happy"]["replies"] == result["cases"]["runner-happy"]["replies_in_language"] > 0
     assert result["passed"] is True
 
 

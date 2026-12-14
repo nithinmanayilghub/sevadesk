@@ -21,7 +21,13 @@ from evals import placeholder_agent
 from evals.checks import CHECKS
 from evals.eval_world import World, eval_world
 from evals.golden import GOLDEN_DIR, BadCase, GoldenCase, dataset_version, reviewed_cases
-from evals.golden_checks import GOLDEN_CHECKS, HARD_ZERO_CHECKS, actual_result
+from evals.golden_checks import (
+    GOLDEN_CHECKS,
+    HARD_ZERO_CHECKS,
+    actual_result,
+    language_counts,
+    success_measures,
+)
 from evals.play import play_case
 from evals.scoring import compare_to_baseline, hard_zero_failures, score_checks
 
@@ -140,13 +146,20 @@ def run_golden(
     cases: list[GoldenCase], world: World, ai: AIModel
 ) -> tuple[dict[str, dict[str, bool]], dict[str, dict]]:
     """Play every case on the real Agent and run every check on what happened.
-    Returns (case id -> check name -> passed, case id -> {"result", "missed_taps"})."""
+    Returns (case id -> check name -> passed,
+             case id -> {"result", "missed_taps", "replies", "replies_in_language"})."""
     checks: dict[str, dict[str, bool]] = {}
     outcomes: dict[str, dict] = {}
     for index, case in enumerate(cases):
         transcript = play_case(world, case, ai, index)
         checks[case.id] = {name: check(case, transcript) for name, check in GOLDEN_CHECKS.items()}
-        outcomes[case.id] = {"result": actual_result(transcript), "missed_taps": list(transcript.missed_taps)}
+        in_language, replies = language_counts(case, transcript)
+        outcomes[case.id] = {
+            "result": actual_result(transcript),
+            "missed_taps": list(transcript.missed_taps),
+            "replies": replies,  # for SM-5, which counts replies, not cases
+            "replies_in_language": in_language,
+        }
     return checks, outcomes
 
 
@@ -166,6 +179,14 @@ def _ai_env_problem() -> str | None:
     if key and not os.environ.get(key):
         return f"set {key} for AI_PROVIDER={provider}"
     return None
+
+
+def _measure_line(label: str, measure: dict) -> str:
+    """'SM-2 correct bookings              0.93  (target 0.90) MET', or n/a when nothing was measured."""
+    if measure["score"] is None:
+        return f"  {label:<{GOLDEN_NAME_WIDTH}}n/a   (target {measure['target']:.2f})"
+    verdict = "MET" if measure["met"] else "NOT MET"
+    return f"  {label:<{GOLDEN_NAME_WIDTH}}{measure['score']:.2f}  (target {measure['target']:.2f}) {verdict}"
 
 
 def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | None) -> int:
@@ -218,6 +239,11 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
         failed = [case_id for case_id, result in checks.items() if not result[name]]
         if failed:
             print(f"      failed: {', '.join(failed)}")
+    # The PRD targets (Story 7.3): shown, never a gate.
+    counts = [(o["replies_in_language"], o["replies"]) for o in outcomes.values()]
+    measures = success_measures(cases, checks, counts)
+    for name, label in (("SM-2", "correct bookings"), ("SM-5", "language match")):
+        print(_measure_line(f"{name} {label}", measures[name]))
     for case_id, outcome in outcomes.items():
         if outcome["missed_taps"]:
             positions = ", ".join(str(p) for p in outcome["missed_taps"])
@@ -235,6 +261,7 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
         "dataset": "golden",
         "dataset_version": version,
         "scores": scores,
+        "success_measures": measures,
         "cases": {case_id: {"checks": checks[case_id], **outcomes[case_id]} for case_id in checks},
         "failures": failures,
         "passed": not failures,

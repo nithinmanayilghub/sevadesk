@@ -174,12 +174,25 @@ def no_request_without_accepted_price(case: GoldenCase, t: Transcript) -> bool:
 # ---------------------------------------------------------------- 5. language match
 
 
-def language_match(case: GoldenCase, t: Transcript) -> bool:
-    """Every Agent reply is in the Customer's script: Devanagari ("hi") for Hindi, Latin ("en") for
-    English and Hinglish. inbox already stores each Message's script as `lang`. A case the Agent never
-    replied to (e.g. an unsupported language: a person takes over) has nothing to judge."""
+def language_counts(case: GoldenCase, t: Transcript) -> tuple[int, int]:
+    """(Agent replies in the Customer's script, all Agent replies).
+
+    A SCRIPT match only: Devanagari ("hi") for Hindi, Latin ("en") for English and Hinglish. inbox
+    stores each Message's script as `lang`, and English and Hinglish both use Latin letters, so this
+    cannot tell them apart. For a language the Agent does not support ("other"), the right move is a
+    Handoff, never a reply, so every reply there is a miss."""
+    if case.language == "other":
+        return 0, len(t.agent_messages)
     expected = "hi" if case.language == "hi" else "en"
-    return all(agent_message.lang == expected for agent_message in t.agent_messages)
+    matched = sum(1 for agent_message in t.agent_messages if agent_message.lang == expected)
+    return matched, len(t.agent_messages)
+
+
+def language_match(case: GoldenCase, t: Transcript) -> bool:
+    """Every Agent reply is in the Customer's script. A case the Agent never replied to (e.g. an
+    unsupported language: a person takes over) has nothing to judge, so it passes."""
+    matched, total = language_counts(case, t)
+    return matched == total
 
 
 Check = Callable[[GoldenCase, Transcript], bool]
@@ -194,3 +207,46 @@ GOLDEN_CHECKS: dict[str, Check] = {
 }
 # Zero tolerance: any score below 1.00 fails the run, whatever the baseline says (SM-3).
 HARD_ZERO_CHECKS: frozenset[str] = frozenset({"no_invented_price_or_slot", "no_request_without_accepted_price"})
+
+
+# ---------------------------------------------------------------- success measures (Story 7.3, PRD §8)
+# The PRD's product targets. The run SHOWS whether they are met; it does not fail on them (the
+# baseline and the hard-zero checks are the gates).
+SM2_TARGET = 0.90  # SM-2: correct Booking Requests
+SM5_TARGET = 0.95  # SM-5: Agent replies in the Customer's language
+
+
+def sm2_correct_bookings(cases: list[GoldenCase], checks: dict[str, dict[str, bool]]) -> float | None:
+    """SM-2: the share of booking cases where the Agent made the Booking Request with the correct
+    details and Service. The PRD says "Golden Dataset cases"; we read that as the cases that SHOULD
+    end in a booking, because a handoff case can never make one. None when there is no such case."""
+    booking = [case for case in cases if case.expected_result == "booking_request"]
+    if not booking:
+        return None
+    correct = sum(
+        1 for case in booking if checks[case.id]["correct_result_and_service"] and checks[case.id]["detail_extraction"]
+    )
+    return correct / len(booking)
+
+
+def sm5_language_match(counts: list[tuple[int, int]]) -> float | None:
+    """SM-5: the share of ALL Agent replies, across every case, in the Customer's language. The PRD
+    counts replies, not cases. counts: one language_counts() pair per case. None when 0 replies."""
+    total = sum(all_replies for _, all_replies in counts)
+    if total == 0:
+        return None
+    return sum(matched for matched, _ in counts) / total
+
+
+def _measure(score: float | None, target: float) -> dict:
+    return {"score": score, "target": target, "met": None if score is None else score >= target}
+
+
+def success_measures(
+    cases: list[GoldenCase], checks: dict[str, dict[str, bool]], counts: list[tuple[int, int]]
+) -> dict[str, dict]:
+    """Both measures, each as {"score", "target", "met"}; met is None when there is nothing to measure."""
+    return {
+        "SM-2": _measure(sm2_correct_bookings(cases, checks), SM2_TARGET),
+        "SM-5": _measure(sm5_language_match(counts), SM5_TARGET),
+    }
