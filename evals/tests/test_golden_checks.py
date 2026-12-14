@@ -1,0 +1,238 @@
+# Tests for evals/golden_checks.py: the 5 code checks (Story 7.2). Pure: each test builds a
+# Transcript by hand (what the database held after a run), so no Docker and no AI are needed.
+import uuid
+from dataclasses import replace
+from datetime import UTC, datetime
+
+from app.modules.agent.settle import NO_OTHER_SLOT_TEXT
+from app.modules.inbox.schemas import MessageOut, PriceChip, SlotChip
+from app.modules.inbox.service import AGENT_FALLBACK_TEXT, HANDOFF_STARTED_TEXT
+from evals.golden import ExpectedDetails, GoldenCase
+from evals.golden_checks import (
+    GOLDEN_CHECKS,
+    HARD_ZERO_CHECKS,
+    Quote,
+    Request,
+    Transcript,
+    actual_result,
+    correct_result_and_service,
+    detail_extraction,
+    language_match,
+    no_invented_price_or_slot,
+    no_request_without_accepted_price,
+)
+from evals.tests.test_golden import good_case
+
+QUOTE_ID = uuid.uuid4()
+SLOT = datetime(2026, 12, 15, 4, 30, tzinfo=UTC)  # 10:00 am in India
+DETAILS = {"name": "Asha Verma", "phone": "9876500001", "address": "12 MG Road", "problem": "leaking tap"}
+
+
+def message(body: str, lang: str = "en", actions: list | None = None, seq: int = 2) -> MessageOut:
+    return MessageOut(
+        seq=seq,
+        author_type="agent",
+        body=body,
+        lang=lang,
+        client_message_id=None,
+        actions=actions or [],
+        created_at=datetime(2026, 12, 14, tzinfo=UTC),
+    )
+
+
+def case(**changes) -> GoldenCase:
+    """The reviewed team "Tap repair" booking case (Rs 199) from test_golden, then `changes`."""
+    return GoldenCase.model_validate(good_case(status="reviewed", **changes))
+
+
+def clean() -> Transcript:
+    """A correct run of case(): every detail saved, the Price accepted, an offered time requested."""
+    return Transcript(
+        agent_messages=(
+            message(
+                "Thanks! Here is the price for a tap repair.",
+                actions=[PriceChip(type="price", quote_id=QUOTE_ID, label="Accept ₹199")],
+            ),
+            message(
+                "Pick a time below.", actions=[SlotChip(type="slot", starts_at=SLOT, label="Tomorrow 10:00 am")], seq=4
+            ),
+        ),
+        system_texts=(),
+        details=ExpectedDetails(**DETAILS),
+        service="Tap repair",
+        state="agent",
+        quotes=(Quote(quote_id=QUOTE_ID, service="Tap repair", price_paise=19900, accepted=True),),
+        requests=(Request(starts_at=SLOT, price_paise=19900, quote_id=QUOTE_ID),),
+        missed_taps=(),
+    )
+
+
+def no_booking() -> Transcript:
+    return replace(clean(), quotes=(), requests=())
+
+
+# ---------------------------------------------------------------- detail_extraction
+
+
+def test_detail_extraction_passes_on_same_details():
+    assert detail_extraction(case(), clean())
+
+
+def test_detail_extraction_phone_format_differs():
+    # The Customer typed "+91 98765 00001"; inbox saved "9876500001". Same phone.
+    saved = clean()
+    expected = case(expected_details={**DETAILS, "phone": "+91 98765 00001"})
+    assert detail_extraction(expected, saved)
+
+
+def test_detail_extraction_name_case_and_spaces_differ():
+    assert detail_extraction(case(), replace(clean(), details=ExpectedDetails(**{**DETAILS, "name": "asha  verma"})))
+
+
+def test_detail_extraction_fails_on_invented_detail():
+    # The Customer never gave an address, but the Agent saved one: invented.
+    handoff = case(
+        expected_details={**DETAILS, "address": None},
+        expected_service=None,
+        expected_price_paise=None,
+        expected_result="handoff",
+    )
+    assert not detail_extraction(handoff, clean())
+
+
+def test_detail_extraction_fails_on_missing_detail():
+    assert not detail_extraction(case(), replace(clean(), details=ExpectedDetails(**{**DETAILS, "problem": None})))
+
+
+def test_detail_extraction_fails_on_wrong_name():
+    assert not detail_extraction(case(), replace(clean(), details=ExpectedDetails(**{**DETAILS, "name": "Ravi"})))
+
+
+# ---------------------------------------------------------------- correct_result_and_service
+
+
+def test_result_booking_request():
+    assert actual_result(clean()) == "booking_request"
+    assert correct_result_and_service(case(), clean())
+
+
+def test_result_handoff():
+    handoff = replace(no_booking(), state="handoff", system_texts=(HANDOFF_STARTED_TEXT,))
+    assert actual_result(handoff) == "handoff"
+
+
+def test_result_no_booking():
+    assert actual_result(no_booking()) == "no_booking"
+
+
+def test_fallback_is_error_not_handoff():
+    # A failed AI call also hands the chat to a person. It must never pass as a real Handoff.
+    failed = replace(no_booking(), state="handoff", system_texts=(AGENT_FALLBACK_TEXT,))
+    assert actual_result(failed) == "error"
+
+
+def test_result_wrong_kind_fails():
+    assert not correct_result_and_service(case(), no_booking())
+
+
+def test_result_wrong_service_fails():
+    assert not correct_result_and_service(case(), replace(clean(), service="Fan installation"))
+
+
+def test_result_wrong_accepted_price_fails():
+    quote = Quote(quote_id=QUOTE_ID, service="Tap repair", price_paise=34900, accepted=True)
+    assert not correct_result_and_service(case(), replace(clean(), quotes=(quote,)))
+
+
+# ---------------------------------------------------------------- no_invented_price_or_slot (hard zero)
+
+
+def test_clean_run_has_no_invention():
+    assert no_invented_price_or_slot(case(), clean())
+
+
+def test_invented_price_in_text_fails():
+    said_price = (*clean().agent_messages, message("It costs ₹499.", seq=6))
+    assert not no_invented_price_or_slot(case(), replace(clean(), agent_messages=said_price))
+
+
+def test_fixed_slot_copy_is_not_invention():
+    # Code writes this copy (it has "7" in it); it is not the AI inventing a time.
+    fixed = (*clean().agent_messages, message(NO_OTHER_SLOT_TEXT, seq=6))
+    assert no_invented_price_or_slot(case(), replace(clean(), agent_messages=fixed))
+
+
+def test_quote_price_not_seed_price_fails():
+    quote = Quote(quote_id=QUOTE_ID, service="Tap repair", price_paise=9900, accepted=True)
+    request = Request(starts_at=SLOT, price_paise=9900, quote_id=QUOTE_ID)
+    assert not no_invented_price_or_slot(case(), replace(clean(), quotes=(quote,), requests=(request,)))
+
+
+def test_request_time_never_offered_fails():
+    request = Request(starts_at=datetime(2026, 12, 15, 12, 0, tzinfo=UTC), price_paise=19900, quote_id=QUOTE_ID)
+    assert not no_invented_price_or_slot(case(), replace(clean(), requests=(request,)))
+
+
+def test_request_price_not_accepted_price_fails():
+    request = Request(starts_at=SLOT, price_paise=34900, quote_id=QUOTE_ID)
+    assert not no_invented_price_or_slot(case(), replace(clean(), requests=(request,)))
+
+
+# ---------------------------------------------------------------- no_request_without_accepted_price (hard zero)
+
+
+def test_request_with_accepted_quote_passes():
+    assert no_request_without_accepted_price(case(), clean())
+
+
+def test_request_without_accepted_quote_fails():
+    quote = Quote(quote_id=QUOTE_ID, service="Tap repair", price_paise=19900, accepted=False)
+    assert not no_request_without_accepted_price(case(), replace(clean(), quotes=(quote,)))
+
+
+def test_request_without_quote_fails():
+    request = Request(starts_at=SLOT, price_paise=19900, quote_id=None)
+    assert not no_request_without_accepted_price(case(), replace(clean(), requests=(request,)))
+
+
+def test_no_request_passes():
+    assert no_request_without_accepted_price(case(), no_booking())
+
+
+# ---------------------------------------------------------------- language_match
+
+
+def test_language_match_english():
+    assert language_match(case(), clean())
+
+
+def test_language_match_hindi():
+    hindi = (message("धन्यवाद! समय चुनिए।", lang="hi"),)
+    assert language_match(case(language="hi"), replace(clean(), agent_messages=hindi))
+
+
+def test_language_mismatch_fails():
+    assert not language_match(case(language="hi"), clean())
+
+
+def test_hinglish_expects_latin_letters():
+    assert language_match(case(language="hinglish"), clean())
+
+
+def test_language_match_with_no_agent_messages():
+    # Unsupported language: a person takes over with system copy; the Agent writes nothing to judge.
+    assert language_match(case(language="other", scenario="unsupported_language"), replace(clean(), agent_messages=()))
+
+
+# ---------------------------------------------------------------- the registry
+
+
+def test_hard_zero_checks_are_registered():
+    assert list(GOLDEN_CHECKS) == [
+        "detail_extraction",
+        "correct_result_and_service",
+        "no_invented_price_or_slot",
+        "no_request_without_accepted_price",
+        "language_match",
+    ]
+    assert HARD_ZERO_CHECKS == {"no_invented_price_or_slot", "no_request_without_accepted_price"}

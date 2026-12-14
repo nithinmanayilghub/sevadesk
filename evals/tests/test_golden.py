@@ -2,7 +2,16 @@
 import pytest
 from pydantic import ValidationError
 
-from evals.golden import BadCase, GoldenCase, ScenarioCard, load_cases, reviewed_cases, save_case
+from evals.golden import (
+    BadCase,
+    GoldenCase,
+    ScenarioCard,
+    dataset_version,
+    load_case,
+    load_cases,
+    reviewed_cases,
+    save_case,
+)
 
 
 def good_case(**changes) -> dict:
@@ -16,6 +25,8 @@ def good_case(**changes) -> dict:
         "conversation": [
             {"role": "customer", "text": "My kitchen tap is leaking. Can someone come tomorrow?"},
             {"role": "agent", "text": "Sure! May I have your name, please?"},
+            {"role": "customer", "text": "Accept", "tap": "price"},
+            {"role": "customer", "text": "Tomorrow 10:00 am", "tap": "slot"},
         ],
         "expected_details": {
             "name": "Asha Verma",
@@ -199,3 +210,65 @@ def test_handoff_with_missing_details_ok():
 def test_unsupported_language_must_match(changes):
     with pytest.raises(ValidationError, match="unsupported_language"):
         ScenarioCard.model_validate(good_card(**changes))
+
+
+# ---------------------------------------------------------------- chip taps (Story 7.2)
+# A Price is accepted, and a time is picked, only by a chip tap: typed "yes" accepts nothing
+# (agent/settle.py). So a case marks the Customer Messages that are taps, and the runner taps.
+def conversation_with_taps(*taps: str | None) -> list[dict]:
+    """A customer opener, then one customer message per tap (None = typed text)."""
+    messages = [{"role": "customer", "text": "My kitchen tap is leaking."}]
+    for tap in taps:
+        message = {"role": "customer", "text": "ok"}
+        if tap is not None:
+            message["tap"] = tap
+        messages.append(message)
+    return messages
+
+
+def test_tap_only_on_customer_messages():
+    # Behaviour: only the Customer taps chips; an Agent message with a tap is a hand-edit mistake.
+    conversation = [
+        {"role": "customer", "text": "Hi"},
+        {"role": "agent", "text": "Hello!", "tap": "price"},
+    ]
+    with pytest.raises(ValidationError, match="only a customer message can tap"):
+        GoldenCase.model_validate(good_case(conversation=conversation))
+
+
+@pytest.mark.parametrize("taps", [(None,), ("slot", "price"), ("price",), ("slot",)])
+def test_reviewed_booking_request_needs_price_then_slot_tap(taps):
+    # Behaviour: a reviewed booking_request case must tap the Price, then a time; otherwise the
+    # real Agent can never make the request, and the case would fail for a wrong reason.
+    case = good_case(status="reviewed", conversation=conversation_with_taps(*taps))
+    with pytest.raises(ValidationError, match="a booking_request needs a price tap, then a slot tap"):
+        GoldenCase.model_validate(case)
+
+
+def test_reviewed_booking_request_with_price_then_slot_tap_ok():
+    case = good_case(status="reviewed", conversation=conversation_with_taps("price", None, "slot"))
+    assert GoldenCase.model_validate(case).conversation[1].tap == "price"
+
+
+def test_draft_booking_request_without_taps_is_accepted():
+    # Behaviour: the draft AI never writes taps, so a draft without them is fine; review checks.
+    case = good_case(status="draft", conversation=conversation_with_taps(None))
+    assert GoldenCase.model_validate(case).status == "draft"
+
+
+def test_tap_round_trips(tmp_path):
+    case = GoldenCase.model_validate(good_case(status="reviewed"))
+    path = save_case(case, tmp_path, overwrite=False)
+    assert [m.tap for m in load_case(path).conversation] == [None, None, "price", "slot"]
+
+
+# ---------------------------------------------------------------- dataset version (Story 7.2, AR-17)
+def test_dataset_version_is_stable_and_changes_with_content():
+    # Behaviour: the same cases give the same version in any order; any edit gives a new one.
+    a = GoldenCase.model_validate(good_case(id="a"))
+    b = GoldenCase.model_validate(good_case(id="b"))
+    version = dataset_version([a, b])
+    assert len(version) == 12 and int(version, 16) >= 0
+    assert dataset_version([b, a]) == version
+    edited = GoldenCase.model_validate(good_case(id="b", language="hinglish"))
+    assert dataset_version([a, edited]) != version

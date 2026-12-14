@@ -24,6 +24,7 @@ from app.modules.agent.ai import (
     ToolStep,
     Turn,
     as_chat_messages,
+    temperature_for,
 )
 
 
@@ -31,6 +32,8 @@ class ClaudeAI:
     def __init__(self, model_id: str, client: anthropic.Anthropic | None = None):
         self.model_id = model_id
         self.max_output_tokens = AI_MAX_TOKENS["claude"]
+        # None for every Claude model today: they think by default and refuse a changed temperature.
+        self.temperature = temperature_for(model_id)
         # max_retries=0: no auto-retry (AR-12); a retry would eat the reply's time budget.
         # The time limit is set per call, in reply().
         self.client = client or anthropic.Anthropic(max_retries=0)
@@ -52,6 +55,8 @@ class ClaudeAI:
         for step in steps:
             messages += _step_messages(step)
         options: dict = {}
+        if self.temperature is not None:
+            options["temperature"] = self.temperature
         if tools:
             options["tools"] = [
                 {"name": spec.name, "description": spec.description, "input_schema": spec.parameters} for spec in tools

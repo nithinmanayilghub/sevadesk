@@ -9,7 +9,7 @@ import openai
 
 from app.core.settings import get_settings
 from app.modules.agent.adapters.chat_completions import chat_completion_reply
-from app.modules.agent.ai import AI_MAX_TOKENS, AIConfigError, AIReply, ToolSpec, ToolStep, Turn
+from app.modules.agent.ai import AI_MAX_TOKENS, AIConfigError, AIReply, ToolSpec, ToolStep, Turn, temperature_for
 
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 ALLOWED_ENVS = frozenset({"local", "dev"})
@@ -23,6 +23,7 @@ class GroqAI:
             raise AIConfigError("The Groq adapter runs only when APP_ENV is local or dev.")
         self.model_id = model_id
         self.max_output_tokens = AI_MAX_TOKENS["groq"]
+        self.temperature = temperature_for(model_id)
         api_key = settings.groq_api_key.get_secret_value() if settings.groq_api_key else None
         # No auto-retry (AR-12). The time limit is set per call, in reply().
         self.client = client or openai.OpenAI(api_key=api_key, base_url=GROQ_BASE_URL, max_retries=0)
@@ -43,6 +44,7 @@ class GroqAI:
             turns,
             timeout_seconds,
             self.max_output_tokens,
+            temperature=self.temperature,
             tools=tools,
             steps=steps,
             may_call_tools=may_call_tools,

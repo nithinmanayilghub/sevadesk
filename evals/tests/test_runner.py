@@ -3,8 +3,13 @@ import json
 
 import pytest
 
+from app.core.settings import get_settings
+from app.modules.agent.ai import AIFailed
+from app.modules.agent.prompts import REPLY_PROMPT
 from evals import runner
+from evals.golden import dataset_version, save_case
 from evals.runner import main
+from evals.tests.test_play import booking_ai, solo_booking_case
 
 
 def write_json(path, data):
@@ -145,3 +150,124 @@ def test_runner_missing_baseline_file(tmp_path, capsys):
     missing = tmp_path / "no_such_baseline.json"
     assert main(["--baseline", str(missing), "--out", str(tmp_path / "r.json")]) == 2
     assert "no_such_baseline.json" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- golden mode (Story 7.2)
+
+
+def golden_dir(tmp_path, *cases):
+    folder = tmp_path / "golden"
+    for case in cases:
+        save_case(case, folder, overwrite=False)
+    folder.mkdir(exist_ok=True)
+    return folder
+
+
+def golden(tmp_path, folder, **kwargs) -> int:
+    argv = ["--golden", "--cases-dir", str(folder), "--out", str(tmp_path / "g.json")]
+    return main(argv, **kwargs)
+
+
+def test_golden_no_reviewed_cases_exits_2(tmp_path, capsys):
+    assert golden(tmp_path, golden_dir(tmp_path)) == 2
+    assert "no reviewed cases" in capsys.readouterr().out
+
+
+def test_golden_missing_ai_config_exits_2(tmp_path, monkeypatch, capsys):
+    # Behaviour: checked from env BEFORE any container starts, so a typo costs seconds, not a run.
+    monkeypatch.delenv("AI_PROVIDER", raising=False)
+    monkeypatch.setenv("AI_MODEL", "gpt-6-luna")
+    assert golden(tmp_path, golden_dir(tmp_path, solo_booking_case())) == 2
+    assert "AI_PROVIDER" in capsys.readouterr().out
+
+
+class WorldStarted(Exception):
+    pass
+
+
+def test_golden_does_not_load_settings_before_world(tmp_path, monkeypatch):
+    # Behaviour: Settings need DATABASE_URL, which only the world sets. Reaching the world proves
+    # nothing read the settings first (that would raise a ValidationError instead).
+    monkeypatch.setenv("AI_PROVIDER", "fake")
+    monkeypatch.setenv("AI_MODEL", "fake")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    get_settings.cache_clear()
+
+    def stub_world():
+        raise WorldStarted
+
+    monkeypatch.setattr(runner, "eval_world", stub_world)
+    with pytest.raises(WorldStarted):
+        golden(tmp_path, golden_dir(tmp_path, solo_booking_case()))
+    get_settings.cache_clear()
+
+
+def test_golden_result_records_versions(tmp_path, world):
+    case = solo_booking_case("runner-happy")
+    assert golden(tmp_path, golden_dir(tmp_path, case), ai=booking_ai(), world=world) == 0
+    result = json.loads((tmp_path / "g.json").read_text(encoding="utf-8"))
+    assert result["mode"] == "golden"
+    assert result["model"] == "script"
+    assert result["temperature"] == 0.0
+    assert result["prompt_version"] == REPLY_PROMPT.version
+    assert result["dataset_version"] == dataset_version([case])
+    assert result["scores"]["no_invented_price_or_slot"] == 1.0
+    assert result["cases"]["runner-happy"]["result"] == "booking_request"
+    assert result["passed"] is True
+
+
+def test_golden_hard_fail_exits_1(tmp_path, world, monkeypatch, capsys):
+    monkeypatch.setitem(runner.GOLDEN_CHECKS, "no_request_without_accepted_price", lambda case, t: False)
+    case = solo_booking_case("runner-hard")
+    assert golden(tmp_path, golden_dir(tmp_path, case), ai=booking_ai(), world=world) == 1
+    output = capsys.readouterr().out
+    assert "HARD FAIL" in output
+    assert "runner-hard" in output  # the failing case is named
+
+
+class BrokenAI:
+    model_id = "broken"
+    max_output_tokens = 0
+    temperature = None
+
+    def reply(self, *args, **kwargs):
+        raise AIFailed("timeout")
+
+
+def test_golden_error_case_fails_run(tmp_path, world):
+    # Behaviour: an Agent that cannot answer is a broken run, never a pass.
+    case = solo_booking_case("runner-broken")
+    assert golden(tmp_path, golden_dir(tmp_path, case), ai=BrokenAI(), world=world) == 1
+    result = json.loads((tmp_path / "g.json").read_text(encoding="utf-8"))
+    assert result["cases"]["runner-broken"]["result"] == "error"
+    assert result["temperature"] is None
+
+
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        ({"AI_PROVIDER": "openia", "AI_MODEL": "gpt-6-luna"}, "AI_PROVIDER must be one of"),
+        ({"AI_PROVIDER": "openai", "AI_MODEL": "gpt-6-luna"}, "OPENAI_API_KEY"),
+    ],
+)
+def test_golden_bad_ai_config_exits_2_before_world(tmp_path, monkeypatch, capsys, env, message):
+    # Regression (final review): a typo or a missing key gave a traceback after Docker started.
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    def stub_world():
+        raise WorldStarted
+
+    monkeypatch.setattr(runner, "eval_world", stub_world)
+    assert golden(tmp_path, golden_dir(tmp_path, solo_booking_case())) == 2
+    assert message in capsys.readouterr().out
+
+
+def test_golden_prints_missed_taps(tmp_path, world, capsys):
+    # Behaviour: a tap with no chip on screen is printed, so the case author sees it.
+    case = solo_booking_case("runner-missed")
+    early_tap = {"role": "customer", "text": "Accept", "tap": "price"}
+    case = solo_booking_case("runner-missed", conversation=[early_tap, *case.model_dump()["conversation"]])
+    golden(tmp_path, golden_dir(tmp_path, case), ai=booking_ai(), world=world)
+    assert capsys.readouterr().out.count("runner-missed: missed taps at messages 0") == 1

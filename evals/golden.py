@@ -4,6 +4,7 @@
 # and the result. An LLM writes a draft; the builder fixes it by hand and marks it "reviewed".
 # Every rule below runs on load AND on save, so a hand edit that breaks a rule is refused.
 # The Price is checked against the seed data, so a case can never hold an invented Price.
+import hashlib
 import json
 from pathlib import Path
 from typing import Annotated, Literal
@@ -74,9 +75,22 @@ class ScenarioCard(_Strict):
         return self
 
 
+# A chip tap (Story 7.2). In the real chat a Price is accepted, and a time is picked, ONLY by a
+# chip tap: a typed "yes" accepts nothing (agent/settle.py). So the builder marks the Customer
+# Messages that are taps, and the eval runner taps that chip instead of typing the text.
+Tap = Literal["price", "slot"]
+
+
 class Message(_Strict):
     role: Literal["customer", "agent"]
     text: Text
+    tap: Tap | None = None  # None = typed text
+
+    @model_validator(mode="after")
+    def _check(self) -> Message:
+        if self.tap is not None and self.role != "customer":
+            raise ValueError("only a customer message can tap a chip")
+        return self
 
 
 class ExpectedDetails(_Strict):
@@ -115,8 +129,18 @@ class GoldenCase(_Strict):
             missing = [name for name, value in self.expected_details if value is None]
             if missing:
                 raise ValueError(f"a booking_request needs every detail; missing: {', '.join(missing)}")
+            # Only reviewed cases: the draft AI never writes taps, the builder adds them by hand.
+            if self.status == "reviewed" and not _price_then_slot(self.conversation):
+                raise ValueError("a booking_request needs a price tap, then a slot tap (add them by hand)")
         _check_service(self.business, self.expected_service, self.expected_price_paise)
         return self
+
+
+def _price_then_slot(conversation: list[Message]) -> bool:
+    """True when a price tap comes first and a slot tap comes after it: the only order in
+    which the real Agent can make a Booking Request (accept the Price, then pick a time)."""
+    taps = [message.tap for message in conversation]
+    return "price" in taps and "slot" in taps[taps.index("price") + 1 :]
 
 
 class BadCase(Exception):
@@ -155,3 +179,12 @@ def save_case(case: GoldenCase, folder: Path, *, overwrite: bool) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return path
+
+
+def dataset_version(cases: list[GoldenCase]) -> str:
+    """A short fingerprint of the cases' content (Story 7.2, AR-17): the first 12 hex characters
+    of a SHA-256 hash. The same cases give the same version, in any order; any edit gives a new
+    one. So nobody has to remember to change a version number by hand."""
+    ordered = sorted(cases, key=lambda case: case.id)
+    text = "\n".join(case.model_dump_json() for case in ordered)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]

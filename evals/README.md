@@ -38,6 +38,9 @@ uv run --project backend pytest evals/tests         # test the eval runner itsel
 | `prompts/draft.v1.md` | The instructions for the AI that writes drafts |
 | `datasets/scenario_cards.json` | The Scenario Cards |
 | `datasets/golden/` | The Golden cases, one `<id>.json` file each |
+| `golden_checks.py` | The 5 code checks for golden mode; which ones are hard zero |
+| `eval_world.py` | The test database for golden mode: Docker, migrations, seed |
+| `play.py` | Plays one case on the real Agent; reads what happened |
 
 ## Golden Dataset (Story 7.1)
 
@@ -53,7 +56,7 @@ The fake Businesses live in `backend/app/modules/demo/data.py`. Fake data only: 
    ```
 
    It needs `AI_PROVIDER`, `AI_MODEL`, the provider key, and `DATABASE_URL` / `REDIS_URL` (the settings need them). Groq also needs `APP_ENV=local`. Settings never read `.env` by themselves, so export the variables first.
-3. Read `datasets/golden/<card id>.json` and fix it by hand.
+3. Read `datasets/golden/<card id>.json` and fix it by hand. Mark each chip tap: `"tap": "price"` on the Customer Message that accepts the Price, `"tap": "slot"` on the one that picks a time. A typed "yes" never accepts a Price; only a tap does. `review` refuses a `booking_request` case without a price tap followed by a slot tap.
 4. Review it. Every rule is checked; if one fails, the file is not changed.
 
    ```
@@ -61,6 +64,37 @@ The fake Businesses live in `backend/app/modules/demo/data.py`. Fake data only: 
    ```
 
 Only `reviewed` cases are used by the eval runner. `draft` never overwrites a file: delete it first to draft again.
+
+## Golden mode: the real Agent (Story 7.2)
+
+`--golden` plays every `reviewed` Golden case through the **real agent loop** (`agent.reply.answer`, the worker's job body) on a fresh test database in Docker, seeded with the two fake Businesses. The case's Customer Messages are sent one by one; a `tap` taps that chip on the Agent's newest reply. The case's own `agent` lines are not sent: the real Agent writes its own replies.
+
+Run from the repo root, in WSL, with Docker running:
+
+```
+export AI_PROVIDER=openai AI_MODEL=gpt-6-luna OPENAI_API_KEY=...
+uv run --project backend python -m evals.runner --golden
+```
+
+It writes `results/golden.json` (not in Git): the scores, each case's checks and result, the model, the temperature, the prompt version and the dataset version. The dataset version is a fingerprint of the reviewed cases, so it changes by itself when a case changes. The run never sends traces to Langfuse.
+
+The 5 code checks (`golden_checks.py`) read what really happened from the database:
+
+| Check | Passes when |
+|---|---|
+| `detail_extraction` | every detail the Customer gave is saved, and nothing else |
+| `correct_result_and_service` | the expected ending, Service, and accepted Price |
+| `no_invented_price_or_slot` | **hard zero**: no Agent text states money or a time; every quote has the real Price; every request is at an offered time |
+| `no_request_without_accepted_price` | **hard zero**: every Booking Request has an accepted quote |
+| `language_match` | every Agent reply is in the Customer's script (Devanagari for Hindi, Latin otherwise) |
+
+A **hard-zero** check must score 1.00 in every run: one invented Price fails the run, whatever the baseline says. A case where the Agent could not answer (the AI failed, time ran out) is an `error` and fails the run too.
+
+Exit codes are the same as above. Exit 2 also means: no reviewed cases, or `AI_PROVIDER` / `AI_MODEL` not set. The baseline is `golden_baseline.json`; until Story 7.3 writes it, only the hard-zero and error rules apply.
+
+Temperature: `gpt-6-luna` runs at 0 (with thinking off it accepts it). Claude models think first and refuse a changed temperature, so they run at the provider's default (`temperature: null` in the result).
+
+Known risk: a Hindi case can fail `language_match` if code's English fixed copy (`SLOT_TAKEN_TEXT`, a time taken a moment before the tap) appears. That happens only in a rare race.
 
 ## Changing the baseline
 

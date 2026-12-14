@@ -321,3 +321,10 @@ Plain-word meanings. Newest terms at the bottom.
 - **Seed** - Code that fills a database with known fake data, so tests and demos start from the same place.
 - **extra="forbid"** - A Pydantic setting: an unknown key is an error, not silently ignored.
 - **Exclusive or (`!=` on booleans)** - True only when two yes/no answers differ. Use it for a "both or neither" rule.
+- **Real agent loop** - The same code path production runs for one Agent turn (`reply.answer`). The eval calls it directly, so it tests the real thing, not a copy.
+- **Hard-zero check** - A check that must score 1.00 in every run. One failure fails the run, whatever the baseline says.
+- **Chip tap** - The Customer presses a button (a chip) that code built, such as the Price chip. Only a tap accepts a Price; typed "yes" does not.
+- **Missed tap** - A `tap` in a Golden case that found no chip on screen, so it was sent as typed text. It usually means the case file is wrong.
+- **Dataset version** - A short fingerprint (12 hex characters of a SHA-256 hash) of the reviewed cases. Any change to a case changes it.
+- **Temperature** - A setting for how random an AI's word choice is. 0 means "always pick the most likely word", so runs repeat better.
+- **Flaky test** - A test that passes or fails at random, without a code change. Find the random input and remove it.

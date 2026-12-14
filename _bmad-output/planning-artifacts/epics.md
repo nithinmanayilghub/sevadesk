@@ -112,7 +112,7 @@ This document provides the complete epic and story breakdown for SevaDesk, decom
 - AR-15 (AD-10): `inbox` owns Conversation state `agent | handoff | closed` via `start_handoff`, `end_handoff`, `close`. `bookings` owns Booking state `requested → confirmed | declined | expired`, `confirmed → completed | cancelled`. The Inbox "Booking Request" badge is derived.
 - AR-16 (AD-11): Only adapter files import provider SDKs. Provider chosen by env var. Groq adapter refuses to start outside `local`/`dev`. Deterministic `FakeAI` adapter for unit, integration, and E2E tests.
 - AR-17 (AD-12): Prompts versioned in `agent/prompts/`. Each AI call records prompt version, model, tokens, cost, latency in Langfuse, linked to the OTel trace. Daily cap via atomic Redis `INCR` before each call; over cap → Handoff. Global monthly budget `spend:global:<YYYY-MM>` (micro-dollars, UTC month): reserve before each call, settle after from real token usage; 80 % → warning log line + Grafana alert; 100 % → Handoff. One "agent turn finished" log line per turn, no text (Stories 6.10, 6.11).
-- AR-18 (AD-17): Evals run the real agent loop on a seeded Testcontainers DB. Smoke set per PR with Claude's cheap model; full set nightly/on demand. Baseline score file in repo. Hard zero on invented Price/Slot or request without accepted Price; other metrics block beyond a fixed tolerance. Temperature 0 (checked per model in Story 7.2); smoke cases run twice. Claude key never exposed to fork PRs. CI gates on code checks only; LLM judge metrics run with DeepEval locally only (telemetry off, judge through our AI adapter, at most `EVAL_BUDGET_USD` 0.50 per run) (2026-12-06).
+- AR-18 (AD-17): Evals run the real agent loop on a seeded Testcontainers DB. Smoke set per PR with OpenAI `gpt-6-luna` (2026-12-14; was Claude's cheap model); full set nightly/on demand. Baseline score file in repo. Hard zero on invented Price/Slot or request without accepted Price; other metrics block beyond a fixed tolerance. Temperature 0 (checked per model in Story 7.2); smoke cases run twice. Claude key never exposed to fork PRs. CI gates on code checks only; LLM judge metrics run with DeepEval locally only (telemetry off, judge through our AI adapter, at most `EVAL_BUDGET_USD` 0.50 per run) (2026-12-06).
 
 **Infrastructure, delivery, operations**
 - AR-19: Local = docker-compose (Caddy, Next.js, FastAPI, worker, Postgres 18, Valkey 9). Demo = Oracle Cloud Always Free ARM VM (Caddy + TLS, Next.js, FastAPI, worker, Valkey with AOF) + Neon Postgres in the nearest region. AWS staging = Terraform (ECS Fargate, RDS, ElastiCache, ALB, Secrets Manager, CloudWatch), public subnets, no NAT, destroy after each session.
@@ -1482,7 +1482,7 @@ So that AI quality never goes down by accident.
 
 **Given** a pull request
 **When** CI runs the eval step
-**Then** it replaces the P0 placeholder with the smoke set of code checks (no judge in CI), run with Claude's cheap model, and each smoke case runs twice (AR-18)
+**Then** it replaces the P0 placeholder with the smoke set of code checks (no judge in CI), run with OpenAI `gpt-6-luna` (2026-12-14), and each smoke case runs twice (AR-18)
 
 **Given** the eval results
 **When** they are compared with the baseline
@@ -1494,7 +1494,7 @@ So that AI quality never goes down by accident.
 
 **Given** a pull request from a fork
 **When** CI runs
-**Then** the eval step that needs the Claude key does not get it (AR-18)
+**Then** the eval step that needs the OpenAI key does not get it (AR-18)
 
 ## Epic 8: Dashboard and Portfolio Demo
 

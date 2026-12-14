@@ -141,7 +141,7 @@ flowchart TD
 
 - **Binds:** NFR-7, NFR-9, `agent`, `inbox`, later payments
 - **Prevents:** provider SDK calls spreading into business logic; real data sent to Groq.
-- **Rule:** Only adapter files import a provider SDK (`anthropic`, `openai` for OpenAI and Groq, later WhatsApp/SMS/Razorpay). The provider is chosen by env var. OpenAI and Groq share one chat-completions helper. The Groq adapter refuses to start outside `local`/`dev`. Claude runs CI evals. The public demo runs OpenAI (decision 2026-12-04; Groq retired the demo's model): paid, no training on API data, cost capped by the daily AI-call cap, the Grafana alert and the OpenAI project budget; its Chat Page still asks visitors not to type real personal details. Staging and production never run Groq. A deterministic `FakeAI` adapter serves unit, integration, and E2E tests.
+- **Rule:** Only adapter files import a provider SDK (`anthropic`, `openai` for OpenAI and Groq, later WhatsApp/SMS/Razorpay). The provider is chosen by env var. OpenAI and Groq share one chat-completions helper. The Groq adapter refuses to start outside `local`/`dev`. OpenAI `gpt-6-luna` runs the evals (decision 2026-12-14, Story 7.2; was Claude). The public demo runs OpenAI (decision 2026-12-04; Groq retired the demo's model): paid, no training on API data, cost capped by the daily AI-call cap, the Grafana alert and the OpenAI project budget; its Chat Page still asks visitors not to type real personal details. Staging and production never run Groq. A deterministic `FakeAI` adapter serves unit, integration, and E2E tests.
 
 ### AD-12 — Every AI call is traced and capped
 
@@ -180,7 +180,7 @@ flowchart TD
 
 - **Binds:** FR-5, FR-30, NFR-2, NFR-10
 - **Prevents:** evals that test a different path than production; flaky or costly CI.
-- **Rule:** Evals run the real agent loop against a seeded Testcontainers DB. The smoke set runs on every PR with Claude's cheap model; the full set runs nightly or on demand. A baseline score file lives in the repo. Gates: any invented Price or Slot, or any Booking Request without an accepted Price, blocks the merge (hard zero, SM-3); other metrics block only when they drop more than a fixed tolerance below baseline. Evals run at temperature 0 (checked per model in Story 7.2; some reasoning models refuse it), and smoke cases run twice. CI gates on code checks only. LLM judge metrics (tone, relevancy, role adherence, knowledge retention) run with DeepEval, locally only, telemetry off, judge through our AI adapter, at most `EVAL_BUDGET_USD` 0.50 per run (decided 2026-12-06). The Claude key is never exposed to fork PRs.
+- **Rule:** Evals run the real agent loop against a seeded Testcontainers DB. The smoke set runs on every PR with OpenAI `gpt-6-luna` (decision 2026-12-14, Story 7.2; was Claude's cheap model); the full set runs nightly or on demand. A baseline score file lives in the repo. Gates: any invented Price or Slot, or any Booking Request without an accepted Price, blocks the merge (hard zero, SM-3); other metrics block only when they drop more than a fixed tolerance below baseline. Evals run at temperature 0 (checked per model in Story 7.2: `ai.ZERO_TEMPERATURE_MODELS`; models that think first refuse it), and smoke cases run twice. CI gates on code checks only. LLM judge metrics (tone, relevancy, role adherence, knowledge retention) run with DeepEval, locally only, telemetry off, judge through our AI adapter, at most `EVAL_BUDGET_USD` 0.50 per run (decided 2026-12-06). The OpenAI key is never exposed to fork PRs.
 
 ### Dependency direction
 

@@ -9,6 +9,7 @@ from app.modules.agent.ai import AIFailed, AIReply, ToolCall, ToolSpec, ToolStep
 class FakeAI:
     model_id = "fake"
     max_output_tokens = 0  # no bill, so nothing to reserve
+    temperature = 0.0  # deterministic: same input, same output
 
     def __init__(
         self,

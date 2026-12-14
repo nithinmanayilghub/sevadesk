@@ -33,3 +33,19 @@ def compare_to_baseline(scores: dict[str, float], baseline: dict[str, float]) ->
         elif scores[check_name] < base:
             failures.append(f"{check_name}: {scores[check_name]:.2f} is below baseline {base:.2f}")
     return failures
+
+
+def hard_zero_failures(scores: dict[str, float], hard: frozenset[str]) -> list[str]:
+    """Return one message per hard-zero check that did not score 1.00 (Story 7.2, SM-3).
+
+    A hard-zero check has ZERO tolerance: one invented Price in one case is a promise the Business
+    never made, so it fails the run whatever the baseline says. A hard check missing from the run
+    fails too: it was renamed or deleted, so it no longer proves anything.
+    """
+    failures = []
+    for check_name in sorted(hard):
+        if check_name not in scores:
+            failures.append(f"{check_name}: missing from this run — HARD FAIL")
+        elif scores[check_name] < 1.0:
+            failures.append(f"{check_name}: {scores[check_name]:.2f} — HARD FAIL (must be 1.00, zero tolerance)")
+    return failures
