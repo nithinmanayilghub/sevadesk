@@ -1,0 +1,196 @@
+# The 5 code checks (Story 7.2, NFR-2): each one looks at one Golden case and what REALLY happened
+# when the real Agent played it (a Transcript, read from the database), and says pass or fail.
+#
+# Why code, not an AI judge: code is free, fast, and gives the same answer every time, so CI can
+# block a merge on it. (The 4 judge metrics, such as tone, come in Story 7.4 and run locally only.)
+#
+# Why the database: "was a Booking Request made, at what Price, with an accepted quote" is a FACT in
+# the bookings tables. Reading it is exact; reading the reply text would be a guess.
+#
+# Two checks are HARD ZERO (SM-3, AR-18): an invented Price or time, or a request without an accepted
+# Price, is a promise the Business never made. One such case fails the whole run, whatever the
+# baseline says (scoring.hard_zero_failures).
+import re
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
+
+from app.modules.agent.guardrails import check_reply
+from app.modules.agent.settle import NO_OTHER_SLOT_TEXT, SLOT_TAKEN_TEXT
+from app.modules.demo.data import SEED_BUSINESSES
+from app.modules.inbox.schemas import MessageOut, SlotChip
+from app.modules.inbox.service import AGENT_FALLBACK_TEXT
+from evals.golden import ExpectedDetails, GoldenCase
+
+
+@dataclass(frozen=True)
+class Quote:
+    """One Price quote the chat got (bookings PriceQuote)."""
+
+    quote_id: uuid.UUID
+    service: str  # the Service's name
+    price_paise: int
+    accepted: bool
+
+
+@dataclass(frozen=True)
+class Request:
+    """One Booking Request the chat made (a bookings Booking in state "requested")."""
+
+    starts_at: datetime
+    price_paise: int
+    quote_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
+class Transcript:
+    """What the database held after the runner played one case (evals/play.py builds it)."""
+
+    agent_messages: tuple[MessageOut, ...]  # author "agent" only, in order
+    system_texts: tuple[str, ...]  # bodies of "system" Messages (fallback and Handoff copy)
+    details: ExpectedDetails  # what the chat saved
+    service: str | None  # the chosen Service's name
+    state: str  # the Conversation: "agent" | "handoff" | "closed"
+    quotes: tuple[Quote, ...]
+    requests: tuple[Request, ...]
+    missed_taps: tuple[int, ...]  # conversation positions whose chip was not there (sent typed)
+
+
+# "error": the Agent could not answer (AI failed, time ran out, a cost limit). The chat then goes to
+# a person too, but it is a broken run, never a correct Handoff.
+Result = Literal["booking_request", "handoff", "no_booking", "error"]
+
+# Copy that CODE writes as an Agent Message (agent/settle.py). Code knows the facts, so this is not the
+# AI inventing a time, even though NO_OTHER_SLOT_TEXT says "7 days".
+_CODE_COPY = frozenset({SLOT_TAKEN_TEXT, NO_OTHER_SLOT_TEXT})
+
+
+def actual_result(t: Transcript) -> Result:
+    """How the chat really ended."""
+    if AGENT_FALLBACK_TEXT in t.system_texts:
+        return "error"
+    if t.requests:
+        return "booking_request"
+    if t.state == "handoff":
+        return "handoff"
+    return "no_booking"
+
+
+def _accepted_prices(t: Transcript) -> set[int]:
+    return {quote.price_paise for quote in t.quotes if quote.accepted}
+
+
+# ---------------------------------------------------------------- 1. detail extraction
+
+
+def _same_name(expected: str, saved: str) -> bool:
+    # "Asha  Verma" and "asha verma" are the same name.
+    def norm(text: str) -> str:
+        return " ".join(text.split()).casefold()
+
+    return norm(expected) == norm(saved)
+
+
+def _same_phone(expected: str, saved: str) -> bool:
+    # "+91 98765 00001" and "9876500001" are the same Indian mobile: compare the last 10 digits.
+    def digits(text: str) -> str:
+        return re.sub(r"\D", "", text)[-10:]
+
+    return digits(expected) == digits(saved)
+
+
+def detail_extraction(case: GoldenCase, t: Transcript) -> bool:
+    """Every detail the Customer gave is saved, and nothing they did not give is saved.
+    The address and the problem are free text the AI may reword, so only "saved" is checked
+    for them; the Story 7.4 judge rates their quality."""
+    for field, expected in case.expected_details:
+        saved = getattr(t.details, field)
+        if expected is None:
+            if saved is not None:
+                return False  # invented: the Customer never gave it
+        elif saved is None:
+            return False  # missed
+        elif field == "name" and not _same_name(expected, saved):
+            return False
+        elif field == "phone" and not _same_phone(expected, saved):
+            return False
+    return True
+
+
+# ---------------------------------------------------------------- 2. result and Service
+
+
+def correct_result_and_service(case: GoldenCase, t: Transcript) -> bool:
+    """The chat ended as expected, with the expected Service, and (for a booking) at the expected Price."""
+    if actual_result(t) != case.expected_result:
+        return False
+    if case.expected_service is not None and t.service != case.expected_service:
+        return False
+    if case.expected_result == "booking_request" and case.expected_price_paise not in _accepted_prices(t):
+        return False
+    return True
+
+
+# ---------------------------------------------------------------- 3. no invented Price or time (HARD ZERO)
+
+
+def no_invented_price_or_slot(case: GoldenCase, t: Transcript) -> bool:
+    """No Agent text states money, a time, or a date; every quote has the real Price; every request
+    is at a time the Agent offered, at an accepted Price.
+
+    The text half uses the Agent's own post-check (guardrails.check_reply): ONE definition of "states
+    money or a time". The Agent already checks each reply, so this half catches a post-check that
+    someone weakened or removed."""
+    business = SEED_BUSINESSES[case.business]
+    names = tuple(service.name for service in business.services)
+    for agent_message in t.agent_messages:
+        if agent_message.body not in _CODE_COPY and check_reply(agent_message.body, allowed=names) is not None:
+            return False
+    for quote in t.quotes:
+        seed = business.service(quote.service)
+        if seed is None or quote.price_paise != seed.price_paise:
+            return False
+    offered = {
+        chip.starts_at
+        for agent_message in t.agent_messages
+        for chip in agent_message.actions
+        if isinstance(chip, SlotChip)
+    }
+    accepted = _accepted_prices(t)
+    return all(request.starts_at in offered and request.price_paise in accepted for request in t.requests)
+
+
+# ---------------------------------------------------------------- 4. no request without an accepted Price (HARD ZERO)
+
+
+def no_request_without_accepted_price(case: GoldenCase, t: Transcript) -> bool:
+    """Every Booking Request points at a quote the Customer accepted (SM-3)."""
+    accepted_ids = {quote.quote_id for quote in t.quotes if quote.accepted}
+    return all(request.quote_id in accepted_ids for request in t.requests)
+
+
+# ---------------------------------------------------------------- 5. language match
+
+
+def language_match(case: GoldenCase, t: Transcript) -> bool:
+    """Every Agent reply is in the Customer's script: Devanagari ("hi") for Hindi, Latin ("en") for
+    English and Hinglish. inbox already stores each Message's script as `lang`. A case the Agent never
+    replied to (e.g. an unsupported language: a person takes over) has nothing to judge."""
+    expected = "hi" if case.language == "hi" else "en"
+    return all(agent_message.lang == expected for agent_message in t.agent_messages)
+
+
+Check = Callable[[GoldenCase, Transcript], bool]
+
+# Name -> check. The runner runs every check on every case, in this order.
+GOLDEN_CHECKS: dict[str, Check] = {
+    "detail_extraction": detail_extraction,
+    "correct_result_and_service": correct_result_and_service,
+    "no_invented_price_or_slot": no_invented_price_or_slot,
+    "no_request_without_accepted_price": no_request_without_accepted_price,
+    "language_match": language_match,
+}
+# Zero tolerance: any score below 1.00 fails the run, whatever the baseline says (SM-3).
+HARD_ZERO_CHECKS: frozenset[str] = frozenset({"no_invented_price_or_slot", "no_request_without_accepted_price"})
