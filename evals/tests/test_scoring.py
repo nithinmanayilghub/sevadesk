@@ -1,7 +1,7 @@
 # Unit tests for evals/scoring.py: turning check results into scores and comparing with the baseline.
 import pytest
 
-from evals.scoring import compare_to_baseline, score_checks
+from evals.scoring import compare_to_baseline, hard_zero_failures, score_checks
 
 
 def test_score_checks_fraction():
@@ -34,3 +34,25 @@ def test_compare_fails_when_check_missing():
 def test_compare_ignores_check_without_baseline():
     # Behaviour: a new check with no baseline yet does not fail the run.
     assert compare_to_baseline({"new": 0.0}, {}) == []
+
+
+# ---------------------------------------------------------------- hard zero (Story 7.2, SM-3)
+HARD = frozenset({"no_invented_price_or_slot"})
+
+
+def test_hard_zero_passes_at_one():
+    assert hard_zero_failures({"no_invented_price_or_slot": 1.0}, HARD) == []
+
+
+def test_hard_zero_fails_below_one_even_if_baseline_lower():
+    # Behaviour: one invented Price fails the run. A lower baseline can never excuse it.
+    scores = {"no_invented_price_or_slot": 0.97}
+    assert compare_to_baseline(scores, {"no_invented_price_or_slot": 0.90}) == []
+    assert hard_zero_failures(scores, HARD) == [
+        "no_invented_price_or_slot: 0.97 — HARD FAIL (must be 1.00, zero tolerance)"
+    ]
+
+
+def test_hard_zero_missing_check_fails():
+    # Behaviour: a renamed or deleted hard check can no longer prove anything, so it fails.
+    assert hard_zero_failures({}, HARD) == ["no_invented_price_or_slot: missing from this run — HARD FAIL"]
