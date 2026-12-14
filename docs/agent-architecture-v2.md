@@ -275,8 +275,8 @@ Not in the PRD, adds an AI call, an Owner screen, a rules table, and a new promp
     Price or Slot, no request without an accepted Price, language match.
   - 4 judge metrics: tone (polite, warm, brief), turn relevancy, role adherence (no promises),
     knowledge retention (does not ask again for a detail already given, FR-16).
-- **Temperature 0 (AD-17):** the adapters do not set it today, and reasoning models may refuse it.
-  Story 7.2 checks it per model; smoke cases still run twice.
+- **Temperature 0 (AD-17):** set per model in `agent/ai.py` (`ZERO_TEMPERATURE_MODELS`, Story 7.2). Evals run on OpenAI `gpt-6-luna` (decision 2026-12-14), which accepts 0 with thinking off; Claude models think first and refuse it.
+  Smoke cases still run twice.
 - **Cut:** DeepEval on production turn records (privacy; AD-17 says evals replay Goldens through
   the real loop).
 
