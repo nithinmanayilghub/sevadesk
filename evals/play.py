@@ -24,7 +24,15 @@ from app.modules.agent.ai import AIModel
 from app.modules.bookings.models import Booking, PriceQuote
 from app.modules.inbox import service as inbox_service
 from app.modules.inbox.models import Conversation, Customer, Message
-from app.modules.inbox.schemas import ChatSendIn, ChipRef, MessageOut, PriceChip, SlotChip
+from app.modules.inbox.schemas import (
+    ActionChip,
+    ChatAction,
+    ChatSendIn,
+    ChipRef,
+    MessageOut,
+    PriceChip,
+    SlotChip,
+)
 from app.modules.inbox.webchat import WebchatChannel
 from evals.eval_world import World
 from evals.golden import ExpectedDetails, GoldenCase, Tap
@@ -72,11 +80,20 @@ def _find_chip(session: Session, business_id: uuid.UUID, conversation_id: uuid.U
     ).first()
     if newest is None or newest.author_type != "agent":
         return None
-    wanted = PriceChip if tap == "price" else SlotChip
     for index, chip in enumerate(inbox_service.message_out(newest).actions):
-        if isinstance(chip, wanted):
+        if _is_wanted(chip, tap):
             return ChipRef(seq=newest.seq, index=index)
     return None
+
+
+def _is_wanted(chip: ChatAction, tap: Tap) -> bool:
+    """Is this the chip the tap means? price = the Price chip, slot = a time chip,
+    team = the "Talk to the team" chip (no free time, Story 7.3)."""
+    if tap == "price":
+        return isinstance(chip, PriceChip)
+    if tap == "slot":
+        return isinstance(chip, SlotChip)
+    return isinstance(chip, ActionChip) and chip.action == "talk_to_team"
 
 
 def read_transcript(

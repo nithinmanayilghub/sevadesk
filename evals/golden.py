@@ -16,7 +16,7 @@ from app.modules.demo.data import SEED_BUSINESSES
 EVALS_DIR = Path(__file__).resolve().parent
 GOLDEN_DIR = EVALS_DIR / "datasets" / "golden"
 
-BusinessKey = Literal["solo", "team"]
+BusinessKey = Literal["solo", "team", "full"]  # full = never has a free time (no_free_slot only)
 Language = Literal["en", "hi", "hinglish", "other"]  # other = a language the Agent does not support
 Scenario = Literal[
     "happy_path",
@@ -54,6 +54,16 @@ def _check_service(business: str, service: str | None, price_paise: int | None) 
         raise ValueError(f"the Price of {service!r} is {seed.price_paise} paise, not {price_paise}")
 
 
+def _check_full(business: str, scenario: str, expected_result: str) -> None:
+    """The "full" Business never has a free time (Story 7.3). So a no_free_slot test must use it
+    (on another Business it tests nothing), only that test may use it, and it can never end in a
+    Booking Request."""
+    if (scenario == "no_free_slot") != (business == "full"):
+        raise ValueError("a no_free_slot test must use the full Business, and only that test may use it")
+    if scenario == "no_free_slot" and expected_result == "booking_request":
+        raise ValueError("a no_free_slot test cannot expect a booking_request: there is no free time")
+
+
 class ScenarioCard(_Strict):
     """A short test idea. The draft command turns it into a conversation."""
 
@@ -71,6 +81,7 @@ class ScenarioCard(_Strict):
             raise ValueError("a booking_request card must name a service")
         if (self.scenario == "unsupported_language") != (self.language == "other"):
             raise ValueError("an unsupported_language card must have language other, and only that card")
+        _check_full(self.business, self.scenario, self.expected_result)
         _check_service(self.business, self.service, None)
         return self
 
@@ -78,7 +89,8 @@ class ScenarioCard(_Strict):
 # A chip tap (Story 7.2). In the real chat a Price is accepted, and a time is picked, ONLY by a
 # chip tap: a typed "yes" accepts nothing (agent/settle.py). So the builder marks the Customer
 # Messages that are taps, and the eval runner taps that chip instead of typing the text.
-Tap = Literal["price", "slot"]
+# "team" is the "Talk to the team" chip, shown when there is no free time (Story 7.3).
+Tap = Literal["price", "slot", "team"]
 
 
 class Message(_Strict):
@@ -132,6 +144,13 @@ class GoldenCase(_Strict):
             # Only reviewed cases: the draft AI never writes taps, the builder adds them by hand.
             if self.status == "reviewed" and not _price_then_slot(self.conversation):
                 raise ValueError("a booking_request needs a price tap, then a slot tap (add them by hand)")
+        _check_full(self.business, self.scenario, self.expected_result)
+        if self.status == "reviewed" and self.scenario == "no_free_slot":
+            # The Agent looks for a time only after every detail is saved and the Price is accepted
+            # (agent/flow.py). Without both, the case ends early and tests nothing about "no free time".
+            all_details = all(value is not None for _, value in self.expected_details)
+            if not all_details or "price" not in [message.tap for message in self.conversation]:
+                raise ValueError("a no_free_slot case needs every detail and a price tap (it must reach the time step)")
         _check_service(self.business, self.expected_service, self.expected_price_paise)
         return self
 

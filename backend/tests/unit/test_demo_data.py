@@ -1,4 +1,4 @@
-# The fake eval Businesses (Story 7.1): fake data only, one solo and one team Business.
+# The fake eval Businesses (Story 7.1): fake data only, a solo, a team, and a fully booked Business.
 from app.modules.demo.data import SEED_BUSINESSES
 
 
@@ -9,9 +9,17 @@ def test_only_fake_emails():
             assert email.endswith("@example.com")
 
 
-def test_one_solo_one_team():
+def test_business_shapes():
     assert SEED_BUSINESSES["solo"].technician_emails == ()
     assert len(SEED_BUSINESSES["team"].technician_emails) == 2
+
+
+def test_full_business_never_has_a_free_time():
+    # Behaviour (Story 7.3): open 20 minutes a day, and every Service is longer, so no Slot fits.
+    full = SEED_BUSINESSES["full"]
+    assert (full.opens, full.closes) == ("09:00", "09:20")
+    assert full.open_days  # open days, so it still takes requests (business.service taking_requests)
+    assert all(service.duration_minutes > 20 for service in full.services)
 
 
 def test_service_names_unique_and_priced():
