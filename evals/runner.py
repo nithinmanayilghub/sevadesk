@@ -150,6 +150,24 @@ def run_golden(
     return checks, outcomes
 
 
+# Each provider and the env var that holds its key (None: the fake AI needs no key).
+PROVIDER_KEYS = {"openai": "OPENAI_API_KEY", "claude": "ANTHROPIC_API_KEY", "groq": "GROQ_API_KEY", "fake": None}
+
+
+def _ai_env_problem() -> str | None:
+    """What is wrong with the AI env vars, or None. Checked from the env alone, BEFORE Docker starts:
+    a typo should cost seconds, not a container start and a traceback."""
+    provider, model = os.environ.get("AI_PROVIDER"), os.environ.get("AI_MODEL")
+    if not provider or not model:
+        return "set AI_PROVIDER and AI_MODEL (and the provider's key), e.g. openai and gpt-6-luna"
+    if provider not in PROVIDER_KEYS:
+        return f"AI_PROVIDER must be one of {', '.join(PROVIDER_KEYS)} (got {provider!r})"
+    key = PROVIDER_KEYS[provider]
+    if key and not os.environ.get(key):
+        return f"set {key} for AI_PROVIDER={provider}"
+    return None
+
+
 def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | None) -> int:
     baseline_path = args.baseline or EVALS_DIR / "golden_baseline.json"
     out = args.out or EVALS_DIR / "results" / "golden.json"
@@ -165,9 +183,11 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
         print(f"ERROR: no reviewed cases in {args.cases_dir}")
         return 2
     # 2. The AI config, from the env only: the settings need DATABASE_URL, which only the world sets.
-    if ai is None and not (os.environ.get("AI_PROVIDER") and os.environ.get("AI_MODEL")):
-        print("ERROR: set AI_PROVIDER and AI_MODEL (and the provider's key), e.g. openai and gpt-6-luna")
-        return 2
+    if ai is None:
+        problem = _ai_env_problem()
+        if problem:
+            print(f"ERROR: {problem}")
+            return 2
     # 3. The world (Docker), then the AI inside it.
     with nullcontext(world) if world is not None else eval_world() as running:
         try:

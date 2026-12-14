@@ -241,3 +241,24 @@ def test_golden_error_case_fails_run(tmp_path, world):
     result = json.loads((tmp_path / "g.json").read_text(encoding="utf-8"))
     assert result["cases"]["runner-broken"]["result"] == "error"
     assert result["temperature"] is None
+
+
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        ({"AI_PROVIDER": "openia", "AI_MODEL": "gpt-6-luna"}, "AI_PROVIDER must be one of"),
+        ({"AI_PROVIDER": "openai", "AI_MODEL": "gpt-6-luna"}, "OPENAI_API_KEY"),
+    ],
+)
+def test_golden_bad_ai_config_exits_2_before_world(tmp_path, monkeypatch, capsys, env, message):
+    # Regression (final review): a typo or a missing key gave a traceback after Docker started.
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    def stub_world():
+        raise WorldStarted
+
+    monkeypatch.setattr(runner, "eval_world", stub_world)
+    assert golden(tmp_path, golden_dir(tmp_path, solo_booking_case())) == 2
+    assert message in capsys.readouterr().out
