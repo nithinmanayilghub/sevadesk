@@ -218,6 +218,10 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
         failed = [case_id for case_id, result in checks.items() if not result[name]]
         if failed:
             print(f"      failed: {', '.join(failed)}")
+    for case_id, outcome in outcomes.items():
+        if outcome["missed_taps"]:
+            positions = ", ".join(str(p) for p in outcome["missed_taps"])
+            print(f"{case_id}: missed taps at messages {positions}")
     for failure in failures:
         print(failure)
     print("FAIL" if failures else "PASS")

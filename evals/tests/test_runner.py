@@ -262,3 +262,12 @@ def test_golden_bad_ai_config_exits_2_before_world(tmp_path, monkeypatch, capsys
     monkeypatch.setattr(runner, "eval_world", stub_world)
     assert golden(tmp_path, golden_dir(tmp_path, solo_booking_case())) == 2
     assert message in capsys.readouterr().out
+
+
+def test_golden_prints_missed_taps(tmp_path, world, capsys):
+    # Behaviour: a tap with no chip on screen is printed, so the case author sees it.
+    case = solo_booking_case("runner-missed")
+    early_tap = {"role": "customer", "text": "Accept", "tap": "price"}
+    case = solo_booking_case("runner-missed", conversation=[early_tap, *case.model_dump()["conversation"]])
+    golden(tmp_path, golden_dir(tmp_path, case), ai=booking_ai(), world=world)
+    assert capsys.readouterr().out.count("runner-missed: missed taps at messages 0") == 1
