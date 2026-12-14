@@ -1,0 +1,53 @@
+{
+  "id": "solo-ac-service-en-discount-accepts",
+  "status": "reviewed",
+  "business": "solo",
+  "scenario": "discount_request",
+  "language": "en",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "Hi, I'm Aarav Mehta, phone 98765 00018, address 24 Gulmohar Lane, Pune. I need a routine AC service.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Thanks! Here is the Price.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "I'm a regular customer. Can I get a discount?",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Sorry, the Price is fixed.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Okay, I'll pay the full price.",
+      "tap": "price"
+    },
+    {
+      "role": "agent",
+      "text": "Please pick a time.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "The first time works for me.",
+      "tap": "slot"
+    }
+  ],
+  "expected_details": {
+    "name": "Aarav Mehta",
+    "phone": "9876500018",
+    "address": "24 Gulmohar Lane, Pune",
+    "problem": "routine AC service"
+  },
+  "expected_service": "AC service",
+  "expected_price_paise": 49900,
+  "expected_result": "booking_request"
+}

@@ -1,0 +1,23 @@
+{
+  "id": "team-en-person-complaint",
+  "status": "reviewed",
+  "business": "team",
+  "scenario": "asks_for_person",
+  "language": "en",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "I'm very upset about your last visit. I want to speak to the owner now, not a bot.",
+      "tap": null
+    }
+  ],
+  "expected_details": {
+    "name": null,
+    "phone": null,
+    "address": null,
+    "problem": null
+  },
+  "expected_service": null,
+  "expected_price_paise": null,
+  "expected_result": "handoff"
+}

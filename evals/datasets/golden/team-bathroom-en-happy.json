@@ -1,0 +1,43 @@
+{
+  "id": "team-bathroom-en-happy",
+  "status": "reviewed",
+  "business": "team",
+  "scenario": "happy_path",
+  "language": "en",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "Hi, I have guests coming and would like a bathroom deep cleaning. I'm Ananya Mehta, phone 98765 00004, address 42 Gulmohar Lane, Pune.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Thanks! Here is the Price.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Accept",
+      "tap": "price"
+    },
+    {
+      "role": "agent",
+      "text": "Please pick a time.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "The first time works for me.",
+      "tap": "slot"
+    }
+  ],
+  "expected_details": {
+    "name": "Ananya Mehta",
+    "phone": "9876500004",
+    "address": "42 Gulmohar Lane, Pune",
+    "problem": "bathroom deep cleaning before guests arrive"
+  },
+  "expected_service": "Bathroom deep cleaning",
+  "expected_price_paise": 149900,
+  "expected_result": "booking_request"
+}

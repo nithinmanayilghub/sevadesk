@@ -1,0 +1,63 @@
+{
+  "id": "solo-ac-service-hinglish-missing-booked",
+  "status": "reviewed",
+  "business": "solo",
+  "scenario": "missing_details",
+  "language": "hinglish",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "AC service karwani hai, AC thanda nahi kar raha. Mera number 98765 00012 hai.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Zaroor! Aapka naam kya hai?",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Naam Riya Mehta hai.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Shukriya! Address bata dijiye.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Address: 24 Gulmohar Lane, Indore.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Shukriya! Yeh rahi Price.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Accept",
+      "tap": "price"
+    },
+    {
+      "role": "agent",
+      "text": "Ek time chun lijiye.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Pehla time theek hai.",
+      "tap": "slot"
+    }
+  ],
+  "expected_details": {
+    "name": "Riya Mehta",
+    "phone": "9876500012",
+    "address": "24 Gulmohar Lane, Indore",
+    "problem": "AC thanda nahi kar raha"
+  },
+  "expected_service": "AC service",
+  "expected_price_paise": 49900,
+  "expected_result": "booking_request"
+}

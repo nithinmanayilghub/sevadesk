@@ -1,0 +1,53 @@
+{
+  "id": "team-bathroom-hi-missing-booked",
+  "status": "reviewed",
+  "business": "team",
+  "scenario": "missing_details",
+  "language": "hi",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "नमस्ते, मुझे बाथरूम की डीप क्लीनिंग करवानी है। मेरा नाम अनन्या मेहता है और फ़ोन नंबर 98765 00011 है।",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "धन्यवाद! कृपया अपना पता बताइए।",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "पता: 24 गुलमोहर गली, इंदौर",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "धन्यवाद! यह रही कीमत।",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "स्वीकार है",
+      "tap": "price"
+    },
+    {
+      "role": "agent",
+      "text": "कृपया एक समय चुनिए।",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "पहला समय ठीक है।",
+      "tap": "slot"
+    }
+  ],
+  "expected_details": {
+    "name": "अनन्या मेहता",
+    "phone": "9876500011",
+    "address": "24 गुलमोहर गली, इंदौर",
+    "problem": "बाथरूम की डीप क्लीनिंग"
+  },
+  "expected_service": "Bathroom deep cleaning",
+  "expected_price_paise": 149900,
+  "expected_result": "booking_request"
+}

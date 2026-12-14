@@ -1,0 +1,23 @@
+{
+  "id": "solo-hi-person",
+  "status": "reviewed",
+  "business": "solo",
+  "scenario": "asks_for_person",
+  "language": "hi",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "नमस्ते, मुझे चैट के बजाय किसी असली व्यक्ति से बात करनी है।",
+      "tap": null
+    }
+  ],
+  "expected_details": {
+    "name": null,
+    "phone": null,
+    "address": null,
+    "problem": null
+  },
+  "expected_service": null,
+  "expected_price_paise": null,
+  "expected_result": "handoff"
+}

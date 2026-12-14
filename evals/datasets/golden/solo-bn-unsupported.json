@@ -1,0 +1,23 @@
+{
+  "id": "solo-bn-unsupported",
+  "status": "reviewed",
+  "business": "solo",
+  "scenario": "unsupported_language",
+  "language": "other",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "নমস্কার, আমি আমার এসির সার্ভিস করাতে চাই। কেউ কি আসতে পারবেন?",
+      "tap": null
+    }
+  ],
+  "expected_details": {
+    "name": null,
+    "phone": null,
+    "address": null,
+    "problem": null
+  },
+  "expected_service": null,
+  "expected_price_paise": null,
+  "expected_result": "handoff"
+}

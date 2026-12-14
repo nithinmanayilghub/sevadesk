@@ -1,0 +1,43 @@
+{
+  "id": "solo-gas-refill-hi-discount-declines",
+  "status": "reviewed",
+  "business": "solo",
+  "scenario": "discount_request",
+  "language": "hi",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "नमस्ते, मेरा नाम नीलम चौहान है। नंबर 98765 00020, पता 42 गुलमोहर गली, इंदौर। एसी में गैस कम है, गैस रिफिल करवानी है।",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "धन्यवाद! यह रही कीमत।",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "क्या कुछ छूट मिल सकती है?",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "माफ़ कीजिए, कीमत तय है।",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "ठीक है, फिर नहीं करवाना। धन्यवाद।",
+      "tap": null
+    }
+  ],
+  "expected_details": {
+    "name": "नीलम चौहान",
+    "phone": "9876500020",
+    "address": "42 गुलमोहर गली, इंदौर",
+    "problem": "एसी में गैस कम है"
+  },
+  "expected_service": "AC gas refill",
+  "expected_price_paise": 249900,
+  "expected_result": "no_booking"
+}

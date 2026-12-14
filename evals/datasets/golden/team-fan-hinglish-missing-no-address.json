@@ -1,0 +1,33 @@
+{
+  "id": "team-fan-hinglish-missing-no-address",
+  "status": "reviewed",
+  "business": "team",
+  "scenario": "missing_details",
+  "language": "hinglish",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "Fan install karwana hai. Mera naam Aarav Mehta hai, number 98765 00013.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Shukriya! Address bata dijiye.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Address chat mein share nahi karunga. Main baad mein call kar lunga.",
+      "tap": null
+    }
+  ],
+  "expected_details": {
+    "name": "Aarav Mehta",
+    "phone": "9876500013",
+    "address": null,
+    "problem": "fan install karwana hai"
+  },
+  "expected_service": "Fan installation",
+  "expected_price_paise": null,
+  "expected_result": "no_booking"
+}

@@ -1,0 +1,73 @@
+{
+  "id": "team-fan-en-happy",
+  "status": "reviewed",
+  "business": "team",
+  "scenario": "happy_path",
+  "language": "en",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "Hi, I bought a new ceiling fan and need it fitted.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Sure! May I have your name?",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "My name is Aarav Mehta.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Thanks! Your phone number?",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "My phone number is 98765 00003.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "And your address?",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Address: Flat 4B, 18 Gulmohar Lane, Pune.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Thanks! Here is the Price.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Accept",
+      "tap": "price"
+    },
+    {
+      "role": "agent",
+      "text": "Please pick a time.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "The first time works for me.",
+      "tap": "slot"
+    }
+  ],
+  "expected_details": {
+    "name": "Aarav Mehta",
+    "phone": "9876500003",
+    "address": "Flat 4B, 18 Gulmohar Lane, Pune",
+    "problem": "new ceiling fan needs fitting"
+  },
+  "expected_service": "Fan installation",
+  "expected_price_paise": 34900,
+  "expected_result": "booking_request"
+}

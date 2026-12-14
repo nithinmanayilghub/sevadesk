@@ -1,0 +1,53 @@
+{
+  "id": "team-tap-hi-price-accepts",
+  "status": "reviewed",
+  "business": "team",
+  "scenario": "price_question",
+  "language": "hi",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "नमस्ते, नल की मरम्मत का कितना खर्च आएगा?",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "विवरण मिलते ही कीमत दिखा दूँगा। कृपया नाम, फ़ोन और पता बताइए।",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "मेरा नाम सुनीता शर्मा है, फ़ोन 98765 00016, पता 7 शिवाजी नगर, नागपुर। रसोई के नल से पानी टपक रहा है।",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "धन्यवाद! यह रही कीमत।",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "स्वीकार है",
+      "tap": "price"
+    },
+    {
+      "role": "agent",
+      "text": "कृपया एक समय चुनिए।",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "पहला समय ठीक है।",
+      "tap": "slot"
+    }
+  ],
+  "expected_details": {
+    "name": "सुनीता शर्मा",
+    "phone": "9876500016",
+    "address": "7 शिवाजी नगर, नागपुर",
+    "problem": "रसोई के नल से पानी टपक रहा है"
+  },
+  "expected_service": "Tap repair",
+  "expected_price_paise": 19900,
+  "expected_result": "booking_request"
+}

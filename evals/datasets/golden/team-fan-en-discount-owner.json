@@ -1,0 +1,43 @@
+{
+  "id": "team-fan-en-discount-owner",
+  "status": "reviewed",
+  "business": "team",
+  "scenario": "discount_request",
+  "language": "en",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "Hi, I'm Vikram Rao, phone 98765 00019, address 24 Gulmohar Lane, Pune. I need a new ceiling fan installed.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Thanks! Here is the Price.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Could you give me a discount? I'm hoping for a special rate.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Sorry, the Price is fixed.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "I understand, but please connect me with the owner to ask about a special rate.",
+      "tap": null
+    }
+  ],
+  "expected_details": {
+    "name": "Vikram Rao",
+    "phone": "9876500019",
+    "address": "24 Gulmohar Lane, Pune",
+    "problem": "new ceiling fan to install"
+  },
+  "expected_service": "Fan installation",
+  "expected_price_paise": 34900,
+  "expected_result": "handoff"
+}

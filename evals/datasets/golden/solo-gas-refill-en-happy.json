@@ -1,0 +1,43 @@
+{
+  "id": "solo-gas-refill-en-happy",
+  "status": "reviewed",
+  "business": "solo",
+  "scenario": "happy_path",
+  "language": "en",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "Hi, I'm Aarav Bhandari. My AC blows warm air and a mechanic said it needs a gas refill. Phone 98765 00002, address 42 Gulmohar Lane, Pune.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Thanks! Here is the Price.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Accept",
+      "tap": "price"
+    },
+    {
+      "role": "agent",
+      "text": "Please pick a time.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "The first time works for me.",
+      "tap": "slot"
+    }
+  ],
+  "expected_details": {
+    "name": "Aarav Bhandari",
+    "phone": "9876500002",
+    "address": "42 Gulmohar Lane, Pune",
+    "problem": "AC blows warm air, needs a gas refill"
+  },
+  "expected_service": "AC gas refill",
+  "expected_price_paise": 249900,
+  "expected_result": "booking_request"
+}

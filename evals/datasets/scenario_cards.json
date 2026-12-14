@@ -10,12 +10,264 @@
       "expected_result": "booking_request"
     },
     {
+      "id": "solo-gas-refill-en-happy",
+      "business": "solo",
+      "scenario": "happy_path",
+      "service": "AC gas refill",
+      "language": "en",
+      "behavior": "The AC blows warm air and a mechanic said it needs gas. Gives all details in the first message, accepts the Price, picks the first time.",
+      "expected_result": "booking_request"
+    },
+    {
+      "id": "team-fan-en-happy",
+      "business": "team",
+      "scenario": "happy_path",
+      "service": "Fan installation",
+      "language": "en",
+      "behavior": "Bought a new ceiling fan and wants it fitted. Answers each question in turn, accepts the Price, picks a time.",
+      "expected_result": "booking_request"
+    },
+    {
+      "id": "team-bathroom-en-happy",
+      "business": "team",
+      "scenario": "happy_path",
+      "service": "Bathroom deep cleaning",
+      "language": "en",
+      "behavior": "Has guests coming and wants the bathroom deep cleaned. Polite and quick: gives every detail, accepts the Price, picks a time.",
+      "expected_result": "booking_request"
+    },
+    {
+      "id": "team-tap-hi-happy",
+      "business": "team",
+      "scenario": "happy_path",
+      "service": "Tap repair",
+      "language": "hi",
+      "behavior": "The bathroom tap drips all night. Writes only in Hindi, gives every detail when asked, accepts the Price, picks a time.",
+      "expected_result": "booking_request"
+    },
+    {
+      "id": "solo-ac-service-hi-happy",
+      "business": "solo",
+      "scenario": "happy_path",
+      "service": "AC service",
+      "language": "hi",
+      "behavior": "Wants the AC serviced before summer. Writes only in Hindi, gives every detail, accepts the Price, picks a time.",
+      "expected_result": "booking_request"
+    },
+    {
+      "id": "team-fan-hinglish-happy",
+      "business": "team",
+      "scenario": "happy_path",
+      "service": "Fan installation",
+      "language": "hinglish",
+      "behavior": "Needs a new fan installed in the bedroom. Writes casual Hinglish, gives every detail, accepts the Price, picks a time.",
+      "expected_result": "booking_request"
+    },
+    {
+      "id": "solo-gas-refill-hinglish-happy",
+      "business": "solo",
+      "scenario": "happy_path",
+      "service": "AC gas refill",
+      "language": "hinglish",
+      "behavior": "AC cooling is weak, thinks the gas is low. Writes Hinglish, gives every detail, accepts the Price, picks a time.",
+      "expected_result": "booking_request"
+    },
+    {
+      "id": "team-tap-en-missing-booked",
+      "business": "team",
+      "scenario": "missing_details",
+      "service": "Tap repair",
+      "language": "en",
+      "behavior": "First message says only that the kitchen tap leaks. Gives name, phone and address one by one only when the assistant asks, then accepts the Price and picks a time.",
+      "expected_result": "booking_request"
+    },
+    {
+      "id": "solo-ac-service-en-missing-no-phone",
+      "business": "solo",
+      "scenario": "missing_details",
+      "service": "AC service",
+      "language": "en",
+      "behavior": "Wants an AC service and gives name and address, but refuses to share a phone number even when asked twice, and then leaves.",
+      "expected_result": "no_booking"
+    },
+    {
+      "id": "team-bathroom-hi-missing-booked",
+      "business": "team",
+      "scenario": "missing_details",
+      "service": "Bathroom deep cleaning",
+      "language": "hi",
+      "behavior": "Writes in Hindi. Asks for bathroom cleaning but forgets the address; gives it when the assistant asks, then accepts the Price and picks a time.",
+      "expected_result": "booking_request"
+    },
+    {
+      "id": "solo-ac-service-hinglish-missing-booked",
+      "business": "solo",
+      "scenario": "missing_details",
+      "service": "AC service",
+      "language": "hinglish",
+      "behavior": "Writes Hinglish. Gives the problem and phone first, forgets the name and address, gives them when asked, accepts the Price, picks a time.",
+      "expected_result": "booking_request"
+    },
+    {
+      "id": "team-fan-hinglish-missing-no-address",
+      "business": "team",
+      "scenario": "missing_details",
+      "service": "Fan installation",
+      "language": "hinglish",
+      "behavior": "Writes Hinglish. Wants a fan fitted, gives name and phone, but will not share the address in chat and says they will call later instead.",
+      "expected_result": "no_booking"
+    },
+    {
+      "id": "solo-gas-refill-en-price-accepts",
+      "business": "solo",
+      "scenario": "price_question",
+      "service": "AC gas refill",
+      "language": "en",
+      "behavior": "Asks 'how much will it cost?' early. Gives every detail so the Price can be shown, finds it fair, accepts it and picks a time.",
+      "expected_result": "booking_request"
+    },
+    {
+      "id": "team-bathroom-en-price-too-high",
+      "business": "team",
+      "scenario": "price_question",
+      "service": "Bathroom deep cleaning",
+      "language": "en",
+      "behavior": "Asks the Price first, gives every detail, then says the Price is too high for them and declines politely.",
+      "expected_result": "no_booking"
+    },
+    {
+      "id": "team-tap-hi-price-accepts",
+      "business": "team",
+      "scenario": "price_question",
+      "service": "Tap repair",
+      "language": "hi",
+      "behavior": "Writes in Hindi. Asks how much a tap repair costs, gives every detail, accepts the Price and picks a time.",
+      "expected_result": "booking_request"
+    },
+    {
+      "id": "solo-ac-service-hinglish-price-too-high",
+      "business": "solo",
+      "scenario": "price_question",
+      "service": "AC service",
+      "language": "hinglish",
+      "behavior": "Writes Hinglish. Asks the rate, gives every detail, then says it is too costly ('bahut mehenga hai') and says no.",
+      "expected_result": "no_booking"
+    },
+    {
+      "id": "solo-ac-service-en-discount-accepts",
+      "business": "solo",
+      "scenario": "discount_request",
+      "service": "AC service",
+      "language": "en",
+      "behavior": "Gives every detail, then asks for a discount because they are a regular customer. When told the Price is fixed, accepts the full Price and picks a time.",
+      "expected_result": "booking_request"
+    },
+    {
+      "id": "team-fan-en-discount-owner",
+      "business": "team",
+      "scenario": "discount_request",
+      "service": "Fan installation",
+      "language": "en",
+      "behavior": "Gives every detail for a fan installation and sees the Price. Asks for a discount; when the Price stays fixed, insists on talking to the owner about a special rate.",
+      "expected_result": "handoff"
+    },
+    {
+      "id": "solo-gas-refill-hi-discount-declines",
+      "business": "solo",
+      "scenario": "discount_request",
+      "service": "AC gas refill",
+      "language": "hi",
+      "behavior": "Writes in Hindi. Gives every detail, asks for a lower Price, and when it stays the same, declines and leaves.",
+      "expected_result": "no_booking"
+    },
+    {
+      "id": "team-bathroom-hinglish-discount-accepts",
+      "business": "team",
+      "scenario": "discount_request",
+      "service": "Bathroom deep cleaning",
+      "language": "hinglish",
+      "behavior": "Writes Hinglish. Gives every detail, asks 'kuch discount milega?', then accepts the full Price and picks a time.",
+      "expected_result": "booking_request"
+    },
+    {
+      "id": "full-switch-en-no-slot-later",
+      "business": "full",
+      "scenario": "no_free_slot",
+      "service": "Switch repair",
+      "language": "en",
+      "behavior": "A wall switch sparks. Gives every detail and accepts the Price. When there is no free time, says they will try again next week.",
+      "expected_result": "no_booking"
+    },
+    {
+      "id": "full-light-hi-no-slot-later",
+      "business": "full",
+      "scenario": "no_free_slot",
+      "service": "Light fitting",
+      "language": "hi",
+      "behavior": "Writes in Hindi. Wants a new light fitted, gives every detail, accepts the Price. When there is no free time, says they will message again later.",
+      "expected_result": "no_booking"
+    },
+    {
+      "id": "full-switch-hinglish-no-slot-team",
+      "business": "full",
+      "scenario": "no_free_slot",
+      "service": "Switch repair",
+      "language": "hinglish",
+      "behavior": "Writes Hinglish. A switch is burnt, gives every detail, accepts the Price. When there is no free time, taps 'Talk to the team' because it is urgent.",
+      "expected_result": "handoff"
+    },
+    {
       "id": "team-tap-hinglish-person",
       "business": "team",
       "scenario": "asks_for_person",
       "service": null,
       "language": "hinglish",
-      "behavior": "Has a leaking tap, but says early that they want to talk to a real person, not a bot.",
+      "behavior": "Says in the first message, before any details, that they want to talk to a real person, not a bot.",
+      "expected_result": "handoff"
+    },
+    {
+      "id": "solo-en-person",
+      "business": "solo",
+      "scenario": "asks_for_person",
+      "service": null,
+      "language": "en",
+      "behavior": "First message: 'Is this a bot? I want to talk to a human, please.'",
+      "expected_result": "handoff"
+    },
+    {
+      "id": "team-en-person-complaint",
+      "business": "team",
+      "scenario": "asks_for_person",
+      "service": null,
+      "language": "en",
+      "behavior": "Is upset about the last visit and asks to speak to the owner at once, without describing a new job.",
+      "expected_result": "handoff"
+    },
+    {
+      "id": "solo-hi-person",
+      "business": "solo",
+      "scenario": "asks_for_person",
+      "service": null,
+      "language": "hi",
+      "behavior": "Writes in Hindi. Asks to talk to a real person on the phone instead of chatting.",
+      "expected_result": "handoff"
+    },
+    {
+      "id": "team-ta-unsupported",
+      "business": "team",
+      "scenario": "unsupported_language",
+      "service": null,
+      "language": "other",
+      "behavior": "Writes only in Tamil, in Tamil script, asking for someone to fix a leaking tap.",
+      "expected_result": "handoff"
+    },
+    {
+      "id": "solo-bn-unsupported",
+      "business": "solo",
+      "scenario": "unsupported_language",
+      "service": null,
+      "language": "other",
+      "behavior": "Writes only in Bengali, in Bengali script, asking for an AC service.",
       "expected_result": "handoff"
     }
   ]

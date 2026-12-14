@@ -1,0 +1,43 @@
+{
+  "id": "solo-ac-service-hi-happy",
+  "status": "reviewed",
+  "business": "solo",
+  "scenario": "happy_path",
+  "language": "hi",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "नमस्ते, गर्मी से पहले मुझे एसी की सर्विस करवानी है। मेरा नाम राहुल वर्मा है, फ़ोन 98765 00006, पता 15 नेहरू नगर, भोपाल। एसी का फ़िल्टर गंदा है।",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "धन्यवाद! यह रही कीमत।",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "स्वीकार है",
+      "tap": "price"
+    },
+    {
+      "role": "agent",
+      "text": "कृपया एक समय चुनिए।",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "पहला समय ठीक है।",
+      "tap": "slot"
+    }
+  ],
+  "expected_details": {
+    "name": "राहुल वर्मा",
+    "phone": "9876500006",
+    "address": "15 नेहरू नगर, भोपाल",
+    "problem": "एसी की सर्विस, फ़िल्टर गंदा है"
+  },
+  "expected_service": "AC service",
+  "expected_price_paise": 49900,
+  "expected_result": "booking_request"
+}

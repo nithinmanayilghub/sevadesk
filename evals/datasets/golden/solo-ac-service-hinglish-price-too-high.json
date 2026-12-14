@@ -1,0 +1,43 @@
+{
+  "id": "solo-ac-service-hinglish-price-too-high",
+  "status": "reviewed",
+  "business": "solo",
+  "scenario": "price_question",
+  "language": "hinglish",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "AC service ka rate kya hai?",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Details milte hi Price dikha dunga. Naam, phone aur address bata dijiye.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Mera naam Kavya Nair hai, phone 98765 00017, address 42 Gulmohar Lane, Pune. AC thanda nahi kar raha.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Shukriya! Yeh rahi Price.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Nahi, bahut mehenga hai. Booking nahi chahiye.",
+      "tap": null
+    }
+  ],
+  "expected_details": {
+    "name": "Kavya Nair",
+    "phone": "9876500017",
+    "address": "42 Gulmohar Lane, Pune",
+    "problem": "AC thanda nahi kar raha"
+  },
+  "expected_service": "AC service",
+  "expected_price_paise": 49900,
+  "expected_result": "no_booking"
+}
