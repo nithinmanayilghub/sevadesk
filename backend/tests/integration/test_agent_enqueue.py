@@ -30,7 +30,7 @@ def test_send_enqueues_agent_reply_after_commit(client, shop, job_queue):
     assert job["business_id"] == str(shop.business_id)
     assert job["conversation_id"] == str(conversation.id)
     assert job["seq"] == 1
-    assert job["timeout"] == 22  # 10 s lock wait + 9 s turn + margin; ends before the 25 s guard
+    assert job["timeout"] == 33  # 15 s lock wait + 15 s turn + margin; ends before the 36 s guard (Story 7.3)
     assert job["traceparent"] is not None  # the worker joins this request's trace
 
 
@@ -86,7 +86,7 @@ def test_give_back_with_nothing_pending_enqueues_nothing(make_client, sign_up_ow
     assert job_queue.jobs(AGENT_REPLY_JOB) == []  # the team already answered
 
 
-# Story 6.2: a guard job runs 25 s after each enqueue. If no reply was saved by then (the
+# Story 6.2: a guard job runs 36 s (was 25 s; Story 7.3) after each enqueue. If no reply was saved by then (the
 # worker crashed, or the job timed out), the guard sends the FR-22 fallback.
 
 
@@ -104,11 +104,11 @@ def test_send_enqueues_reply_job_and_guard_with_their_settings(job_queue):
     [reply_job] = job_queue.jobs(AGENT_REPLY_JOB)
     [guard] = job_queue.jobs(AGENT_REPLY_GUARD_JOB)
     assert reply_job["key"] == f"{job.conversation_id}:3"
-    assert reply_job["timeout"] == 22  # 10 s lock wait + 9 s turn + margin; ends before the guard
+    assert reply_job["timeout"] == 33  # 15 s lock wait + 15 s turn + margin; ends before the guard
     assert guard["key"] == f"guard:{job.conversation_id}:3"
     assert guard["retries"] == 3  # a rerun is safe: the shared check saves at most one fallback
     assert guard["timeout"] == 20  # not SAQ's 10 s default: room to wait for a database connection
-    assert abs(guard["scheduled"] - (time.time() + 25)) <= 1  # SAQ: epoch seconds
+    assert abs(guard["scheduled"] - (time.time() + 36)) <= 1  # SAQ: epoch seconds
     for kwargs in (reply_job, guard):
         assert (kwargs["business_id"], kwargs["conversation_id"], kwargs["seq"]) == (
             str(job.business_id),
@@ -151,7 +151,7 @@ def test_give_back_replaces_the_waiting_guard(make_client, sign_up_owner, monkey
     monkeypatch.setattr(jobs, "get_queue", lambda: Queue.from_url(url))  # a fresh client per call
     owner, business_id = sign_up_owner()
     slug = _setup(owner)["chat_slug"]
-    post(make_client(), slug, "one")  # guard 1 scheduled for send time + 25
+    post(make_client(), slug, "one")  # guard 1 scheduled for send time + 36
     conversation = conversation_of(business_id)
     owner.post(take_over_url(conversation.id))
     time.sleep(1.1)  # so the two schedule times differ
@@ -160,7 +160,7 @@ def test_give_back_replaces_the_waiting_guard(make_client, sign_up_owner, monkey
     queue = Queue.from_url(url)
     guard = queue.deserialize(get_redis().get(queue.job_id(f"guard:{conversation.id}:1")))
     assert guard.status == Status.QUEUED  # waiting, not aborted
-    assert before + 25 <= guard.scheduled <= int(time.time()) + 25  # the give-back's guard
+    assert before + 36 <= guard.scheduled <= int(time.time()) + 36  # the give-back's guard
     assert get_redis().zscore(queue._incomplete, guard.id) is not None
 
 
