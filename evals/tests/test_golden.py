@@ -2,7 +2,16 @@
 import pytest
 from pydantic import ValidationError
 
-from evals.golden import BadCase, GoldenCase, ScenarioCard, load_case, load_cases, reviewed_cases, save_case
+from evals.golden import (
+    BadCase,
+    GoldenCase,
+    ScenarioCard,
+    dataset_version,
+    load_case,
+    load_cases,
+    reviewed_cases,
+    save_case,
+)
 
 
 def good_case(**changes) -> dict:
@@ -251,3 +260,15 @@ def test_tap_round_trips(tmp_path):
     case = GoldenCase.model_validate(good_case(status="reviewed"))
     path = save_case(case, tmp_path, overwrite=False)
     assert [m.tap for m in load_case(path).conversation] == [None, None, "price", "slot"]
+
+
+# ---------------------------------------------------------------- dataset version (Story 7.2, AR-17)
+def test_dataset_version_is_stable_and_changes_with_content():
+    # Behaviour: the same cases give the same version in any order; any edit gives a new one.
+    a = GoldenCase.model_validate(good_case(id="a"))
+    b = GoldenCase.model_validate(good_case(id="b"))
+    version = dataset_version([a, b])
+    assert len(version) == 12 and int(version, 16) >= 0
+    assert dataset_version([b, a]) == version
+    edited = GoldenCase.model_validate(good_case(id="b", language="hinglish"))
+    assert dataset_version([a, edited]) != version

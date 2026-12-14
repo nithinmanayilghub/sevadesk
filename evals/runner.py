@@ -1,16 +1,33 @@
 # The eval command: run every case, score each check, compare with the baseline, save the result.
 # Run from the repo root:  uv run --project backend python -m evals.runner
 # Exit codes: 0 = pass, 1 = a score is below the baseline, 2 = bad input (file missing, broken, or empty).
+#
+# Golden mode (Story 7.2):  ... python -m evals.runner --golden
+# Plays every REVIEWED Golden case through the real agent loop on a fresh, seeded test database
+# (eval_world, play), scores the 5 code checks (golden_checks), and fails on:
+#   - a hard-zero check below 1.00 (an invented Price or time, a request without an accepted Price);
+#   - any other check below its baseline;
+#   - any case where the Agent could not answer ("error").
+# It needs Docker and AI_PROVIDER / AI_MODEL (and the provider's key) in the env.
 import argparse
 import json
+import os
+from contextlib import nullcontext
 from pathlib import Path
 
+from app.modules.agent.ai import AIConfigError, AIModel, get_ai
+from app.modules.agent.prompts import REPLY_PROMPT
 from evals import placeholder_agent
 from evals.checks import CHECKS
-from evals.scoring import compare_to_baseline, score_checks
+from evals.eval_world import World, eval_world
+from evals.golden import GOLDEN_DIR, BadCase, GoldenCase, dataset_version, reviewed_cases
+from evals.golden_checks import GOLDEN_CHECKS, HARD_ZERO_CHECKS, actual_result
+from evals.play import play_case
+from evals.scoring import compare_to_baseline, hard_zero_failures, score_checks
 
 EVALS_DIR = Path(__file__).resolve().parent
 NAME_WIDTH = 19  # column width for check names in the printed table
+GOLDEN_NAME_WIDTH = 35  # the golden check names are longer
 # Every case needs these fields: the runner sends "message", and the checks read "expected_contains".
 REQUIRED_CASE_FIELDS = ("id", "message", "expected_contains")
 
@@ -63,12 +80,19 @@ def run_cases(cases: list[dict]) -> list[dict[str, bool]]:
     return results
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, ai: AIModel | None = None, world: World | None = None) -> int:
+    """ai, world: tests pass their own (a scripted AI, the test run's world). None = the real ones."""
     parser = argparse.ArgumentParser(description="Run the evals and compare with the baseline.")
+    parser.add_argument("--golden", action="store_true", help="play the reviewed Golden cases on the real Agent")
     parser.add_argument("--dataset", default=EVALS_DIR / "datasets" / "placeholder" / "dataset.json", type=Path)
-    parser.add_argument("--baseline", default=EVALS_DIR / "baseline.json", type=Path)
-    parser.add_argument("--out", default=EVALS_DIR / "results" / "latest.json", type=Path)
+    parser.add_argument("--cases-dir", default=GOLDEN_DIR, type=Path)
+    parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
+    if args.golden:
+        return _main_golden(args, ai, world)
+    args.baseline = args.baseline or EVALS_DIR / "baseline.json"
+    args.out = args.out or EVALS_DIR / "results" / "latest.json"
 
     # Only file problems are caught here. A bug inside the Agent or a check keeps its
     # real error message, so it is never mistaken for a bad input file.
@@ -106,6 +130,93 @@ def main(argv: list[str] | None = None) -> int:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2), encoding="utf-8")
 
+    return 1 if failures else 0
+
+
+# ---------------------------------------------------------------- golden mode (Story 7.2)
+
+
+def run_golden(
+    cases: list[GoldenCase], world: World, ai: AIModel
+) -> tuple[dict[str, dict[str, bool]], dict[str, dict]]:
+    """Play every case on the real Agent and run every check on what happened.
+    Returns (case id -> check name -> passed, case id -> {"result", "missed_taps"})."""
+    checks: dict[str, dict[str, bool]] = {}
+    outcomes: dict[str, dict] = {}
+    for index, case in enumerate(cases):
+        transcript = play_case(world, case, ai, index)
+        checks[case.id] = {name: check(case, transcript) for name, check in GOLDEN_CHECKS.items()}
+        outcomes[case.id] = {"result": actual_result(transcript), "missed_taps": list(transcript.missed_taps)}
+    return checks, outcomes
+
+
+def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | None) -> int:
+    baseline_path = args.baseline or EVALS_DIR / "golden_baseline.json"
+    out = args.out or EVALS_DIR / "results" / "golden.json"
+    # 1. The cases, before anything slow: a broken or empty dataset costs nothing.
+    try:
+        cases = reviewed_cases(args.cases_dir)
+        # No baseline file yet = no baseline scores (Story 7.3 writes the first one).
+        baseline = load_json(baseline_path) if baseline_path.exists() else {"scores": {}}
+    except (BadCase, BadInput) as error:
+        print(f"ERROR: {error}")
+        return 2
+    if not cases:
+        print(f"ERROR: no reviewed cases in {args.cases_dir}")
+        return 2
+    # 2. The AI config, from the env only: the settings need DATABASE_URL, which only the world sets.
+    if ai is None and not (os.environ.get("AI_PROVIDER") and os.environ.get("AI_MODEL")):
+        print("ERROR: set AI_PROVIDER and AI_MODEL (and the provider's key), e.g. openai and gpt-6-luna")
+        return 2
+    # 3. The world (Docker), then the AI inside it.
+    with nullcontext(world) if world is not None else eval_world() as running:
+        try:
+            ai = ai or get_ai()
+        except AIConfigError as error:
+            print(f"ERROR: {error}")
+            return 2
+        checks, outcomes = run_golden(cases, running, ai)
+
+    # 4. Score and compare. Hard zero first: no baseline can excuse it.
+    scores = score_checks(list(checks.values()))
+    baseline_scores = baseline["scores"]
+    failures = hard_zero_failures(scores, HARD_ZERO_CHECKS) + compare_to_baseline(scores, baseline_scores)
+    failures += [
+        f"{case_id}: the Agent could not answer (error)" for case_id, o in outcomes.items() if o["result"] == "error"
+    ]
+
+    version = dataset_version(cases)
+    temperature = "provider default" if ai.temperature is None else ai.temperature
+    print(
+        f"Eval run: golden v{version} ({len(cases)} cases), model {ai.model_id}, "
+        f"temperature {temperature}, prompt {REPLY_PROMPT.version}"
+    )
+    for name, score in scores.items():
+        base = baseline_scores.get(name)
+        base_text = f"(baseline {base:.2f})" if base is not None else "(no baseline)"
+        print(f"  {name:<{GOLDEN_NAME_WIDTH}}{score:.2f}  {base_text}")
+        failed = [case_id for case_id, result in checks.items() if not result[name]]
+        if failed:
+            print(f"      failed: {', '.join(failed)}")
+    for failure in failures:
+        print(failure)
+    print("FAIL" if failures else "PASS")
+
+    # 5. Save: which prompt, model, temperature and dataset made these scores (AR-17).
+    result = {
+        "mode": "golden",
+        "model": ai.model_id,
+        "temperature": ai.temperature,  # null = the provider's default
+        "prompt_version": REPLY_PROMPT.version,
+        "dataset": "golden",
+        "dataset_version": version,
+        "scores": scores,
+        "cases": {case_id: {"checks": checks[case_id], **outcomes[case_id]} for case_id in checks},
+        "failures": failures,
+        "passed": not failures,
+    }
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     return 1 if failures else 0
 
 

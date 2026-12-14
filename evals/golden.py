@@ -4,6 +4,7 @@
 # and the result. An LLM writes a draft; the builder fixes it by hand and marks it "reviewed".
 # Every rule below runs on load AND on save, so a hand edit that breaks a rule is refused.
 # The Price is checked against the seed data, so a case can never hold an invented Price.
+import hashlib
 import json
 from pathlib import Path
 from typing import Annotated, Literal
@@ -178,3 +179,12 @@ def save_case(case: GoldenCase, folder: Path, *, overwrite: bool) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return path
+
+
+def dataset_version(cases: list[GoldenCase]) -> str:
+    """A short fingerprint of the cases' content (Story 7.2, AR-17): the first 12 hex characters
+    of a SHA-256 hash. The same cases give the same version, in any order; any edit gives a new
+    one. So nobody has to remember to change a version number by hand."""
+    ordered = sorted(cases, key=lambda case: case.id)
+    text = "\n".join(case.model_dump_json() for case in ordered)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
