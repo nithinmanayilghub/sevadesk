@@ -94,6 +94,9 @@ def main(argv: list[str] | None = None, *, ai: AIModel | None = None, world: Wor
     parser.add_argument("--cases-dir", default=GOLDEN_DIR, type=Path)
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--out", type=Path)
+    parser.add_argument(
+        "--save-baseline", action="store_true", help="golden mode: save these scores as the new baseline"
+    )
     args = parser.parse_args(argv)
     if args.golden:
         return _main_golden(args, ai, world)
@@ -221,10 +224,11 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
     # 4. Score and compare. Hard zero first: no baseline can excuse it.
     scores = score_checks(list(checks.values()))
     baseline_scores = baseline["scores"]
-    failures = hard_zero_failures(scores, HARD_ZERO_CHECKS) + compare_to_baseline(scores, baseline_scores)
-    failures += [
+    hard_failures = hard_zero_failures(scores, HARD_ZERO_CHECKS)
+    errors = [
         f"{case_id}: the Agent could not answer (error)" for case_id, o in outcomes.items() if o["result"] == "error"
     ]
+    failures = hard_failures + compare_to_baseline(scores, baseline_scores) + errors
 
     version = dataset_version(cases)
     temperature = "provider default" if ai.temperature is None else ai.temperature
@@ -268,7 +272,26 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
     }
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+    if args.save_baseline:
+        return _save_baseline(baseline_path, result, blocked_by=hard_failures + errors)
     return 1 if failures else 0
+
+
+def _save_baseline(path: Path, result: dict, blocked_by: list[str]) -> int:
+    """Write the baseline: the floor every later change must reach (Story 7.3, AR-18).
+
+    Refused on a hard-zero failure (it would make an invented Price "normal") or an error case (those
+    scores measure an outage, not the Agent). A drop below the OLD baseline does not block it: saving
+    is a human choice to accept the new scores, and the table above still shows the drop."""
+    if blocked_by:
+        print(f"Baseline NOT saved: {len(blocked_by)} blocking failure(s) above (hard zero or error)")
+        return 1
+    keys = ("model", "temperature", "prompt_version", "dataset_version", "scores", "success_measures")
+    baseline = {key: result[key] for key in keys}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(baseline, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"Baseline saved: {path}")
+    return 0
 
 
 if __name__ == "__main__":

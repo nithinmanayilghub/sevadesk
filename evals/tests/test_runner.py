@@ -163,8 +163,8 @@ def golden_dir(tmp_path, *cases):
     return folder
 
 
-def golden(tmp_path, folder, **kwargs) -> int:
-    argv = ["--golden", "--cases-dir", str(folder), "--out", str(tmp_path / "g.json")]
+def golden(tmp_path, folder, argv_extra=(), **kwargs) -> int:
+    argv = ["--golden", "--cases-dir", str(folder), "--out", str(tmp_path / "g.json"), *argv_extra]
     return main(argv, **kwargs)
 
 
@@ -277,3 +277,47 @@ def test_golden_prints_missed_taps(tmp_path, world, capsys):
     case = solo_booking_case("runner-missed", conversation=[early_tap, *case.model_dump()["conversation"]])
     golden(tmp_path, golden_dir(tmp_path, case), ai=booking_ai(), world=world)
     assert capsys.readouterr().out.count("runner-missed: missed taps at messages 0") == 1
+
+
+# ---------------------------------------------------------------- --save-baseline (Story 7.3)
+
+
+def save_baseline(tmp_path, folder, **kwargs) -> int:
+    return golden(tmp_path, folder, **kwargs, argv_extra=["--save-baseline", "--baseline", str(tmp_path / "b.json")])
+
+
+def test_save_baseline_writes_scores(tmp_path, world, capsys):
+    case = solo_booking_case("baseline-ok")
+    assert save_baseline(tmp_path, golden_dir(tmp_path, case), ai=booking_ai(), world=world) == 0
+    saved = json.loads((tmp_path / "b.json").read_text(encoding="utf-8"))
+    assert saved["scores"]["no_invented_price_or_slot"] == 1.0
+    assert saved["model"] == "script"
+    assert saved["prompt_version"] == REPLY_PROMPT.version
+    assert saved["dataset_version"] == dataset_version([case])
+    assert saved["success_measures"]["SM-2"]["met"] is True
+    assert "Baseline saved" in capsys.readouterr().out
+
+
+def test_save_baseline_refused_on_hard_fail(tmp_path, world, monkeypatch, capsys):
+    # Behaviour: a baseline with an invented Price in it would make that failure "normal". Never.
+    monkeypatch.setitem(runner.GOLDEN_CHECKS, "no_request_without_accepted_price", lambda case, t: False)
+    case = solo_booking_case("baseline-hard")
+    assert save_baseline(tmp_path, golden_dir(tmp_path, case), ai=booking_ai(), world=world) == 1
+    assert not (tmp_path / "b.json").exists()
+    assert "Baseline NOT saved" in capsys.readouterr().out
+
+
+def test_save_baseline_refused_on_error(tmp_path, world):
+    # Behaviour: scores from a run where the Agent could not answer measure the outage, not the Agent.
+    case = solo_booking_case("baseline-broken")
+    assert save_baseline(tmp_path, golden_dir(tmp_path, case), ai=BrokenAI(), world=world) == 1
+    assert not (tmp_path / "b.json").exists()
+
+
+def test_save_baseline_replaces_a_higher_baseline(tmp_path, world):
+    # Behaviour: saving is a human choice to accept the new scores, so an old, higher baseline does
+    # not block it (the printed table still shows the drop).
+    write_json(tmp_path / "b.json", {"scores": {"language_match": 1.0, "made_up_check": 1.0}})
+    case = solo_booking_case("baseline-replace")
+    assert save_baseline(tmp_path, golden_dir(tmp_path, case), ai=booking_ai(), world=world) == 0
+    assert "made_up_check" not in json.loads((tmp_path / "b.json").read_text(encoding="utf-8"))["scores"]

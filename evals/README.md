@@ -38,7 +38,8 @@ uv run --project backend pytest evals/tests         # test the eval runner itsel
 | `prompts/draft.v1.md` | The instructions for the AI that writes drafts |
 | `datasets/scenario_cards.json` | The Scenario Cards |
 | `datasets/golden/` | The Golden cases, one `<id>.json` file each |
-| `golden_checks.py` | The 5 code checks for golden mode; which ones are hard zero |
+| `golden_checks.py` | The 5 code checks for golden mode; which ones are hard zero; SM-2 and SM-5 |
+| `golden_baseline.json` | The Golden baseline scores (Story 7.3) |
 | `eval_world.py` | The test database for golden mode: Docker, migrations, seed |
 | `play.py` | Plays one case on the real Agent; reads what happened |
 
@@ -99,3 +100,30 @@ Known risk: a Hindi case can fail `language_match` if code's English fixed copy 
 ## Changing the baseline
 
 Only change `baseline.json` on purpose: for example, after you add a check or make the Agent better. Change it in the same pull request as the code, and say why in the description. Never lower a baseline only to make a failing run pass.
+
+## The baseline (Story 7.3)
+
+`evals/golden_baseline.json` holds the scores of the full Golden set: the floor that every later change must reach. Save it on purpose, never by habit:
+
+```
+uv run --project backend python -m evals.runner --golden --save-baseline
+```
+
+- It is **refused** (nothing is written, exit `1`) when a hard-zero check is below 1.00 or a case ends in `error`.
+- A drop below the old baseline does **not** block a save. Saving means "I accept these scores". Only save a baseline you would defend.
+- It records the model, the temperature, the prompt version, the dataset version, the scores, and the success measures.
+
+### Success measures (PRD §8)
+
+The run prints SM-2 and SM-5 with `MET` or `NOT MET`. They never change the exit code.
+
+| Measure | Target | How it is counted |
+|---|---|---|
+| SM-2 correct bookings | 0.90 | Only the cases that should end in a Booking Request. A case counts when both `correct_result_and_service` and `detail_extraction` pass. |
+| SM-5 language match | 0.95 | Every Agent reply in every case, not cases. A **script** match: English and Hinglish both use Latin letters, so they cannot be told apart. Any reply in an `other` (unsupported) language case is a miss. |
+
+### The "no free slot" Business
+
+`no_free_slot` cases use a third fake Business, `full` ("BrightSpark Electricals"). It is open Monday to Saturday, 09:00 to 09:20, and every Service is longer than 20 minutes, so no time ever fits. A Business with no open days would not work: it is "not taking requests", so no real Customer could reach it.
+
+A reviewed `no_free_slot` case needs every detail and a `price` tap: the Agent looks for a time only after the Price is accepted. It may end with `"tap": "team"`, which taps the "Talk to the team" chip.
