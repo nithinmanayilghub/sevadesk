@@ -12,6 +12,7 @@ import pytest
 from anthropic.types import ThinkingBlock, ToolUseBlock
 
 from app.core.settings import get_settings
+from app.modules.agent import ai as ai_module
 from app.modules.agent.adapters.claude import ClaudeAI
 from app.modules.agent.adapters.fake import FakeAI
 from app.modules.agent.adapters.groq import GroqAI
@@ -27,6 +28,7 @@ from app.modules.agent.ai import (
     Turn,
     as_chat,
     get_ai,
+    temperature_for,
 )
 
 APP_DIR = Path(__file__).resolve().parents[2] / "app"
@@ -658,3 +660,51 @@ def test_openai_connection_error_has_an_unknown_bill(env):
     with pytest.raises(AIFailed) as caught:
         _openai(FailingCompletions()).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
     assert caught.value.bill_unknown is True
+
+
+# ---------------------------------------------------------------- temperature 0 (Story 7.2, AD-17)
+
+
+def test_temperature_for_listed_model_is_zero():
+    # gpt-6-luna (thinking off) accepts a temperature: 0 keeps its answers steady for evals.
+    assert temperature_for("gpt-6-luna") == 0.0
+
+
+def test_temperature_for_unlisted_model_is_none():
+    # A thinking model (Claude) refuses a changed temperature: send none, the provider's default.
+    assert temperature_for("claude-haiku-5-5") is None
+
+
+def test_openai_listed_model_sends_temperature_zero(env):
+    completions = StubCompletions("Namaste!")
+    ai = OpenAIAI("gpt-6-luna", client=SimpleNamespace(chat=SimpleNamespace(completions=completions)))
+    ai.reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert completions.calls[0]["temperature"] == 0.0
+    assert ai.temperature == 0.0  # the eval result records it
+
+
+def test_chat_completions_unlisted_model_sends_no_temperature(env):
+    completions = StubCompletions("Namaste!")
+    ai = _groq(env, completions)
+    ai.reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert "temperature" not in completions.calls[0]
+    assert ai.temperature is None
+
+
+def test_claude_unlisted_model_sends_no_temperature():
+    messages = StubMessages(_response("Namaste!"))
+    ai = _claude(messages)
+    ai.reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert "temperature" not in messages.calls[0]
+    assert ai.temperature is None
+
+
+def test_claude_listed_model_sends_temperature_zero(monkeypatch):
+    monkeypatch.setattr(ai_module, "ZERO_TEMPERATURE_MODELS", frozenset({"claude-test"}))
+    messages = StubMessages(_response("Namaste!"))
+    _claude(messages).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert messages.calls[0]["temperature"] == 0.0
+
+
+def test_fake_ai_temperature_is_zero():
+    assert FakeAI().temperature == 0.0

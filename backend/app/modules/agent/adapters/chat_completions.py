@@ -31,6 +31,7 @@ def chat_completion_reply(
     timeout_seconds: float,
     max_output_tokens: int,
     reasoning_effort: str | None = None,
+    temperature: float | None = None,
     tools: Sequence[ToolSpec] = (),
     steps: Sequence[ToolStep] = (),
     may_call_tools: bool = True,
@@ -43,6 +44,9 @@ def chat_completion_reply(
     timeout = openai.Timeout(timeout_seconds, connect=min(CONNECT_SECONDS, timeout_seconds))
     # Sent only when the adapter sets it: Groq's request leaves it out.
     options: dict = {"reasoning_effort": reasoning_effort} if reasoning_effort else {}
+    # Sent only for a model that accepts it (ai.temperature_for); None = the provider's default.
+    if temperature is not None:
+        options["temperature"] = temperature
     if tools:
         options["tools"] = [_function(spec) for spec in tools]
         # One tool call per answer (AR-13): we run tools one at a time.

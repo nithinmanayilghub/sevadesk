@@ -27,6 +27,25 @@ CONNECT_SECONDS = 2.0
 # - groq: free tier; the same size as OpenAI.
 AI_MAX_TOKENS: dict[str, int] = {"claude": 4096, "openai": 1024, "groq": 1024}
 
+# Temperature 0 (Story 7.2, AD-17). "Temperature" sets how random the AI's word choice is; at 0 the
+# same input gives (nearly) the same answer, so eval scores are steady from run to run.
+# Production uses the SAME value on purpose: evals must test exactly what production runs.
+# Only models that accept it are listed. A model that thinks first (Claude Haiku/Sonnet 5.5 think by
+# default) refuses a changed temperature, so it gets none: the provider's default.
+ZERO_TEMPERATURE_MODELS: frozenset[str] = frozenset(
+    {
+        # Accepted only with reasoning off; openai_api.py always sends reasoning_effort "none".
+        # Checked 2026-12-14: developers.openai.com/api/docs/models/gpt-6-luna (effort "none"),
+        # docs.litellm.ai/blog/gpt_6_sol_luna (temperature applies only when reasoning is off).
+        "gpt-6-luna",
+    }
+)
+
+
+def temperature_for(model_id: str) -> float | None:
+    """0.0 for a model that accepts it, else None (send no temperature: the provider's default)."""
+    return 0.0 if model_id in ZERO_TEMPERATURE_MODELS else None
+
 
 @dataclass(frozen=True)
 class Turn:
@@ -95,6 +114,9 @@ class AIModel(Protocol):
     model_id: str
     # The most tokens one call may write (AI_MAX_TOKENS). metered.py reserves money for it.
     max_output_tokens: int
+    # The temperature every call sends (temperature_for); None = the provider's default.
+    # The eval result records it (Story 7.2).
+    temperature: float | None
 
     def reply(
         self,
