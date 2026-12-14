@@ -118,7 +118,12 @@ def review(case_id: str, folder: Path) -> GoldenCase:
     except ValidationError:
         raise BadCase(f"{case_id!r} is not a case id (use only a-z, 0-9 and -)") from None
     case = load_case(folder / f"{case_id}.json")
-    reviewed = case.model_copy(update={"status": "reviewed"})
+    # model_validate, not model_copy: model_copy skips the rules, and some rules apply only to
+    # reviewed cases (the chip taps, Story 7.2).
+    try:
+        reviewed = GoldenCase.model_validate({**case.model_dump(), "status": "reviewed"})
+    except ValidationError as error:
+        raise BadCase(f"{case_id}.json: {error}") from error
     save_case(reviewed, folder, overwrite=True)
     return reviewed
 

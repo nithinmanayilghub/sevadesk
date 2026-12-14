@@ -74,9 +74,22 @@ class ScenarioCard(_Strict):
         return self
 
 
+# A chip tap (Story 7.2). In the real chat a Price is accepted, and a time is picked, ONLY by a
+# chip tap: a typed "yes" accepts nothing (agent/settle.py). So the builder marks the Customer
+# Messages that are taps, and the eval runner taps that chip instead of typing the text.
+Tap = Literal["price", "slot"]
+
+
 class Message(_Strict):
     role: Literal["customer", "agent"]
     text: Text
+    tap: Tap | None = None  # None = typed text
+
+    @model_validator(mode="after")
+    def _check(self) -> Message:
+        if self.tap is not None and self.role != "customer":
+            raise ValueError("only a customer message can tap a chip")
+        return self
 
 
 class ExpectedDetails(_Strict):
@@ -115,8 +128,18 @@ class GoldenCase(_Strict):
             missing = [name for name, value in self.expected_details if value is None]
             if missing:
                 raise ValueError(f"a booking_request needs every detail; missing: {', '.join(missing)}")
+            # Only reviewed cases: the draft AI never writes taps, the builder adds them by hand.
+            if self.status == "reviewed" and not _price_then_slot(self.conversation):
+                raise ValueError("a booking_request needs a price tap, then a slot tap (add them by hand)")
         _check_service(self.business, self.expected_service, self.expected_price_paise)
         return self
+
+
+def _price_then_slot(conversation: list[Message]) -> bool:
+    """True when a price tap comes first and a slot tap comes after it: the only order in
+    which the real Agent can make a Booking Request (accept the Price, then pick a time)."""
+    taps = [message.tap for message in conversation]
+    return "price" in taps and "slot" in taps[taps.index("price") + 1 :]
 
 
 class BadCase(Exception):

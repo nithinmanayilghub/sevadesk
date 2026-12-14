@@ -53,7 +53,7 @@ The fake Businesses live in `backend/app/modules/demo/data.py`. Fake data only: 
    ```
 
    It needs `AI_PROVIDER`, `AI_MODEL`, the provider key, and `DATABASE_URL` / `REDIS_URL` (the settings need them). Groq also needs `APP_ENV=local`. Settings never read `.env` by themselves, so export the variables first.
-3. Read `datasets/golden/<card id>.json` and fix it by hand.
+3. Read `datasets/golden/<card id>.json` and fix it by hand. Mark each chip tap: `"tap": "price"` on the Customer Message that accepts the Price, `"tap": "slot"` on the one that picks a time. A typed "yes" never accepts a Price; only a tap does. `review` refuses a `booking_request` case without a price tap followed by a slot tap.
 4. Review it. Every rule is checked; if one fails, the file is not changed.
 
    ```

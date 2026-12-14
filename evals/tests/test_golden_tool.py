@@ -131,11 +131,33 @@ def test_unknown_card(tmp_path):
     assert ai.calls == []
 
 
+def add_taps(path) -> None:
+    """The builder's hand fix (Story 7.2): add the Price tap and the time tap."""
+    case = json.loads(path.read_text(encoding="utf-8"))
+    case["conversation"] += [
+        {"role": "customer", "text": "Accept", "tap": "price"},
+        {"role": "customer", "text": "Tomorrow 10:00 am", "tap": "slot"},
+    ]
+    path.write_text(json.dumps(case), encoding="utf-8")
+
+
 def test_review_marks_reviewed(tmp_path):
     cards, out, ai = setup(tmp_path)
     draft(cards, out, ai)
+    add_taps(out / "tap-en-happy.json")
     assert main(["review", "tap-en-happy", "--dir", str(out)]) == 0
     assert load_case(out / "tap-en-happy.json").status == "reviewed"
+
+
+def test_review_refuses_booking_request_without_taps(tmp_path, capsys):
+    # Behaviour: review checks the reviewed-only rules too, and leaves the file as it was.
+    cards, out, ai = setup(tmp_path)
+    draft(cards, out, ai)
+    path = out / "tap-en-happy.json"
+    before = path.read_text(encoding="utf-8")
+    assert main(["review", "tap-en-happy", "--dir", str(out)]) == 2
+    assert "price tap" in capsys.readouterr().out
+    assert path.read_text(encoding="utf-8") == before
 
 
 def test_review_refuses_bad_case_and_keeps_file(tmp_path, capsys):
