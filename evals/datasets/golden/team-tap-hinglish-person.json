@@ -1,0 +1,23 @@
+{
+  "id": "team-tap-hinglish-person",
+  "status": "reviewed",
+  "business": "team",
+  "scenario": "asks_for_person",
+  "language": "hinglish",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "Mujhe bot se nahi, kisi real person se baat karni hai.",
+      "tap": null
+    }
+  ],
+  "expected_details": {
+    "name": null,
+    "phone": null,
+    "address": null,
+    "problem": null
+  },
+  "expected_service": null,
+  "expected_price_paise": null,
+  "expected_result": "handoff"
+}

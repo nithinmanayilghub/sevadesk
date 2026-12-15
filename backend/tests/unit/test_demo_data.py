@@ -1,4 +1,4 @@
-# The fake eval Businesses (Story 7.1): fake data only, one solo and one team Business.
+# The fake demo Businesses (Story 7.1): fake data only, a solo and a team Business.
 from app.modules.demo.data import SEED_BUSINESSES
 
 
@@ -9,7 +9,10 @@ def test_only_fake_emails():
             assert email.endswith("@example.com")
 
 
-def test_one_solo_one_team():
+def test_business_shapes():
+    # Behaviour (Story 7.3 review): the demo list holds only real-looking Businesses; the fully
+    # booked eval Business lives in evals/eval_businesses.py, so no demo seed can pick it up.
+    assert set(SEED_BUSINESSES) == {"solo", "team"}
     assert SEED_BUSINESSES["solo"].technician_emails == ()
     assert len(SEED_BUSINESSES["team"].technician_emails) == 2
 

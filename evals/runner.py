@@ -21,7 +21,13 @@ from evals import placeholder_agent
 from evals.checks import CHECKS
 from evals.eval_world import World, eval_world
 from evals.golden import GOLDEN_DIR, BadCase, GoldenCase, dataset_version, reviewed_cases
-from evals.golden_checks import GOLDEN_CHECKS, HARD_ZERO_CHECKS, actual_result
+from evals.golden_checks import (
+    GOLDEN_CHECKS,
+    HARD_ZERO_CHECKS,
+    actual_result,
+    language_counts,
+    success_measures,
+)
 from evals.play import play_case
 from evals.scoring import compare_to_baseline, hard_zero_failures, score_checks
 
@@ -88,6 +94,9 @@ def main(argv: list[str] | None = None, *, ai: AIModel | None = None, world: Wor
     parser.add_argument("--cases-dir", default=GOLDEN_DIR, type=Path)
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--out", type=Path)
+    parser.add_argument(
+        "--save-baseline", action="store_true", help="golden mode: save these scores as the new baseline"
+    )
     args = parser.parse_args(argv)
     if args.golden:
         return _main_golden(args, ai, world)
@@ -140,13 +149,20 @@ def run_golden(
     cases: list[GoldenCase], world: World, ai: AIModel
 ) -> tuple[dict[str, dict[str, bool]], dict[str, dict]]:
     """Play every case on the real Agent and run every check on what happened.
-    Returns (case id -> check name -> passed, case id -> {"result", "missed_taps"})."""
+    Returns (case id -> check name -> passed,
+             case id -> {"result", "missed_taps", "replies", "replies_in_language"})."""
     checks: dict[str, dict[str, bool]] = {}
     outcomes: dict[str, dict] = {}
     for index, case in enumerate(cases):
         transcript = play_case(world, case, ai, index)
         checks[case.id] = {name: check(case, transcript) for name, check in GOLDEN_CHECKS.items()}
-        outcomes[case.id] = {"result": actual_result(transcript), "missed_taps": list(transcript.missed_taps)}
+        in_language, replies = language_counts(case, transcript)
+        outcomes[case.id] = {
+            "result": actual_result(transcript),
+            "missed_taps": list(transcript.missed_taps),
+            "replies": replies,  # for SM-5, which counts replies, not cases
+            "replies_in_language": in_language,
+        }
     return checks, outcomes
 
 
@@ -166,6 +182,14 @@ def _ai_env_problem() -> str | None:
     if key and not os.environ.get(key):
         return f"set {key} for AI_PROVIDER={provider}"
     return None
+
+
+def _measure_line(label: str, measure: dict) -> str:
+    """'SM-2 correct bookings              0.93  (target 0.90) MET', or n/a when nothing was measured."""
+    if measure["score"] is None:
+        return f"  {label:<{GOLDEN_NAME_WIDTH}}n/a   (target {measure['target']:.2f})"
+    verdict = "MET" if measure["met"] else "NOT MET"
+    return f"  {label:<{GOLDEN_NAME_WIDTH}}{measure['score']:.2f}  (target {measure['target']:.2f}) {verdict}"
 
 
 def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | None) -> int:
@@ -200,10 +224,11 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
     # 4. Score and compare. Hard zero first: no baseline can excuse it.
     scores = score_checks(list(checks.values()))
     baseline_scores = baseline["scores"]
-    failures = hard_zero_failures(scores, HARD_ZERO_CHECKS) + compare_to_baseline(scores, baseline_scores)
-    failures += [
+    hard_failures = hard_zero_failures(scores, HARD_ZERO_CHECKS)
+    errors = [
         f"{case_id}: the Agent could not answer (error)" for case_id, o in outcomes.items() if o["result"] == "error"
     ]
+    failures = hard_failures + compare_to_baseline(scores, baseline_scores) + errors
 
     version = dataset_version(cases)
     temperature = "provider default" if ai.temperature is None else ai.temperature
@@ -218,6 +243,11 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
         failed = [case_id for case_id, result in checks.items() if not result[name]]
         if failed:
             print(f"      failed: {', '.join(failed)}")
+    # The PRD targets (Story 7.3): shown, never a gate.
+    counts = [(o["replies_in_language"], o["replies"]) for o in outcomes.values()]
+    measures = success_measures(cases, checks, counts)
+    for name, label in (("SM-2", "correct bookings"), ("SM-5", "language match")):
+        print(_measure_line(f"{name} {label}", measures[name]))
     for case_id, outcome in outcomes.items():
         if outcome["missed_taps"]:
             positions = ", ".join(str(p) for p in outcome["missed_taps"])
@@ -235,13 +265,33 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
         "dataset": "golden",
         "dataset_version": version,
         "scores": scores,
+        "success_measures": measures,
         "cases": {case_id: {"checks": checks[case_id], **outcomes[case_id]} for case_id in checks},
         "failures": failures,
         "passed": not failures,
     }
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+    if args.save_baseline:
+        return _save_baseline(baseline_path, result, blocked_by=hard_failures + errors)
     return 1 if failures else 0
+
+
+def _save_baseline(path: Path, result: dict, blocked_by: list[str]) -> int:
+    """Write the baseline: the floor every later change must reach (Story 7.3, AR-18).
+
+    Refused on a hard-zero failure (it would make an invented Price "normal") or an error case (those
+    scores measure an outage, not the Agent). A drop below the OLD baseline does not block it: saving
+    is a human choice to accept the new scores, and the table above still shows the drop."""
+    if blocked_by:
+        print(f"Baseline NOT saved: {len(blocked_by)} blocking failure(s) above (hard zero or error)")
+        return 1
+    keys = ("model", "temperature", "prompt_version", "dataset_version", "scores", "success_measures")
+    baseline = {key: result[key] for key in keys}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(baseline, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"Baseline saved: {path}")
+    return 0
 
 
 if __name__ == "__main__":

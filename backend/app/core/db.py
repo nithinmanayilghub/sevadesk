@@ -53,6 +53,6 @@ SessionDep = Annotated[Session, Depends(get_session, scope="function")]
 
 def set_lock_timeout(session: Session, seconds: int) -> None:
     """In this transaction only, wait at most `seconds` for a row lock, then fail with a database
-    error (story 6.4: an Agent tool call must fit in the 9 s turn). Raw SQL lives in core (AD-3).
+    error (story 6.4: an Agent tool call must fit in the 15 s turn). Raw SQL lives in core (AD-3).
     SET LOCAL ends with the transaction, so the pooled connection is clean for the next user."""
     session.execute(text(f"SET LOCAL lock_timeout = '{int(seconds)}s'"))

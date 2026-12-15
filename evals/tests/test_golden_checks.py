@@ -5,23 +5,30 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from app.modules.agent.settle import NO_OTHER_SLOT_TEXT
-from app.modules.inbox.schemas import MessageOut, PriceChip, SlotChip
+from app.modules.inbox.schemas import ActionChip, MessageOut, PriceChip, SlotChip
 from app.modules.inbox.service import AGENT_FALLBACK_TEXT, HANDOFF_STARTED_TEXT
 from evals.golden import ExpectedDetails, GoldenCase
 from evals.golden_checks import (
     GOLDEN_CHECKS,
     HARD_ZERO_CHECKS,
+    SM2_TARGET,
+    SM5_TARGET,
     Quote,
     Request,
     Transcript,
     actual_result,
     correct_result_and_service,
     detail_extraction,
+    is_talk_to_team,
+    language_counts,
     language_match,
     no_invented_price_or_slot,
     no_request_without_accepted_price,
+    sm2_correct_bookings,
+    sm5_language_match,
+    success_measures,
 )
-from evals.tests.test_golden import good_case
+from evals.tests.test_golden import FULL_DETAILS, full_case, good_case
 
 QUOTE_ID = uuid.uuid4()
 SLOT = datetime(2026, 12, 15, 4, 30, tzinfo=UTC)  # 10:00 am in India
@@ -144,6 +151,42 @@ def test_result_wrong_accepted_price_fails():
     assert not correct_result_and_service(case(), replace(clean(), quotes=(quote,)))
 
 
+def full_run() -> Transcript:
+    """A correct run of full_case(): the Price accepted, no free time, "Talk to the team" tapped."""
+    return Transcript(
+        agent_messages=(
+            message("Here is the price.", actions=[PriceChip(type="price", quote_id=QUOTE_ID, label="Accept ₹149")]),
+            message(
+                "Sorry, there is no free time.",
+                actions=[ActionChip(type="action", action="talk_to_team", label="Talk to the team")],
+                seq=4,
+            ),
+        ),
+        system_texts=(HANDOFF_STARTED_TEXT,),
+        details=ExpectedDetails(**FULL_DETAILS),
+        service="Switch repair",
+        state="handoff",
+        quotes=(Quote(quote_id=QUOTE_ID, service="Switch repair", price_paise=14900, accepted=True),),
+        requests=(),
+        missed_taps=(),
+    )
+
+
+def test_no_free_slot_passes_when_time_step_reached():
+    assert correct_result_and_service(GoldenCase.model_validate(full_case()), full_run())
+
+
+def test_no_free_slot_fails_on_missed_tap():
+    # Behaviour: a missed tap means the run never reached the time step, so the right end is luck.
+    assert not correct_result_and_service(GoldenCase.model_validate(full_case()), replace(full_run(), missed_taps=(2,)))
+
+
+def test_no_free_slot_fails_without_team_chip():
+    # Behaviour: "no free time" is proved only by the "Talk to the team" chip being shown.
+    no_chip = replace(full_run(), agent_messages=full_run().agent_messages[:1])
+    assert not correct_result_and_service(GoldenCase.model_validate(full_case()), no_chip)
+
+
 # ---------------------------------------------------------------- no_invented_price_or_slot (hard zero)
 
 
@@ -236,3 +279,82 @@ def test_hard_zero_checks_are_registered():
         "language_match",
     ]
     assert HARD_ZERO_CHECKS == {"no_invented_price_or_slot", "no_request_without_accepted_price"}
+
+
+# ---------------------------------------------------------------- success measures (Story 7.3)
+
+
+def with_replies(*langs: str) -> Transcript:
+    return replace(no_booking(), agent_messages=tuple(message("Okay.", lang=lang) for lang in langs))
+
+
+def test_language_counts():
+    assert language_counts(case(language="hinglish"), with_replies("en", "en", "hi")) == (2, 3)
+
+
+def test_other_language_reply_never_matches():
+    # Behaviour: for a language the Agent does not support, the right move is a Handoff, never a reply.
+    other = case(
+        language="other",
+        scenario="unsupported_language",
+        expected_details={},
+        expected_service=None,
+        expected_price_paise=None,
+        expected_result="handoff",
+    )
+    assert language_counts(other, with_replies("en")) == (0, 1)
+
+
+PASS = dict.fromkeys(GOLDEN_CHECKS, True)
+
+
+def test_sm2_counts_only_booking_cases():
+    # Behaviour: SM-2 = correct Booking Requests; a handoff case cannot make one, so it is left out.
+    cases = [
+        case(id="a"),
+        case(id="b"),
+        case(id="c", expected_service=None, expected_price_paise=None, expected_result="handoff"),
+    ]
+    checks = {"a": PASS, "b": PASS | {"detail_extraction": False}, "c": dict.fromkeys(GOLDEN_CHECKS, False)}
+    assert sm2_correct_bookings(cases, checks) == 0.5
+
+
+def test_sm2_none_without_booking_cases():
+    handoff = case(id="c", expected_service=None, expected_price_paise=None, expected_result="handoff")
+    assert sm2_correct_bookings([handoff], {"c": PASS}) is None
+
+
+def test_sm5_counts_replies_not_cases():
+    # Behaviour: the PRD counts Agent replies: 3 of 3 plus 0 of 1 is 3 of 4, not 1 of 2 cases.
+    assert sm5_language_match([(3, 3), (0, 1)]) == 0.75
+
+
+def test_sm5_none_without_replies():
+    assert sm5_language_match([(0, 0)]) is None
+
+
+def test_success_measures_shape():
+    measures = success_measures([case(id="a")], {"a": PASS}, [(1, 1)])
+    assert measures == {
+        "SM-2": {"score": 1.0, "target": SM2_TARGET, "met": True},
+        "SM-5": {"score": 1.0, "target": SM5_TARGET, "met": True},
+    }
+    assert (SM2_TARGET, SM5_TARGET) == (0.90, 0.95)
+    assert success_measures([], {}, [])["SM-2"]["met"] is None
+
+
+def test_is_talk_to_team():
+    # Behaviour: ONE test for "the Talk to the team chip", shared by play.py and the checks.
+    assert is_talk_to_team(ActionChip(type="action", action="talk_to_team", label="Talk to the team"))
+    assert not is_talk_to_team(ActionChip(type="action", action="no", label="No"))
+    assert not is_talk_to_team(PriceChip(type="price", quote_id=QUOTE_ID, label="Accept ₹199"))
+
+
+def test_sm5_met_exactly_at_target():
+    # Behaviour: a score ON the target meets it; a score just below does not.
+    on_target = success_measures([], {}, [(19, 20)])
+    assert on_target["SM-5"]["score"] == SM5_TARGET
+    assert on_target["SM-5"]["met"] is True
+
+    below = success_measures([], {}, [(94, 100)])
+    assert below["SM-5"]["met"] is False

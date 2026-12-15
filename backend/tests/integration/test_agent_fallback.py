@@ -83,7 +83,7 @@ def test_poll_after_fallback_stops_still_working(make_client, sign_up_owner):
 
 
 def run_guard(chat, seq: int) -> None:
-    """Run the worker's guard job, as SAQ would 25 s after the enqueue."""
+    """Run the worker's guard job, as SAQ would 36 s after the enqueue."""
     from app import worker
 
     assert worker.agent_reply_guard in worker.settings["functions"]  # the worker knows the job
@@ -116,7 +116,7 @@ def test_guard_after_reply_saves_nothing(chat):
 def test_worker_has_a_thread_per_job_slot():
     # Final review: every job runs its blocking work in a thread. Python's default pool has
     # only cpu + 4 threads (5 on one CPU), but SAQ runs up to `concurrency` jobs at once. With
-    # too few threads, the guard waits for a thread and can miss the 30 s promise.
+    # too few threads, the guard waits for a thread and can miss the 40 s promise.
     from app import worker
 
     async def pool_size() -> int:

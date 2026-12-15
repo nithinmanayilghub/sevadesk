@@ -29,7 +29,7 @@ Plain-word meanings. Newest terms at the bottom.
 - **Check** - A small piece of code that looks at one reply and says pass or fail.
 - **Score** - The share of cases that passed one check, from 0.00 to 1.00.
 - **Baseline** - The best scores so far, saved in `evals/baseline.json`. A score below it fails the eval.
-- **Golden Dataset** - The reviewed set of test cases that the Evals use. Today it has one placeholder case; Epic 7 adds 30 real ones.
+- **Golden Dataset** - The reviewed set of test cases that the Evals use. Story 7.3 added the first 30 real ones.
 - **Exit code** - The number a program gives back when it ends. `0` means ok; any other number means a problem. CI reads it.
 - **Placeholder** - A simple stand-in for something that does not exist yet.
 - **CI** - Continuous Integration. A robot that runs your checks on every change, on a clean machine.
@@ -242,15 +242,15 @@ Plain-word meanings. Newest terms at the bottom.
 - **Metered AI call (`metered_reply`)** - The only way the Agent calls the AI. It wraps one call in the cost and time rules: enough time left in the turn, one slot from the daily cap, a reserve from the monthly wallet (story 6.10), a Langfuse trace, then a settle with the real cost. No reply comes back as `NoAIReply` with a short reason (`deadline`, `daily_cap`, `monthly_budget`, `cap_unavailable`, `ai_failed`, `tool_failed`). So every AI call is capped and traced, also in a tool loop.
 - **System prompt** - The fixed instructions the AI reads before the chat: who it is, which Business, what it may say. Ours lives in a versioned file, `reply.v1.md`.
 - **Redis lock** - A key in Redis that only one job can hold at a time. Other jobs wait for it. It has a time to live (TTL), so a job that dies cannot hold it forever.
-- **TTL (time to live)** - How long a Redis key lives before Redis deletes it by itself. Our reply lock lives 30 s.
+- **TTL (time to live)** - How long a Redis key lives before Redis deletes it by itself. Our reply lock lives 40 s.
 - **Background task (FastAPI)** - A small function FastAPI runs after it sends the response. We use it to enqueue the reply job after the commit.
 - **Superseded job** - A reply job whose Message is no longer the newest Customer Message. It stops, and the newer job answers all the Messages.
 - **`stop_reason`** - A fixed word Claude sends back to say why it stopped: `end_turn` (finished), `max_tokens` (hit the length limit, so the reply is cut off), `refusal`, and others.
 - **Typing indicator** - The three dots that show the Agent is writing. They appear only after 1 s, so a fast reply never flashes them.
 - **Fallback (FR-22)** - The fixed message "We got your message. The team will reply soon." The system saves it when the Agent cannot answer, and a person gets the chat (Handoff).
-- **Guard job** - A backup job put in Valkey with every reply job. It runs 25 s later. If no reply was saved by then, it saves the fallback. It still runs after a worker crash, because it lives in Valkey, not in the worker.
-- **Turn deadline** - The time limit for one Agent answer: 9 s, counted from getting the chat's lock.
-- **Lock wait** - How long a reply job waits for the chat's lock: 10 s, counted from the job's start. A job that gives up saves the fallback.
+- **Guard job** - A backup job put in Valkey with every reply job. It runs 36 s later. If no reply was saved by then, it saves the fallback. It still runs after a worker crash, because it lives in Valkey, not in the worker.
+- **Turn deadline** - The time limit for one Agent answer: 15 s, counted from getting the chat's lock.
+- **Lock wait** - How long a reply job waits for the chat's lock: 15 s, counted from the job's start. A job that gives up saves the fallback.
 - **Monotonic clock (`time.monotonic()`)** - A clock that only moves forward. Use it to measure how long something takes. The wall clock (`time.time()`) can jump when the computer fixes its time.
 - **Epoch seconds / milliseconds** - Time as a count since 1 Jan 1970. SAQ's `scheduled` uses seconds; its `queued` and `started` use milliseconds.
 - **Abort (SAQ)** - Cancel a job. For a job that waits for its scheduled time, abort removes it and frees its key.
@@ -324,7 +324,11 @@ Plain-word meanings. Newest terms at the bottom.
 - **Real agent loop** - The same code path production runs for one Agent turn (`reply.answer`). The eval calls it directly, so it tests the real thing, not a copy.
 - **Hard-zero check** - A check that must score 1.00 in every run. One failure fails the run, whatever the baseline says.
 - **Chip tap** - The Customer presses a button (a chip) that code built, such as the Price chip. Only a tap accepts a Price; typed "yes" does not.
-- **Missed tap** - A `tap` in a Golden case that found no chip on screen, so it was sent as typed text. It usually means the case file is wrong.
+- **Missed tap** - A `tap` in a Golden case that found no chip on screen, so it was sent as typed text. Either the case file is wrong, or the Agent went off the expected path (in Story 7.3: it asked for the Service again).
 - **Dataset version** - A short fingerprint (12 hex characters of a SHA-256 hash) of the reviewed cases. Any change to a case changes it.
 - **Temperature** - A setting for how random an AI's word choice is. 0 means "always pick the most likely word", so runs repeat better.
 - **Flaky test** - A test that passes or fails at random, without a code change. Find the random input and remove it.
+- **Golden baseline** - The scores of the full Golden run that you accepted as the floor, saved in `evals/golden_baseline.json` with `--save-baseline`. A hard-zero failure or an `error` case blocks the save.
+- **Success measure (SM-2, SM-5)** - A product goal from the PRD with a target number. SM-2: at least 90% of booking cases end in a correct Booking Request. SM-5: at least 95% of Agent replies are in the Customer's language.
+- **Timing chain** - Time limits that must fit inside each other: turn (15 s) ≤ lock wait (15 s); job timeout (33 s) ≥ wait + turn + 3; guard (36 s) > job timeout; lock TTL (40 s) > job timeout. Change one, check them all.
+- **Fully booked eval Business** - "BrightSpark Electricals", open only 09:00-09:20 with longer Services, so no time ever fits. Only evals use it, to test the "no free time" path.

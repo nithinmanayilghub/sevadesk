@@ -9,7 +9,7 @@ from app.core.settings import get_settings
 from app.modules.agent.adapters.chat_completions import chat_completion_reply
 from app.modules.agent.ai import AI_MAX_TOKENS, AIReply, ToolSpec, ToolStep, Turn, temperature_for
 
-# No thinking for a 1-3 sentence chat reply: the reply must fit the 9 s turn (AR-12), and
+# No thinking for a 1-3 sentence chat reply: the reply must fit the 15 s turn (AR-12), and
 # thinking tokens are billed.
 REASONING_EFFORT = "none"
 

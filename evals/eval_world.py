@@ -24,8 +24,8 @@ from app.core.db import get_engine
 from app.core.redis_client import get_redis
 from app.core.settings import get_settings
 from app.modules.agent.ai import get_ai
-from app.modules.demo.data import SEED_BUSINESSES
 from app.modules.demo.seed import SeededBusiness, seed_business
+from evals.eval_businesses import EVAL_BUSINESSES
 
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "backend" / "alembic.ini"
 # The same images as the backend integration tests.
@@ -86,4 +86,4 @@ def _seed() -> dict[str, SeededBusiness]:
     # so the password is random and thrown away.
     password = secrets.token_urlsafe(16)
     with Session(get_engine()) as session, session.begin():
-        return {key: seed_business(session, spec, password) for key, spec in SEED_BUSINESSES.items()}
+        return {key: seed_business(session, spec, password) for key, spec in EVAL_BUSINESSES.items()}

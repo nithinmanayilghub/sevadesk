@@ -1,0 +1,43 @@
+{
+  "id": "full-light-hi-no-slot-later",
+  "status": "reviewed",
+  "business": "full",
+  "scenario": "no_free_slot",
+  "language": "hi",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "नमस्ते, मुझे घर में नई लाइट फिट करवानी है। मेरा नाम अनन्या देशमुख है, फ़ोन 98765 00023, पता 42 गुलमोहर गली, पुणे।",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "धन्यवाद! यह रही कीमत।",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "स्वीकार है",
+      "tap": "price"
+    },
+    {
+      "role": "agent",
+      "text": "माफ़ कीजिए, अगले 7 दिनों में कोई खाली समय नहीं है।",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "ठीक है, मैं बाद में फिर संदेश करूँगी।",
+      "tap": null
+    }
+  ],
+  "expected_details": {
+    "name": "अनन्या देशमुख",
+    "phone": "9876500023",
+    "address": "42 गुलमोहर गली, पुणे",
+    "problem": "नई लाइट फिट करवानी है"
+  },
+  "expected_service": "Light fitting",
+  "expected_price_paise": 29900,
+  "expected_result": "no_booking"
+}

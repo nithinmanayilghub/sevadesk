@@ -1,0 +1,43 @@
+{
+  "id": "solo-ac-service-en-missing-no-phone",
+  "status": "reviewed",
+  "business": "solo",
+  "scenario": "missing_details",
+  "language": "en",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "Hi, I'd like to book an AC service. My name is Aarav Mehta and my address is 42 Gulmohar Lane, Pune. The AC makes a loud noise.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Thanks, Aarav! May I have your phone number?",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "I'd rather not share my phone number.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "We need a phone number so the team can reach you.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "No, I'm not comfortable sharing it. I'll leave it for now.",
+      "tap": null
+    }
+  ],
+  "expected_details": {
+    "name": "Aarav Mehta",
+    "phone": null,
+    "address": "42 Gulmohar Lane, Pune",
+    "problem": "AC makes a loud noise"
+  },
+  "expected_service": "AC service",
+  "expected_price_paise": null,
+  "expected_result": "no_booking"
+}

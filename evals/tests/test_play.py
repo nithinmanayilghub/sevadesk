@@ -1,5 +1,11 @@
 # Tests for evals/play.py and evals/eval_world.py (Story 7.2): a Golden case played through the
 # REAL agent loop (reply.answer, the worker's job body) on a seeded test database. Needs Docker.
+from sqlalchemy.orm import Session
+
+from app.core.db import get_engine
+from app.core.tenancy import tenant_scope
+from app.modules.bookings import service as bookings_service
+from app.modules.inbox.schemas import ActionChip
 from evals.golden import GoldenCase
 from evals.golden_checks import GOLDEN_CHECKS, actual_result
 from evals.play import play_case
@@ -36,8 +42,8 @@ def booking_ai() -> ScriptAI:
     return ScriptAI(details=DETAILS, service_name="AC service")
 
 
-def test_world_seeds_both_businesses(world):
-    assert set(world.businesses) == {"solo", "team"}
+def test_world_seeds_every_business(world):
+    assert set(world.businesses) == {"solo", "team", "full"}
     assert set(world.businesses["solo"].service_ids) == {"AC service", "AC gas refill"}
     assert set(world.businesses["team"].service_ids) == {"Tap repair", "Fan installation", "Bathroom deep cleaning"}
 
@@ -92,3 +98,43 @@ def test_cases_do_not_share_a_chat(world):
     first = play_case(world, solo_booking_case("solo-a"), ScriptAI(), index=4)
     second = play_case(world, solo_booking_case("solo-b"), ScriptAI(), index=5)
     assert len(first.agent_messages) == len(second.agent_messages) == 3
+
+
+# ---------------------------------------------------------------- the full Business (Story 7.3)
+
+
+def test_full_business_has_no_free_slots(world):
+    # Behaviour: open 20 minutes a day, every Service is longer, so no time ever fits.
+    full = world.businesses["full"]
+    with tenant_scope(full.business_id), Session(get_engine()) as session:
+        assert bookings_service.free_slots_for_chat(session, full.service_ids["Switch repair"]) == []
+
+
+def test_full_business_offers_talk_to_team(world):
+    # Behaviour: details, then the Price tapped -> no free time -> only "Talk to the team"; tapping
+    # it hands the chat to a person (agent/settle.py), with no Booking Request.
+    details = DETAILS | {"problem": "switch sparks"}
+    case = GoldenCase.model_validate(
+        {
+            "id": "full-switch-en-no-slot",
+            "status": "reviewed",
+            "business": "full",
+            "scenario": "no_free_slot",
+            "language": "en",
+            "conversation": [
+                {"role": "customer", "text": "Hi, I am Asha Verma, 9876500001, 12 MG Road. My switch sparks."},
+                {"role": "customer", "text": "Accept", "tap": "price"},
+                {"role": "customer", "text": "Talk to the team", "tap": "team"},
+            ],
+            "expected_details": details,
+            "expected_service": "Switch repair",
+            "expected_price_paise": 14900,
+            "expected_result": "handoff",
+        }
+    )
+    transcript = play_case(world, case, ScriptAI(details=details, service_name="Switch repair"), index=6)
+    assert transcript.missed_taps == ()
+    chips = transcript.agent_messages[-1].actions
+    assert [chip.action for chip in chips if isinstance(chip, ActionChip)] == ["talk_to_team"]
+    assert transcript.requests == ()
+    assert actual_result(transcript) == "handoff"

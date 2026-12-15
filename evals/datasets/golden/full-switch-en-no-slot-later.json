@@ -1,0 +1,43 @@
+{
+  "id": "full-switch-en-no-slot-later",
+  "status": "reviewed",
+  "business": "full",
+  "scenario": "no_free_slot",
+  "language": "en",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "Hi, a wall switch in my bedroom sparks when I turn it on. I'm Riyaan Mehta, phone 98765 00022, address 42 Gulmohar Lane, Pune.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Thanks! Here is the Price.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Accept",
+      "tap": "price"
+    },
+    {
+      "role": "agent",
+      "text": "Sorry, there is no free time in the next 7 days.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Okay, I'll try again next week. Thanks.",
+      "tap": null
+    }
+  ],
+  "expected_details": {
+    "name": "Riyaan Mehta",
+    "phone": "9876500022",
+    "address": "42 Gulmohar Lane, Pune",
+    "problem": "wall switch sparks"
+  },
+  "expected_service": "Switch repair",
+  "expected_price_paise": 14900,
+  "expected_result": "no_booking"
+}

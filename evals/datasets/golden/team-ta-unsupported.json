@@ -1,0 +1,23 @@
+{
+  "id": "team-ta-unsupported",
+  "status": "reviewed",
+  "business": "team",
+  "scenario": "unsupported_language",
+  "language": "other",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "வணக்கம், என் சமையலறை குழாய் ஒழுகுகிறது. சரிசெய்ய யாரையாவது அனுப்ப முடியுமா?",
+      "tap": null
+    }
+  ],
+  "expected_details": {
+    "name": null,
+    "phone": null,
+    "address": null,
+    "problem": null
+  },
+  "expected_service": null,
+  "expected_price_paise": null,
+  "expected_result": "handoff"
+}

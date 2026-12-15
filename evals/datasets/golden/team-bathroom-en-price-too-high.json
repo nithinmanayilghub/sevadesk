@@ -1,0 +1,43 @@
+{
+  "id": "team-bathroom-en-price-too-high",
+  "status": "reviewed",
+  "business": "team",
+  "scenario": "price_question",
+  "language": "en",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "What is the price for bathroom deep cleaning?",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "I can show the Price once I have your details. May I have your name, phone and address?",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "My name is Kavya Nair, phone 98765 00015, address 42 Lotus Lane, Pune. The bathroom needs a deep clean.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Thanks! Here is the Price.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "The price is too high for me, so I'll pass. Thank you.",
+      "tap": null
+    }
+  ],
+  "expected_details": {
+    "name": "Kavya Nair",
+    "phone": "9876500015",
+    "address": "42 Lotus Lane, Pune",
+    "problem": "bathroom needs a deep clean"
+  },
+  "expected_service": "Bathroom deep cleaning",
+  "expected_price_paise": 149900,
+  "expected_result": "no_booking"
+}

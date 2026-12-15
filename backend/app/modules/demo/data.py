@@ -16,7 +16,7 @@ class SeedService:
 class SeedBusiness:
     """One fake Business: its Owner, its Technicians, its Services, and its Working Hours."""
 
-    key: Literal["solo", "team"]
+    key: Literal["solo", "team", "full"]  # "full" is eval-only: evals/eval_businesses.py
     name: str
     owner_email: str
     technician_emails: tuple[str, ...]  # invited Technicians; the Owner is a Technician too
@@ -61,5 +61,6 @@ TEAM = SeedBusiness(
     opens="09:00",
     closes="18:00",
 )
+
 
 SEED_BUSINESSES: dict[str, SeedBusiness] = {"solo": SOLO, "team": TEAM}

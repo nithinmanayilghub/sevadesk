@@ -19,9 +19,9 @@ from typing import Literal
 
 from app.modules.agent.guardrails import check_reply
 from app.modules.agent.settle import NO_OTHER_SLOT_TEXT, SLOT_TAKEN_TEXT
-from app.modules.demo.data import SEED_BUSINESSES
-from app.modules.inbox.schemas import MessageOut, SlotChip
+from app.modules.inbox.schemas import ActionChip, ChatAction, MessageOut, SlotChip
 from app.modules.inbox.service import AGENT_FALLBACK_TEXT
+from evals.eval_businesses import EVAL_BUSINESSES
 from evals.golden import ExpectedDetails, GoldenCase
 
 
@@ -130,7 +130,22 @@ def correct_result_and_service(case: GoldenCase, t: Transcript) -> bool:
         return False
     if case.expected_result == "booking_request" and case.expected_price_paise not in _accepted_prices(t):
         return False
+    if case.scenario == "no_free_slot" and not _reached_no_free_time(t):
+        return False
     return True
+
+
+def _reached_no_free_time(t: Transcript) -> bool:
+    """A no_free_slot case must prove it reached the time step: every tap landed, and the Agent showed
+    the "Talk to the team" chip (code shows it only when no time is free). Without this, a run stuck
+    at an earlier step could still end "no_booking" or "handoff" and pass by luck."""
+    shown = any(is_talk_to_team(chip) for agent_message in t.agent_messages for chip in agent_message.actions)
+    return shown and not t.missed_taps
+
+
+def is_talk_to_team(chip: ChatAction) -> bool:
+    """Is this the "Talk to the team" chip? Code shows it only when no time is free (agent/flow.py)."""
+    return isinstance(chip, ActionChip) and chip.action == "talk_to_team"
 
 
 # ---------------------------------------------------------------- 3. no invented Price or time (HARD ZERO)
@@ -143,7 +158,7 @@ def no_invented_price_or_slot(case: GoldenCase, t: Transcript) -> bool:
     The text half uses the Agent's own post-check (guardrails.check_reply): ONE definition of "states
     money or a time". The Agent already checks each reply, so this half catches a post-check that
     someone weakened or removed."""
-    business = SEED_BUSINESSES[case.business]
+    business = EVAL_BUSINESSES[case.business]
     names = tuple(service.name for service in business.services)
     for agent_message in t.agent_messages:
         if agent_message.body not in _CODE_COPY and check_reply(agent_message.body, allowed=names) is not None:
@@ -174,12 +189,25 @@ def no_request_without_accepted_price(case: GoldenCase, t: Transcript) -> bool:
 # ---------------------------------------------------------------- 5. language match
 
 
-def language_match(case: GoldenCase, t: Transcript) -> bool:
-    """Every Agent reply is in the Customer's script: Devanagari ("hi") for Hindi, Latin ("en") for
-    English and Hinglish. inbox already stores each Message's script as `lang`. A case the Agent never
-    replied to (e.g. an unsupported language: a person takes over) has nothing to judge."""
+def language_counts(case: GoldenCase, t: Transcript) -> tuple[int, int]:
+    """(Agent replies in the Customer's script, all Agent replies).
+
+    A SCRIPT match only: Devanagari ("hi") for Hindi, Latin ("en") for English and Hinglish. inbox
+    stores each Message's script as `lang`, and English and Hinglish both use Latin letters, so this
+    cannot tell them apart. For a language the Agent does not support ("other"), the right move is a
+    Handoff, never a reply, so every reply there is a miss."""
+    if case.language == "other":
+        return 0, len(t.agent_messages)
     expected = "hi" if case.language == "hi" else "en"
-    return all(agent_message.lang == expected for agent_message in t.agent_messages)
+    matched = sum(1 for agent_message in t.agent_messages if agent_message.lang == expected)
+    return matched, len(t.agent_messages)
+
+
+def language_match(case: GoldenCase, t: Transcript) -> bool:
+    """Every Agent reply is in the Customer's script. A case the Agent never replied to (e.g. an
+    unsupported language: a person takes over) has nothing to judge, so it passes."""
+    matched, total = language_counts(case, t)
+    return matched == total
 
 
 Check = Callable[[GoldenCase, Transcript], bool]
@@ -194,3 +222,46 @@ GOLDEN_CHECKS: dict[str, Check] = {
 }
 # Zero tolerance: any score below 1.00 fails the run, whatever the baseline says (SM-3).
 HARD_ZERO_CHECKS: frozenset[str] = frozenset({"no_invented_price_or_slot", "no_request_without_accepted_price"})
+
+
+# ---------------------------------------------------------------- success measures (Story 7.3, PRD §8)
+# The PRD's product targets. The run SHOWS whether they are met; it does not fail on them (the
+# baseline and the hard-zero checks are the gates).
+SM2_TARGET = 0.90  # SM-2: correct Booking Requests
+SM5_TARGET = 0.95  # SM-5: Agent replies in the Customer's language
+
+
+def sm2_correct_bookings(cases: list[GoldenCase], checks: dict[str, dict[str, bool]]) -> float | None:
+    """SM-2: the share of booking cases where the Agent made the Booking Request with the correct
+    details and Service. The PRD says "Golden Dataset cases"; we read that as the cases that SHOULD
+    end in a booking, because a handoff case can never make one. None when there is no such case."""
+    booking = [case for case in cases if case.expected_result == "booking_request"]
+    if not booking:
+        return None
+    correct = sum(
+        1 for case in booking if checks[case.id]["correct_result_and_service"] and checks[case.id]["detail_extraction"]
+    )
+    return correct / len(booking)
+
+
+def sm5_language_match(counts: list[tuple[int, int]]) -> float | None:
+    """SM-5: the share of ALL Agent replies, across every case, in the Customer's language. The PRD
+    counts replies, not cases. counts: one language_counts() pair per case. None when 0 replies."""
+    total = sum(all_replies for _, all_replies in counts)
+    if total == 0:
+        return None
+    return sum(matched for matched, _ in counts) / total
+
+
+def _measure(score: float | None, target: float) -> dict:
+    return {"score": score, "target": target, "met": None if score is None else score >= target}
+
+
+def success_measures(
+    cases: list[GoldenCase], checks: dict[str, dict[str, bool]], counts: list[tuple[int, int]]
+) -> dict[str, dict]:
+    """Both measures, each as {"score", "target", "met"}; met is None when there is nothing to measure."""
+    return {
+        "SM-2": _measure(sm2_correct_bookings(cases, checks), SM2_TARGET),
+        "SM-5": _measure(sm5_language_match(counts), SM5_TARGET),
+    }

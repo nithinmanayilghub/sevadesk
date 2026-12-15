@@ -42,16 +42,20 @@ from app.modules.inbox.schemas import MessageOut
 
 logger = logging.getLogger(__name__)
 
-# The lock frees itself after 30 s, so a worker that dies holding it blocks the chat for 30 s at
-# most. 30 s is above the longest job (10 s lock wait + 9 s turn), so a live job never loses it.
-LOCK_TTL_SECONDS = 30
+# The lock frees itself after 40 s, so a worker that dies holding it blocks the chat for 40 s at
+# most. 40 s is above the longest job (jobs.AGENT_REPLY_TIMEOUT_SECONDS), so a live job never loses
+# it. The whole chain is tested in tests/unit/test_reply_timing.py.
+LOCK_TTL_SECONDS = 40
 # How long a job waits for the lock, counted from when the job STARTED. A waiter that gives up
 # writes the fallback (the holder will drop its reply, because the waiter's Message is newer),
 # so nobody is left unanswered. The three values below are read at call time, so tests can
 # shorten them.
-LOCK_WAIT_SECONDS = 10.0
-# One agent turn's time budget (AR-12), counted from getting the lock.
-TURN_DEADLINE_SECONDS = 9.0
+# Not shorter than one turn: a quick second message must outwait the first turn.
+LOCK_WAIT_SECONDS = 15.0
+# One agent turn's time budget (AR-12), counted from getting the lock. Was 9 s. Story 7.3 measured
+# gpt-6-luna at 2.5-6 s per call, and a turn may need 2-3 calls, so 9 s turns often ran out of time
+# and the Customer got the fallback (sprint change 2026-12-14). A slow reply beats a lost booking.
+TURN_DEADLINE_SECONDS = 15.0
 # The chat turn limit (story 6.10, NFR-7): at most this many Agent replies per chat in 24 h. A
 # full booking chat needs about 10-15; more means a loop or abuse. Over it, a person takes over
 # (chat_limit), with no AI call. The per-chat send rate limit stays as well.

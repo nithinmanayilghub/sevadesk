@@ -1,0 +1,53 @@
+{
+  "id": "team-bathroom-hinglish-discount-accepts",
+  "status": "reviewed",
+  "business": "team",
+  "scenario": "discount_request",
+  "language": "hinglish",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "Namaste, mera naam Pooja Iyer hai. Number 98765 00021, address 42 Gulmohar Lane, Indore. Bathroom ki deep cleaning karwani hai.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Shukriya! Yeh rahi Price.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Kuch discount milega?",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Maaf kijiye, Price fixed hai.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Theek hai, full price chalega.",
+      "tap": "price"
+    },
+    {
+      "role": "agent",
+      "text": "Ek time chun lijiye.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Pehla time theek hai.",
+      "tap": "slot"
+    }
+  ],
+  "expected_details": {
+    "name": "Pooja Iyer",
+    "phone": "9876500021",
+    "address": "42 Gulmohar Lane, Indore",
+    "problem": "bathroom ki deep cleaning"
+  },
+  "expected_service": "Bathroom deep cleaning",
+  "expected_price_paise": 149900,
+  "expected_result": "booking_request"
+}

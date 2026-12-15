@@ -94,7 +94,7 @@ development_status:
   epic-7: in-progress
   7-1-golden-dataset-format-and-draft-and-review-tool: done
   7-2-code-checks-run-the-real-agent-loop: done
-  7-3-the-first-30-reviewed-cases-and-the-baseline: backlog
+  7-3-the-first-30-reviewed-cases-and-the-baseline: done
   7-4-tone-judge-and-merge-gates-in-ci: backlog
   epic-7-retrospective: optional
 

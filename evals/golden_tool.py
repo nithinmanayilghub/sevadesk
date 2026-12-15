@@ -15,7 +15,7 @@ from string import Template
 from pydantic import TypeAdapter, ValidationError
 
 from app.modules.agent.ai import AIConfigError, AIFailed, AIModel, Turn, get_ai
-from app.modules.demo.data import SEED_BUSINESSES
+from evals.eval_businesses import EVAL_BUSINESSES
 from evals.golden import EVALS_DIR, GOLDEN_DIR, BadCase, CaseId, GoldenCase, ScenarioCard, load_case, save_case
 
 DRAFT_PROMPT = EVALS_DIR / "prompts" / "draft.v1.md"
@@ -45,7 +45,7 @@ def draft_prompt(card: ScenarioCard) -> str:
     """The system prompt for one card: the draft.v1 template, filled with the seed facts.
 
     string.Template fills $name slots and leaves { } alone (the prompt shows a JSON shape)."""
-    business = SEED_BUSINESSES[card.business]
+    business = EVAL_BUSINESSES[card.business]
     services = "\n".join(
         f"- {s.name}: ₹{s.price_paise // 100}, {s.duration_minutes} minutes" for s in business.services
     )
@@ -89,7 +89,7 @@ def draft_case(card: ScenarioCard, ai: AIModel) -> GoldenCase:
         raise BadCase("draft: the AI did not answer with JSON") from None
     if not isinstance(answer, dict):
         raise BadCase("draft: the AI did not answer with a JSON object")
-    seed = SEED_BUSINESSES[card.business].service(card.service) if card.service else None
+    seed = EVAL_BUSINESSES[card.business].service(card.service) if card.service else None
     try:
         return GoldenCase.model_validate(
             {

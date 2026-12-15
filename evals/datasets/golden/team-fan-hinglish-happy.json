@@ -1,0 +1,43 @@
+{
+  "id": "team-fan-hinglish-happy",
+  "status": "reviewed",
+  "business": "team",
+  "scenario": "happy_path",
+  "language": "hinglish",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "Hi, mujhe bedroom mein naya fan install karwana hai. Mera naam Kavya Mehta hai, phone 98765 00007, address 42 Gulmohar Lane, Pune.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Shukriya! Yeh rahi Price.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Accept",
+      "tap": "price"
+    },
+    {
+      "role": "agent",
+      "text": "Ek time chun lijiye.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Pehla time theek hai.",
+      "tap": "slot"
+    }
+  ],
+  "expected_details": {
+    "name": "Kavya Mehta",
+    "phone": "9876500007",
+    "address": "42 Gulmohar Lane, Pune",
+    "problem": "bedroom mein naya fan install karna hai"
+  },
+  "expected_service": "Fan installation",
+  "expected_price_paise": 34900,
+  "expected_result": "booking_request"
+}

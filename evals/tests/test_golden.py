@@ -272,3 +272,62 @@ def test_dataset_version_is_stable_and_changes_with_content():
     assert dataset_version([b, a]) == version
     edited = GoldenCase.model_validate(good_case(id="b", language="hinglish"))
     assert dataset_version([a, edited]) != version
+
+
+# ---------------------------------------------------------------- no free slot (Story 7.3)
+# The "full" Business is open, but for less time than any Service takes, so it never has a free time.
+FULL_DETAILS = {"name": "Ravi Kumar", "phone": "9876500002", "address": "4 Park Street", "problem": "switch sparks"}
+
+
+def full_case(**changes) -> dict:
+    """A reviewed no_free_slot case: every detail, the Price tapped, then "Talk to the team" tapped."""
+    return (
+        good_case(
+            id="full-switch-en-no-slot",
+            status="reviewed",
+            business="full",
+            scenario="no_free_slot",
+            conversation=conversation_with_taps(None, "price", "team"),
+            expected_details=FULL_DETAILS,
+            expected_service="Switch repair",
+            expected_price_paise=14900,
+            expected_result="handoff",
+        )
+        | changes
+    )
+
+
+def test_no_free_slot_needs_full_business():
+    # Behaviour: only the full Business has no free time; on another one the case tests nothing.
+    with pytest.raises(ValidationError, match="full"):
+        ScenarioCard.model_validate(good_card(scenario="no_free_slot", expected_result="no_booking"))
+
+
+def test_full_business_only_for_no_free_slot():
+    with pytest.raises(ValidationError, match="full"):
+        ScenarioCard.model_validate(good_card(business="full", service="Switch repair"))
+
+
+def test_no_free_slot_cannot_expect_booking_request():
+    # Behaviour: with no free time a Booking Request is impossible, so such a case is a typo.
+    card = good_card(business="full", scenario="no_free_slot", service="Switch repair")
+    with pytest.raises(ValidationError, match="no_free_slot"):
+        ScenarioCard.model_validate(card)
+
+
+def test_reviewed_no_free_slot_needs_price_tap():
+    # Behaviour: without every detail and an accepted Price, the chat never reaches the time step,
+    # so the case would "pass" without testing the no-free-time path.
+    case = full_case(conversation=conversation_with_taps(None, None))
+    with pytest.raises(ValidationError, match="needs every detail and a price tap"):
+        GoldenCase.model_validate(case)
+
+
+def test_reviewed_no_free_slot_needs_every_detail():
+    case = full_case(expected_details=FULL_DETAILS | {"address": None})
+    with pytest.raises(ValidationError, match="needs every detail and a price tap"):
+        GoldenCase.model_validate(case)
+
+
+def test_reviewed_no_free_slot_ok():
+    assert GoldenCase.model_validate(full_case()).conversation[3].tap == "team"

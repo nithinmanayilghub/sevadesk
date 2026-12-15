@@ -417,7 +417,7 @@ def test_openai_sends_system_turns_token_limit_and_no_reasoning(env):
     # Reasoning models count their thinking against this limit; OpenAI's newer name for it.
     assert call["max_completion_tokens"] == AI_MAX_TOKENS["openai"]
     assert "max_tokens" not in call
-    # No thinking for a 1-3 sentence chat reply: fast inside the 9 s turn, and cheaper.
+    # No thinking for a 1-3 sentence chat reply: fast inside the 15 s turn, and cheaper.
     assert call["reasoning_effort"] == "none"
 
 
@@ -587,7 +587,7 @@ def test_openai_unknown_model_fails_with_class_name_only(env):
 
 
 def test_openai_never_retries(env):
-    # AR-12: one try per turn; a retry could run past the 9 s turn.
+    # AR-12: one try per turn; a retry could run past the 15 s turn.
     env.setenv("OPENAI_API_KEY", "sk-test-not-real")
     assert OpenAIAI("gpt-test").client.max_retries == 0
 

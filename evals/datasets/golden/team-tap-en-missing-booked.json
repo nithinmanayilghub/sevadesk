@@ -1,0 +1,73 @@
+{
+  "id": "team-tap-en-missing-booked",
+  "status": "reviewed",
+  "business": "team",
+  "scenario": "missing_details",
+  "language": "en",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "My kitchen tap is leaking.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Sorry to hear that! May I have your name?",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "My name is Neha Joshi.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Thanks, Neha. Your phone number?",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "My phone number is 98765 00009.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "And the address?",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Address: Flat 12, 8 Mango Lane, Pune.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Thanks! Here is the Price.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Accept",
+      "tap": "price"
+    },
+    {
+      "role": "agent",
+      "text": "Please pick a time.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "The first time works for me.",
+      "tap": "slot"
+    }
+  ],
+  "expected_details": {
+    "name": "Neha Joshi",
+    "phone": "9876500009",
+    "address": "Flat 12, 8 Mango Lane, Pune",
+    "problem": "kitchen tap is leaking"
+  },
+  "expected_service": "Tap repair",
+  "expected_price_paise": 19900,
+  "expected_result": "booking_request"
+}

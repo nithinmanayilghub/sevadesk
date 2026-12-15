@@ -1,0 +1,43 @@
+{
+  "id": "solo-gas-refill-hinglish-happy",
+  "status": "reviewed",
+  "business": "solo",
+  "scenario": "happy_path",
+  "language": "hinglish",
+  "conversation": [
+    {
+      "role": "customer",
+      "text": "Hi, mera naam Rohan Gupta hai. AC ki cooling weak hai, lagta hai gas low hai, gas refill karwana hai. Phone 98765 00008, address 9 Lake View Road, Bengaluru.",
+      "tap": null
+    },
+    {
+      "role": "agent",
+      "text": "Shukriya! Yeh rahi Price.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Accept",
+      "tap": "price"
+    },
+    {
+      "role": "agent",
+      "text": "Ek time chun lijiye.",
+      "tap": null
+    },
+    {
+      "role": "customer",
+      "text": "Pehla time theek hai.",
+      "tap": "slot"
+    }
+  ],
+  "expected_details": {
+    "name": "Rohan Gupta",
+    "phone": "9876500008",
+    "address": "9 Lake View Road, Bengaluru",
+    "problem": "AC cooling weak hai, gas low lagti hai"
+  },
+  "expected_service": "AC gas refill",
+  "expected_price_paise": 249900,
+  "expected_result": "booking_request"
+}

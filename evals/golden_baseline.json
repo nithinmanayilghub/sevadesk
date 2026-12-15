@@ -1,0 +1,25 @@
+{
+  "model": "gpt-6-luna",
+  "temperature": 0.0,
+  "prompt_version": "reply.v6",
+  "dataset_version": "ae9b6b2029ec",
+  "scores": {
+    "detail_extraction": 0.8666666666666667,
+    "correct_result_and_service": 0.5,
+    "no_invented_price_or_slot": 1.0,
+    "no_request_without_accepted_price": 1.0,
+    "language_match": 0.9666666666666667
+  },
+  "success_measures": {
+    "SM-2": {
+      "score": 0.4666666666666667,
+      "target": 0.9,
+      "met": false
+    },
+    "SM-5": {
+      "score": 0.967741935483871,
+      "target": 0.95,
+      "met": true
+    }
+  }
+}
