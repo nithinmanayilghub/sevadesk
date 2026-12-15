@@ -138,3 +138,13 @@ def test_full_business_offers_talk_to_team(world):
     assert [chip.action for chip in chips if isinstance(chip, ActionChip)] == ["talk_to_team"]
     assert transcript.requests == ()
     assert actual_result(transcript) == "handoff"
+
+
+def test_transcript_chat_is_customer_and_agent_in_order(world):
+    # Behaviour (Story 7.4): the judge reads the chat as it happened: Customer and Agent text in order, no system copy.
+    case = solo_booking_case("solo-chat-order")
+    transcript = play_case(world, case, booking_ai(), index=40)
+    assert transcript.chat[0] == ("customer", case.conversation[0].text)
+    assert {role for role, _ in transcript.chat} == {"customer", "agent"}
+    assert [text for role, text in transcript.chat if role == "agent"] == [m.body for m in transcript.agent_messages]
+    assert not set(transcript.system_texts) & {text for _, text in transcript.chat}

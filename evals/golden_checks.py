@@ -56,6 +56,9 @@ class Transcript:
     quotes: tuple[Quote, ...]
     requests: tuple[Request, ...]
     missed_taps: tuple[int, ...]  # conversation positions whose chip was not there (sent typed)
+    # The chat as it happened, for the judge (Story 7.4): Customer and Agent text in order. System copy
+    # (fallback, Handoff) and staff Messages are left out: the judge grades the Agent only.
+    chat: tuple[tuple[Literal["customer", "agent"], str], ...] = ()
 
 
 # "error": the Agent could not answer (AI failed, time ran out, a cost limit). The chat then goes to
