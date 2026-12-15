@@ -5,7 +5,7 @@ import json
 import pytest
 
 from app.modules.agent.ai import AIFailed, AIReply
-from evals.golden import load_case
+from evals.golden import GOLDEN_DIR, load_case
 from evals.golden_tool import CARDS_FILE, draft_prompt, load_cards, main
 
 CARD = {
@@ -183,7 +183,10 @@ def test_duplicate_card_ids_refused(tmp_path):
 
 
 def test_repo_cards_load():
-    assert set(load_cards(CARDS_FILE)) == {"solo-ac-service-en-happy", "team-tap-hinglish-person"}
+    # Behaviour: the repo holds the 30 cards of Story 7.3, and each card has its Golden case file.
+    cards = load_cards(CARDS_FILE)
+    assert len(cards) == 30
+    assert {path.stem for path in GOLDEN_DIR.glob("*.json")} == set(cards)
 
 
 def test_repo_prompt_renders():
@@ -191,7 +194,7 @@ def test_repo_prompt_renders():
     for card in load_cards(CARDS_FILE).values():
         prompt = draft_prompt(card)
         assert "$" not in prompt
-        assert "CoolBreeze AC Care" in prompt or "HomeFix Services" in prompt
+        assert any(name in prompt for name in ("CoolBreeze AC Care", "HomeFix Services", "BrightSpark Electricals"))
 
 
 def test_review_refuses_bad_id_before_any_path(tmp_path, capsys):
