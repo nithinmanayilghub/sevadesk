@@ -205,11 +205,13 @@ def smoke_cases(reviewed: list[GoldenCase], path: Path = SMOKE_FILE) -> list[Gol
     if not ids:
         raise BadCase(f"{path.name}: the smoke set is empty")
     by_id = {case.id: case for case in reviewed}
+    seen: set[str] = set()
     for case_id in ids:
         if case_id not in by_id:
             raise BadCase(f"{path.name}: {case_id} is not a reviewed case")
-        if ids.count(case_id) > 1:
+        if case_id in seen:
             raise BadCase(f"{path.name}: {case_id} is listed twice")
+        seen.add(case_id)
     return [by_id[case_id] for case_id in ids]
 
 
