@@ -1,6 +1,8 @@
 # Shared fixtures for the eval tests. `world` starts the eval database ONCE per test run (Postgres
 # and Valkey in Docker, migrated and seeded): starting containers is slow. Only tests that ask for
 # it start it, so the pure tests still run without Docker.
+import importlib.util
+
 import pytest
 
 from evals.eval_world import eval_world
@@ -21,6 +23,10 @@ def pytest_configure(config):
 
 def pytest_collection_modifyitems(config, items):
     if config.option.markexpr.strip() == "eval":
+        # Without deepeval the judge test skips itself at import and the run looks green, so an old
+        # results/judge.json would pass for a fresh one (final review). Stop with the fix instead.
+        if importlib.util.find_spec("deepeval") is None:
+            raise pytest.UsageError("the judge run needs deepeval: uv run --project backend --with deepeval==4.3.7 ...")
         return
     skip = pytest.mark.skip(reason="local judge run only: pytest -m eval")
     for item in items:

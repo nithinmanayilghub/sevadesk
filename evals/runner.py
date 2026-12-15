@@ -124,9 +124,10 @@ def _measure_line(label: str, measure: dict) -> str:
 
 def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | None) -> int:
     # The smoke set has its own baseline and result: its 10 cases score differently from the full 30.
-    name = "golden_smoke" if args.smoke else "golden"
-    baseline_path = args.baseline or EVALS_DIR / f"{name}_baseline.json"
-    out = args.out or EVALS_DIR / "results" / f"{name}.json"
+    run_name = "golden_smoke" if args.smoke else "golden"  # file names
+    dataset = "golden-smoke" if args.smoke else "golden"  # the case set, stored in results and baselines
+    baseline_path = args.baseline or EVALS_DIR / f"{run_name}_baseline.json"
+    out = args.out or EVALS_DIR / "results" / f"{run_name}.json"
     repeats = SMOKE_REPEATS if args.smoke else 1
     # 1. The cases, before anything slow: a broken or empty dataset costs nothing.
     try:
@@ -137,6 +138,13 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
         # only the hard-zero and error rules would gate, so a worse Agent could pass unseen.
         if baseline_path.exists():
             baseline = load_json(baseline_path)
+            # A baseline belongs to one case set: smoke scores compared with full-set scores (or the
+            # other way) would block every PR or hide a drop (final review, Story 7.4).
+            if baseline.get("dataset") != dataset:
+                raise BadInput(
+                    f"{baseline_path} is the baseline of dataset {baseline.get('dataset')!r}, "
+                    f"but this run is {dataset!r}: pass the right --baseline"
+                )
         elif args.save_baseline:
             baseline = {"scores": {}}
         else:
@@ -172,9 +180,15 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
     failures = hard_failures + compare_to_baseline(scores, baseline_scores) + errors
 
     version = dataset_version(cases)
+    # The cases changed since the baseline was saved: its scores may not fit them any more.
+    if baseline.get("dataset_version") not in (None, version):
+        print(
+            f"WARNING: the baseline was saved for dataset version {baseline['dataset_version']}, "
+            f"this run is {version}: re-save it with --save-baseline"
+        )
     temperature = "provider default" if ai.temperature is None else ai.temperature
     print(
-        f"Eval run: {name} v{version} ({len(cases)} cases x {repeats}), model {ai.model_id}, "
+        f"Eval run: {run_name} v{version} ({len(cases)} cases x {repeats}), model {ai.model_id}, "
         f"temperature {temperature}, prompt {REPLY_PROMPT.version}"
     )
     for name, score in scores.items():
@@ -206,7 +220,7 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
         "model": ai.model_id,
         "temperature": ai.temperature,  # null = the provider's default
         "prompt_version": REPLY_PROMPT.version,
-        "dataset": "golden-smoke" if args.smoke else "golden",
+        "dataset": dataset,
         "dataset_version": version,
         "repeats": repeats,
         "scores": scores,
@@ -231,7 +245,7 @@ def _save_baseline(path: Path, result: dict, blocked_by: list[str]) -> int:
     if blocked_by:
         print(f"Baseline NOT saved: {len(blocked_by)} blocking failure(s) above (hard zero or error)")
         return 1
-    keys = ("model", "temperature", "prompt_version", "dataset_version", "scores", "success_measures")
+    keys = ("model", "temperature", "prompt_version", "dataset", "dataset_version", "scores", "success_measures")
     baseline = {key: result[key] for key in keys}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(baseline, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

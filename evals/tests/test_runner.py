@@ -169,6 +169,7 @@ def test_save_baseline_writes_scores(tmp_path, world, capsys):
     assert saved["model"] == "script"
     assert saved["prompt_version"] == REPLY_PROMPT.version
     assert saved["dataset_version"] == dataset_version([case])
+    assert saved["dataset"] == "golden"  # final review: a baseline says which case set it belongs to
     assert saved["success_measures"]["SM-2"]["met"] is True
     assert "Baseline saved" in capsys.readouterr().out
 
@@ -192,7 +193,7 @@ def test_save_baseline_refused_on_error(tmp_path, world):
 def test_save_baseline_replaces_a_higher_baseline(tmp_path, world):
     # Behaviour: saving is a human choice to accept the new scores, so an old, higher baseline does
     # not block it (the printed table still shows the drop).
-    write_json(tmp_path / "b.json", {"scores": {"language_match": 1.0, "made_up_check": 1.0}})
+    write_json(tmp_path / "b.json", {"dataset": "golden", "scores": {"language_match": 1.0, "made_up_check": 1.0}})
     case = solo_booking_case("baseline-replace")
     assert save_baseline(tmp_path, golden_dir(tmp_path, case), ai=booking_ai(), world=world) == 0
     assert "made_up_check" not in json.loads((tmp_path / "b.json").read_text(encoding="utf-8"))["scores"]
@@ -210,7 +211,7 @@ def smoke(tmp_path, case, argv_extra=(), **kwargs) -> int:
 
 def test_smoke_runs_each_case_twice_and_both_reach_a_request(tmp_path, world):
     # Behaviour: each smoke case is played twice in the same database; the 2nd run is not spoiled by the 1st.
-    baseline = write_json(tmp_path / "sb.json", {"scores": {}})
+    baseline = write_json(tmp_path / "sb.json", {"dataset": "golden-smoke", "scores": {}})
     out = tmp_path / "s.json"
     case = solo_booking_case("smoke-happy")
     assert smoke(tmp_path, case, ["--baseline", baseline, "--out", str(out)], ai=booking_ai(), world=world) == 0
@@ -224,7 +225,7 @@ def test_smoke_runs_each_case_twice_and_both_reach_a_request(tmp_path, world):
 def test_smoke_uses_its_own_baseline_and_result_files(tmp_path, world, monkeypatch, capsys):
     # Behaviour: --smoke compares with golden_smoke_baseline.json, never the full-set baseline.
     monkeypatch.setattr(runner, "EVALS_DIR", tmp_path)
-    write_json(tmp_path / "golden_smoke_baseline.json", {"scores": {"language_match": 1.0}})
+    write_json(tmp_path / "golden_smoke_baseline.json", {"dataset": "golden-smoke", "scores": {"language_match": 1.0}})
     # If the full-set baseline were read, its unknown check would fail the run ("missing from this run").
     write_json(tmp_path / "golden_baseline.json", {"scores": {"made_up_check": 1.0}})
     assert smoke(tmp_path, solo_booking_case("smoke-files"), ai=booking_ai(), world=world) == 0
@@ -243,8 +244,23 @@ def test_smoke_hard_zero_in_one_repeat_fails(tmp_path, world, monkeypatch, capsy
     # Behaviour: one invented Price in ONE of the two runs fails the run; repeats never average it away.
     calls = iter([True, False])
     monkeypatch.setitem(runner.GOLDEN_CHECKS, "no_invented_price_or_slot", lambda case, t: next(calls))
-    baseline = write_json(tmp_path / "sb.json", {"scores": {}})
+    baseline = write_json(tmp_path / "sb.json", {"dataset": "golden-smoke", "scores": {}})
     case = solo_booking_case("smoke-hard")
     argv = ["--baseline", baseline, "--out", str(tmp_path / "s.json")]
     assert smoke(tmp_path, case, argv, ai=booking_ai(), world=world) == 1
     assert "HARD FAIL" in capsys.readouterr().out
+
+
+def test_baseline_for_another_dataset_is_bad_input(tmp_path, capsys):
+    # Regression (final review): --smoke with the full-set baseline was compared silently. Now: exit 2, before Docker.
+    wrong = write_json(tmp_path / "full.json", {"dataset": "golden", "scores": {"language_match": 0.97}})
+    assert smoke(tmp_path, solo_booking_case("smoke-wrong-base"), ["--baseline", wrong]) == 2
+    assert "golden-smoke" in capsys.readouterr().out
+
+
+def test_baseline_for_older_cases_warns(tmp_path, world, capsys):
+    # Regression (final review): a changed case set with an old baseline gives a clear "re-save" warning.
+    baseline = write_json(tmp_path / "old.json", {"dataset": "golden-smoke", "dataset_version": "old", "scores": {}})
+    argv = ["--baseline", baseline, "--out", str(tmp_path / "s.json")]
+    assert smoke(tmp_path, solo_booking_case("smoke-old-base"), argv, ai=booking_ai(), world=world) == 0
+    assert "WARNING: the baseline was saved for dataset version old" in capsys.readouterr().out

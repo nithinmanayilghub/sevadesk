@@ -158,7 +158,7 @@ uv run --project backend python -m evals.runner --smoke
 ```
 
 - **Smoke set**: the 10 case ids in `datasets/smoke.json` (both Businesses plus `full`, all 4 languages, every ending). Each case is played **twice** in the same test database, so the scores count 20 runs. The second run gets the next free time, a new visitor and a new IP, so the first run never spoils it.
-- **Baseline**: `golden_smoke_baseline.json`, never the full-set file: 10 cases score differently from 30. Save it with `--smoke --save-baseline`.
+- **Baseline**: `golden_smoke_baseline.json`, never the full-set file: 10 cases score differently from 30. Save it with `--smoke --save-baseline`. Each baseline records its `dataset` (`golden` or `golden-smoke`): a run given the other set's baseline stops with exit 2. If the cases changed since the baseline was saved (`dataset_version`), the run prints a WARNING: re-save the baseline in the same PR.
 - **What blocks the merge**: any hard-zero failure (in either run), any `error` case, or a score **more than 0.05** below its baseline. One smoke run is worth 0.05, so one noisy run passes, but one case that fails in both runs blocks.
 - **Noise**: two runs of the same code gave `correct_result_and_service` 0.65 and 0.75 (2026-12-15). If a PR is blocked by a drop you cannot explain, re-run the job once before you look for a bug.
 - **Model and key**: OpenAI `gpt-6-luna`, key from the `OPENAI_API_KEY` repo secret (Settings > Secrets and variables > **Actions**). It is set on the smoke step only.
