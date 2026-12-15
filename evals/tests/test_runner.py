@@ -50,7 +50,7 @@ def test_runner_fails_below_baseline(tmp_path, capsys):
     out = tmp_path / "r.json"
     assert main(["--dataset", dataset, "--out", str(out)]) == 1
     output = capsys.readouterr().out
-    assert "contains_expected: 0.00 is below baseline 1.00" in output
+    assert "contains_expected: 0.00 is more than 0.10 below baseline 1.00" in output
     assert "FAIL" in output
     assert json.loads(out.read_text(encoding="utf-8"))["passed"] is False
 
