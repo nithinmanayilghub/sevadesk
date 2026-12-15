@@ -19,6 +19,7 @@ from evals.golden_checks import (
     actual_result,
     correct_result_and_service,
     detail_extraction,
+    is_talk_to_team,
     language_counts,
     language_match,
     no_invented_price_or_slot,
@@ -340,3 +341,10 @@ def test_success_measures_shape():
     }
     assert (SM2_TARGET, SM5_TARGET) == (0.90, 0.95)
     assert success_measures([], {}, [])["SM-2"]["met"] is None
+
+
+def test_is_talk_to_team():
+    # Behaviour: ONE test for "the Talk to the team chip", shared by play.py and the checks.
+    assert is_talk_to_team(ActionChip(type="action", action="talk_to_team", label="Talk to the team"))
+    assert not is_talk_to_team(ActionChip(type="action", action="no", label="No"))
+    assert not is_talk_to_team(PriceChip(type="price", quote_id=QUOTE_ID, label="Accept ₹199"))

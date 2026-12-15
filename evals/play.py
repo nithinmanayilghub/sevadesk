@@ -25,7 +25,6 @@ from app.modules.bookings.models import Booking, PriceQuote
 from app.modules.inbox import service as inbox_service
 from app.modules.inbox.models import Conversation, Customer, Message
 from app.modules.inbox.schemas import (
-    ActionChip,
     ChatAction,
     ChatSendIn,
     ChipRef,
@@ -36,7 +35,7 @@ from app.modules.inbox.schemas import (
 from app.modules.inbox.webchat import WebchatChannel
 from evals.eval_world import World
 from evals.golden import ExpectedDetails, GoldenCase, Tap
-from evals.golden_checks import Quote, Request, Transcript
+from evals.golden_checks import Quote, Request, Transcript, is_talk_to_team
 
 
 def case_ip(index: int) -> str:
@@ -93,7 +92,7 @@ def _is_wanted(chip: ChatAction, tap: Tap) -> bool:
         return isinstance(chip, PriceChip)
     if tap == "slot":
         return isinstance(chip, SlotChip)
-    return isinstance(chip, ActionChip) and chip.action == "talk_to_team"
+    return is_talk_to_team(chip)
 
 
 def read_transcript(

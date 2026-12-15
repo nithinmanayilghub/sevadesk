@@ -16,7 +16,7 @@ class SeedService:
 class SeedBusiness:
     """One fake Business: its Owner, its Technicians, its Services, and its Working Hours."""
 
-    key: Literal["solo", "team", "full"]
+    key: Literal["solo", "team", "full"]  # "full" is eval-only: evals/eval_businesses.py
     name: str
     owner_email: str
     technician_emails: tuple[str, ...]  # invited Technicians; the Owner is a Technician too
@@ -62,23 +62,5 @@ TEAM = SeedBusiness(
     closes="18:00",
 )
 
-# For the no_free_slot evals (Story 7.3). It is open every working day, but only for 20 minutes,
-# and every Service takes longer. So it still takes requests (it has Services and Working Hours),
-# but no time ever fits: the Agent can never offer a Slot. A Business with NO open days would not
-# work: it is "not taking requests" (business.service), so no real Customer could reach it.
-# The Epic 8 demo seed must pick "solo" and "team" by key, not this one.
-FULL = SeedBusiness(
-    key="full",
-    name="BrightSpark Electricals",
-    owner_email="owner.full@example.com",
-    technician_emails=(),
-    services=(
-        SeedService("Switch repair", 30, 14900),
-        SeedService("Light fitting", 45, 29900),
-    ),
-    open_days=MONDAY_TO_SATURDAY,
-    opens="09:00",
-    closes="09:20",
-)
 
-SEED_BUSINESSES: dict[str, SeedBusiness] = {"solo": SOLO, "team": TEAM, "full": FULL}
+SEED_BUSINESSES: dict[str, SeedBusiness] = {"solo": SOLO, "team": TEAM}

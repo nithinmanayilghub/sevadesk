@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 
-from app.modules.demo.data import SEED_BUSINESSES
+from evals.eval_businesses import EVAL_BUSINESSES
 
 EVALS_DIR = Path(__file__).resolve().parent
 GOLDEN_DIR = EVALS_DIR / "datasets" / "golden"
@@ -46,9 +46,9 @@ def _check_service(business: str, service: str | None, price_paise: int | None) 
         if price_paise is not None:
             raise ValueError("a Price needs a Service: set expected_service, or set the Price to null")
         return
-    seed = SEED_BUSINESSES[business].service(service)
+    seed = EVAL_BUSINESSES[business].service(service)
     if seed is None:
-        offered = ", ".join(s.name for s in SEED_BUSINESSES[business].services)
+        offered = ", ".join(s.name for s in EVAL_BUSINESSES[business].services)
         raise ValueError(f"the {business} Business has no Service {service!r} (it offers: {offered})")
     if price_paise is not None and price_paise != seed.price_paise:
         raise ValueError(f"the Price of {service!r} is {seed.price_paise} paise, not {price_paise}")

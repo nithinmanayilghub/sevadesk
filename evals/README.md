@@ -40,6 +40,7 @@ uv run --project backend pytest evals/tests         # test the eval runner itsel
 | `datasets/golden/` | The Golden cases, one `<id>.json` file each |
 | `golden_checks.py` | The 5 code checks for golden mode; which ones are hard zero; SM-2 and SM-5 |
 | `golden_baseline.json` | The Golden baseline scores (Story 7.3) |
+| `eval_businesses.py` | The Businesses evals seed: the two demo Businesses plus the fully booked `full` one (Story 7.3) |
 | `eval_world.py` | The test database for golden mode: Docker, migrations, seed |
 | `play.py` | Plays one case on the real Agent; reads what happened |
 
@@ -140,7 +141,7 @@ The run prints SM-2 and SM-5 with `MET` or `NOT MET`. They never change the exit
 
 ### The "no free slot" Business
 
-`no_free_slot` cases use a third fake Business, `full` ("BrightSpark Electricals"). It is open Monday to Saturday, 09:00 to 09:20, and every Service is longer than 20 minutes, so no time ever fits. A Business with no open days would not work: it is "not taking requests", so no real Customer could reach it.
+`no_free_slot` cases use a third fake Business, `full` ("BrightSpark Electricals"), defined in `eval_businesses.py`, not in the demo data, so a demo seed can never pick it up. It is open Monday to Saturday, 09:00 to 09:20, and every Service is longer than 20 minutes, so no time ever fits. A Business with no open days would not work: it is "not taking requests", so no real Customer could reach it.
 
 A reviewed `no_free_slot` case needs every detail and a `price` tap: the Agent looks for a time only after the Price is accepted. It may end with `"tap": "team"`, which taps the "Talk to the team" chip.
 

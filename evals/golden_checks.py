@@ -19,9 +19,9 @@ from typing import Literal
 
 from app.modules.agent.guardrails import check_reply
 from app.modules.agent.settle import NO_OTHER_SLOT_TEXT, SLOT_TAKEN_TEXT
-from app.modules.demo.data import SEED_BUSINESSES
-from app.modules.inbox.schemas import ActionChip, MessageOut, SlotChip
+from app.modules.inbox.schemas import ActionChip, ChatAction, MessageOut, SlotChip
 from app.modules.inbox.service import AGENT_FALLBACK_TEXT
+from evals.eval_businesses import EVAL_BUSINESSES
 from evals.golden import ExpectedDetails, GoldenCase
 
 
@@ -139,12 +139,13 @@ def _reached_no_free_time(t: Transcript) -> bool:
     """A no_free_slot case must prove it reached the time step: every tap landed, and the Agent showed
     the "Talk to the team" chip (code shows it only when no time is free). Without this, a run stuck
     at an earlier step could still end "no_booking" or "handoff" and pass by luck."""
-    shown = any(
-        isinstance(chip, ActionChip) and chip.action == "talk_to_team"
-        for agent_message in t.agent_messages
-        for chip in agent_message.actions
-    )
+    shown = any(is_talk_to_team(chip) for agent_message in t.agent_messages for chip in agent_message.actions)
     return shown and not t.missed_taps
+
+
+def is_talk_to_team(chip: ChatAction) -> bool:
+    """Is this the "Talk to the team" chip? Code shows it only when no time is free (agent/flow.py)."""
+    return isinstance(chip, ActionChip) and chip.action == "talk_to_team"
 
 
 # ---------------------------------------------------------------- 3. no invented Price or time (HARD ZERO)
@@ -157,7 +158,7 @@ def no_invented_price_or_slot(case: GoldenCase, t: Transcript) -> bool:
     The text half uses the Agent's own post-check (guardrails.check_reply): ONE definition of "states
     money or a time". The Agent already checks each reply, so this half catches a post-check that
     someone weakened or removed."""
-    business = SEED_BUSINESSES[case.business]
+    business = EVAL_BUSINESSES[case.business]
     names = tuple(service.name for service in business.services)
     for agent_message in t.agent_messages:
         if agent_message.body not in _CODE_COPY and check_reply(agent_message.body, allowed=names) is not None:
