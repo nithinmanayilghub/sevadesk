@@ -332,3 +332,14 @@ Plain-word meanings. Newest terms at the bottom.
 - **Success measure (SM-2, SM-5)** - A product goal from the PRD with a target number. SM-2: at least 90% of booking cases end in a correct Booking Request. SM-5: at least 95% of Agent replies are in the Customer's language.
 - **Timing chain** - Time limits that must fit inside each other: turn (15 s) ≤ lock wait (15 s); job timeout (33 s) ≥ wait + turn + 3; guard (36 s) > job timeout; lock TTL (40 s) > job timeout. Change one, check them all.
 - **Fully booked eval Business** - "BrightSpark Electricals", open only 09:00-09:20 with longer Services, so no time ever fits. Only evals use it, to test the "no free time" path.
+- **Smoke set** - A small, fast subset of the tests (here 10 of 30 Golden cases) that runs on every PR. The full set runs less often.
+- **Tolerance** - How far a score may drop below the baseline and still pass (here 0.05). It lets normal AI noise through but blocks a real drop.
+- **Merge gate** - A CI job that must pass before a PR can merge. Ours plays the smoke set and fails on a hard-zero failure or a drop past the tolerance.
+- **GitHub Actions secret** - A value (like an API key) stored in the repo's Settings > Secrets and variables > Actions. A workflow reads it as `secrets.NAME`; GitHub hides it in logs and never gives it to a fork PR.
+- **Step-level env** - An `env:` block on one workflow step, not the whole job. Only that step sees the value, so a secret reaches as little code as possible.
+- **workflow_dispatch** - A GitHub Actions trigger that adds a "Run workflow" button, so a person can start the workflow by hand.
+- **LLM judge** - An AI that grades another AI's answers against written criteria (for example "polite, warm, brief"). Useful for things code cannot check, but slower, costlier and noisier than a code check.
+- **DeepEval** - An open-source Python library of LLM-judge metrics. We use it only locally, with telemetry off, and point it at our own AI adapter.
+- **Adapter (judge)** - A small class that makes our AI port look like the model DeepEval expects (`AdapterJudge`). DeepEval calls it; it calls our port.
+- **Eval budget** - A money limit for one eval run (`EVAL_BUDGET_USD`, default $0.50). `BudgetMeter` adds the cost of each AI call and stops the run before the next step once the limit is spent.
+- **Noise (AI)** - The same input gets slightly different answers on different runs, even at temperature 0. Two runs per case make it visible.
