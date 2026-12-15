@@ -1,0 +1,41 @@
+# The FULL eval set (Story 7.4, AR-18): every reviewed Golden case on the real Agent, scored by the
+# 5 code checks, compared with evals/golden_baseline.json. Too slow and costly for every PR, so it runs
+# nightly or when started by hand (Actions tab -> "Eval full set" -> Run workflow, or
+# `gh workflow run eval-full.yml`). The PR gate is the smoke set in ci.yml.
+# Schedules run only on main, and only people with write access can start it by hand, so no fork
+# can ever reach the OpenAI key.
+name: Eval full set
+
+on:
+  schedule:
+    # 21:17 UTC = 02:47 IST, every night.
+    - cron: "17 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # uv must use uv.lock exactly as written (never silently change it).
+  UV_FROZEN: "1"
+
+jobs:
+  full-eval:
+    name: full eval
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.13.6"
+          # Must match backend/.python-version.
+          python-version: "3.14"
+      - name: Install Python dependencies
+        run: uv sync --project backend --frozen
+      - name: Run the full eval set (code checks)
+        env:
+          AI_PROVIDER: openai
+          AI_MODEL: gpt-6-luna
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: uv run --project backend python -m evals.runner

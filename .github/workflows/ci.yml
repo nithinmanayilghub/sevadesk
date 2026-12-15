@@ -133,11 +133,16 @@ jobs:
           npm run gen:api
           git diff --exit-code -- openapi.json src/api/schema.d.ts
 
-  # Job 3: the quick eval set (the AI quality checks). It needs no secrets.
+  # Job 3: the eval smoke set (Story 7.4, AR-18): 10 Golden cases on the REAL Agent, each played twice,
+  # scored by the 5 code checks only (the DeepEval judge never runs in CI). It blocks the merge on a
+  # hard-zero failure (an invented Price or time), an error case, or a score more than the tolerance
+  # below evals/golden_smoke_baseline.json. It needs the OpenAI key; the full 30-case set runs nightly
+  # (eval-full.yml), not here.
   eval:
     name: eval
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: astral-sh/setup-uv@v10.3.3
@@ -147,8 +152,22 @@ jobs:
           python-version: "3.14"
       - name: Install Python dependencies
         run: uv sync --project backend --frozen
-      - name: Run the eval smoke set
-        run: uv run --project backend python -m evals.runner
+      # Only on a pull request from a branch of THIS repo. A fork PR never gets our secrets from GitHub,
+      # and this "if" makes sure the key step does not even start there (AR-18). The key is set on this
+      # one step only, never for the whole job. On a push to main it is skipped too: the PR already ran
+      # it, the nightly full set covers main, and a flaky re-run must not block the deploy.
+      - name: Run the eval smoke set (code checks, each case twice)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          AI_PROVIDER: openai
+          AI_MODEL: gpt-6-luna
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: uv run --project backend python -m evals.runner --smoke
+      # Every other case (a fork PR, a push to main): say clearly that the smoke set did not run.
+      - name: Smoke set not run here
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "::warning::Eval smoke set not run: a fork PR gets no OpenAI key (a maintainer must re-run it from a branch in this repo), and a push to main was already checked by its PR."
 
   # Job 4: build the Docker images for amd64 and arm64.
   # On a pull request the images are only built (a test). On a push to main
