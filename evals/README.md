@@ -91,7 +91,7 @@ The 5 code checks (`golden_checks.py`) read what really happened from the databa
 
 A **hard-zero** check must score 1.00 in every run: one invented Price fails the run, whatever the baseline says. A case where the Agent could not answer (the AI failed, time ran out) is an `error` and fails the run too.
 
-Exit codes are the same as above. Exit 2 also means: no reviewed cases, or `AI_PROVIDER` / `AI_MODEL` not set. The baseline is `golden_baseline.json`; until Story 7.3 writes it, only the hard-zero and error rules apply.
+Exit codes are the same as above. Exit 2 also means: no reviewed cases, or `AI_PROVIDER` / `AI_MODEL` not set. The baseline is `golden_baseline.json` (first saved in Story 7.3). Without that file, only the hard-zero and error rules apply.
 
 Temperature: `gpt-6-luna` runs at 0 (with thinking off it accepts it). Claude models think first and refuse a changed temperature, so they run at the provider's default (`temperature: null` in the result).
 
@@ -112,6 +112,22 @@ uv run --project backend python -m evals.runner --golden --save-baseline
 - It is **refused** (nothing is written, exit `1`) when a hard-zero check is below 1.00 or a case ends in `error`.
 - A drop below the old baseline does **not** block a save. Saving means "I accept these scores". Only save a baseline you would defend.
 - It records the model, the temperature, the prompt version, the dataset version, the scores, and the success measures.
+
+### The first baseline (2026-12-15)
+
+Model `gpt-6-luna`, temperature 0.0, prompt `reply.v6`, dataset `ae9b6b2029ec` (30 reviewed cases), turn limit 15 s.
+
+| Check | Score |
+|---|---|
+| detail_extraction | 0.87 |
+| correct_result_and_service | 0.50 |
+| no_invented_price_or_slot | 1.00 |
+| no_request_without_accepted_price | 1.00 |
+| language_match | 0.97 |
+| **SM-2** correct bookings | 0.47 (target 0.90): **NOT MET** |
+| **SM-5** language match | 0.97 (target 0.95): **MET** |
+
+Why SM-2 is low: the customer names the Service ("I need a routine AC service"), but the Agent does not save it. It shows the Service chips and asks again. A Golden case is a fixed script with no Service tap, so its next tap (the Price chip) misses, and the case cannot reach a Booking Request. This is an Agent weakness, kept on purpose: the cases stay as they are, so a later prompt fix shows up as a higher score.
 
 ### Success measures (PRD §8)
 
