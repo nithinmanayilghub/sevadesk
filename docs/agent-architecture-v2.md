@@ -254,7 +254,7 @@ Not in the PRD, adds an AI call, an Owner screen, a rules table, and a new promp
 | Tools idempotent; field error = normal result; wrong call = `is_error=True` | `save_booking_details` (exists); `quote_price` reuses an open quote; `accept_quote` guarded update; `UNIQUE (quote_id)` |
 | Coverage ≥ 80 % | New code is mostly pure functions (`steps.py`, `guardrails.py`, budget math) with unit tests; one integration test per lock-order flow |
 | No new dependency without asking; ask before paid ones; embeddings only if approved | The chat path adds none. DeepEval is listed as an open decision. No embeddings (FAQ cut) |
-| Never edit eval thresholds to pass | `evals/baseline.json` rule stays (see `evals/README.md`) |
+| Never edit eval thresholds to pass | `evals/golden_baseline.json` and `evals/golden_smoke_baseline.json` rule stays (see `evals/README.md`) |
 | Budget ≤ $10/month total; LLM cap; warn 80 %, stop 100 %; per-tenant daily; per-chat turns; token caps; prices in config; cost per turn logged | Layer 5. **But see Open decision 2: the $12 demo droplet alone is over $10** |
 | Evals: DeepEval local only, telemetry off, 9 metrics, 30 Goldens, `@pytest.mark.eval`, EVAL_BUDGET_USD 0.50 | "Evals" section below |
 | Simplest design, current story only | One playbook, derived step, no new tables, no flag, no trainer, no FAQ |
