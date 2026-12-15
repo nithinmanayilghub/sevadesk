@@ -1,13 +1,11 @@
-# The eval command: run every case, score each check, compare with the baseline, save the result.
+# The eval command (Story 7.2; the only mode since Story 7.4 removed the P0 placeholder).
 # Run from the repo root:  uv run --project backend python -m evals.runner
-# Exit codes: 0 = pass, 1 = a score is below the baseline, 2 = bad input (file missing, broken, or empty).
-#
-# Golden mode (Story 7.2):  ... python -m evals.runner --golden
 # Plays every REVIEWED Golden case through the real agent loop on a fresh, seeded test database
 # (eval_world, play), scores the 5 code checks (golden_checks), and fails on:
 #   - a hard-zero check below 1.00 (an invented Price or time, a request without an accepted Price);
-#   - any other check below its baseline;
+#   - any other check more than scoring.TOLERANCE below its baseline;
 #   - any case where the Agent could not answer ("error").
+# Exit codes: 0 = pass, 1 = a failure above, 2 = bad input (a file missing or broken, no cases, no AI env).
 # It needs Docker and AI_PROVIDER / AI_MODEL (and the provider's key) in the env.
 import argparse
 import json
@@ -17,8 +15,6 @@ from pathlib import Path
 
 from app.modules.agent.ai import AIConfigError, AIModel, get_ai
 from app.modules.agent.prompts import REPLY_PROMPT
-from evals import placeholder_agent
-from evals.checks import CHECKS
 from evals.eval_world import World, eval_world
 from evals.golden import GOLDEN_DIR, BadCase, GoldenCase, dataset_version, reviewed_cases
 from evals.golden_checks import (
@@ -32,14 +28,11 @@ from evals.play import play_case
 from evals.scoring import compare_to_baseline, hard_zero_failures, score_checks
 
 EVALS_DIR = Path(__file__).resolve().parent
-NAME_WIDTH = 19  # column width for check names in the printed table
-GOLDEN_NAME_WIDTH = 35  # the golden check names are longer
-# Every case needs these fields: the runner sends "message", and the checks read "expected_contains".
-REQUIRED_CASE_FIELDS = ("id", "message", "expected_contains")
+GOLDEN_NAME_WIDTH = 35  # column width for check names in the printed table
 
 
 class BadInput(Exception):
-    """A dataset or baseline file is missing, broken, or empty."""
+    """A baseline file is missing or broken."""
 
 
 def load_json(path: Path) -> dict:
@@ -51,98 +44,17 @@ def load_json(path: Path) -> dict:
         raise BadInput(f"cannot read {path}: {error}") from error
 
 
-def validate(dataset: object, dataset_path: Path, baseline: object, baseline_path: Path) -> None:
-    # Check the shape of both files before we use them, so a broken file gives a clear
-    # message (exit 2) instead of a crash somewhere in the middle of the run.
-    if not isinstance(dataset, dict):
-        raise BadInput(f"dataset must be a JSON object: {dataset_path}")
-    for field in ("name", "version"):
-        if not isinstance(dataset.get(field), str):
-            raise BadInput(f'dataset needs a text field "{field}": {dataset_path}')
-    cases = dataset.get("cases")
-    if not isinstance(cases, list) or not cases:
-        raise BadInput(f"dataset has no cases (cases must be a non-empty list): {dataset_path}")
-    for index, case in enumerate(cases):
-        if not isinstance(case, dict):
-            raise BadInput(f"case {index} must be a JSON object: {dataset_path}")
-        missing = [field for field in REQUIRED_CASE_FIELDS if not isinstance(case.get(field), str)]
-        if missing:
-            raise BadInput(f"case {case.get('id', index)} is missing {', '.join(missing)}: {dataset_path}")
-
-    if not isinstance(baseline, dict) or not isinstance(baseline.get("scores"), dict):
-        raise BadInput(f'baseline needs a "scores" object: {baseline_path}')
-    for name, score in baseline["scores"].items():
-        # bool is a kind of int in Python, so rule it out on purpose.
-        if isinstance(score, bool) or not isinstance(score, (int, float)):
-            raise BadInput(f'baseline score for "{name}" must be a number: {baseline_path}')
-
-
-def run_cases(cases: list[dict]) -> list[dict[str, bool]]:
-    # For each case: ask the Agent, then run every check on its reply.
-    results = []
-    for case in cases:
-        reply = placeholder_agent.reply(case["message"])
-        results.append({name: check(case, reply) for name, check in CHECKS.items()})
-    return results
-
-
 def main(argv: list[str] | None = None, *, ai: AIModel | None = None, world: World | None = None) -> int:
     """ai, world: tests pass their own (a scripted AI, the test run's world). None = the real ones."""
-    parser = argparse.ArgumentParser(description="Run the evals and compare with the baseline.")
-    parser.add_argument("--golden", action="store_true", help="play the reviewed Golden cases on the real Agent")
-    parser.add_argument("--dataset", default=EVALS_DIR / "datasets" / "placeholder" / "dataset.json", type=Path)
+    parser = argparse.ArgumentParser(description="Play the reviewed Golden cases on the real Agent; compare.")
     parser.add_argument("--cases-dir", default=GOLDEN_DIR, type=Path)
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--out", type=Path)
-    parser.add_argument(
-        "--save-baseline", action="store_true", help="golden mode: save these scores as the new baseline"
-    )
-    args = parser.parse_args(argv)
-    if args.golden:
-        return _main_golden(args, ai, world)
-    args.baseline = args.baseline or EVALS_DIR / "baseline.json"
-    args.out = args.out or EVALS_DIR / "results" / "latest.json"
-
-    # Only file problems are caught here. A bug inside the Agent or a check keeps its
-    # real error message, so it is never mistaken for a bad input file.
-    try:
-        dataset = load_json(args.dataset)
-        baseline = load_json(args.baseline)
-        validate(dataset, args.dataset, baseline, args.baseline)
-    except BadInput as error:
-        print(f"ERROR: {error}")
-        return 2
-
-    scores = score_checks(run_cases(dataset["cases"]))
-    baseline_scores = baseline["scores"]
-    failures = compare_to_baseline(scores, baseline_scores)
-
-    # Print one line per check, then any failures, then PASS or FAIL.
-    print(f"Eval run: dataset {dataset['name']} v{dataset['version']}, prompt {placeholder_agent.PROMPT_VERSION}")
-    for name, score in scores.items():
-        base = baseline_scores.get(name)
-        base_text = f"(baseline {base:.2f})" if base is not None else "(no baseline)"
-        print(f"  {name:<{NAME_WIDTH}}{score:.2f}  {base_text}")
-    for failure in failures:
-        print(failure)
-    print("FAIL" if failures else "PASS")
-
-    # Save the result. It names the prompt and dataset versions (AR-17). "w" overwrites the last run.
-    result = {
-        "prompt_version": placeholder_agent.PROMPT_VERSION,
-        "dataset": dataset["name"],
-        "dataset_version": dataset["version"],
-        "scores": scores,
-        "failures": failures,
-        "passed": not failures,
-    }
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(result, indent=2), encoding="utf-8")
-
-    return 1 if failures else 0
+    parser.add_argument("--save-baseline", action="store_true", help="save these scores as the new baseline")
+    return _main_golden(parser.parse_args(argv), ai, world)
 
 
-# ---------------------------------------------------------------- golden mode (Story 7.2)
+# ---------------------------------------------------------------- the golden run (Story 7.2)
 
 
 def run_golden(
