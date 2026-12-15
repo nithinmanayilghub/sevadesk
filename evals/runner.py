@@ -9,10 +9,12 @@
 # It needs Docker and AI_PROVIDER / AI_MODEL (and the provider's key) in the env.
 import argparse
 import json
+import logging
 import os
 from contextlib import nullcontext
 from pathlib import Path
 
+from app.core.telemetry import setup_logging
 from app.modules.agent.ai import AIConfigError, AIModel, get_ai
 from app.modules.agent.prompts import REPLY_PROMPT
 from evals.eval_world import World, eval_world
@@ -254,4 +256,9 @@ def _save_baseline(path: Path, result: dict, blocked_by: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    # Production's log format (one JSON line, WITH extra fields such as the AI error's reason). Python's
+    # bare default printed only "agent reply failed", which hid why an "error" case failed in CI.
+    # Warnings and up only: the score table above is the report.
+    setup_logging()
+    logging.getLogger().setLevel(logging.WARNING)
     raise SystemExit(main())
