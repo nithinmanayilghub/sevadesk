@@ -88,6 +88,12 @@ class AdapterJudge(DeepEvalBaseLLM):
         return self.generate(prompt, schema, **kwargs)
 
 
+def has_agent_reply(transcript: Transcript) -> bool:
+    """True when the Agent wrote at least one reply. A hand-off chat often has none (the hand-off copy is
+    a system Message): there is nothing to grade, and the judge would score it 0 for "no replies"."""
+    return any(author == "agent" for author, _ in transcript.chat)
+
+
 def test_case_for(case: GoldenCase, transcript: Transcript) -> ConversationalTestCase:
     """The chat as DeepEval sees it: Customer -> user, Agent -> assistant, in order."""
     turns = [DeepEvalTurn(role=_ROLES[author], content=text) for author, text in transcript.chat]

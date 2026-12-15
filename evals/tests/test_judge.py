@@ -52,6 +52,14 @@ def test_test_case_maps_customer_to_user_and_agent_to_assistant():
     assert test_case.chatbot_role == judge.CHATBOT_ROLE
 
 
+def test_chat_without_agent_reply_is_not_judged():
+    # Regression (first real judge run): a hand-off chat has no Agent reply (the hand-off copy is a system
+    # Message), and the judge scored its tone 0.00 for "no assistant replies". Nothing to grade = not judged.
+    only_customer = dataclasses.replace(clean(), chat=(("customer", "I want to talk to a person"),))
+    assert judge.has_agent_reply(only_customer) is False
+    assert judge.has_agent_reply(chat_transcript()) is True
+
+
 class FakeMetric:
     """A test metric: gives a fixed score, or raises a fixed error."""
 

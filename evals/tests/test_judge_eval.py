@@ -38,7 +38,8 @@ def test_judge_scores_the_cases_that_pass_the_code_checks(world):
     cases = reviewed_cases()
 
     judged: dict[str, dict] = {}
-    skipped: list[str] = []
+    skipped: list[str] = []  # failed a code check
+    no_reply: list[str] = []  # passed, but the Agent wrote no reply (a hand-off): nothing to grade
     stopped = False
     try:
         for index, case in enumerate(cases):
@@ -47,13 +48,19 @@ def test_judge_scores_the_cases_that_pass_the_code_checks(world):
             if not all(check(case, transcript) for check in GOLDEN_CHECKS.values()):
                 skipped.append(case.id)
                 continue
+            if not judge.has_agent_reply(transcript):
+                no_reply.append(case.id)
+                continue
             judged[case.id] = judge.judge_case(case, transcript, metrics, meter)
     except BudgetSpent as error:
         stopped = True
         print(f"\nSTOPPED at budget: {error}")
 
     # The report: one line per judged case, then the average of each metric.
-    print(f"\nJudge run: {len(judged)} judged, {len(skipped)} skipped by the code checks, ${meter.spent_usd:.4f}")
+    print(
+        f"\nJudge run: {len(judged)} judged, {len(skipped)} skipped by the code checks, "
+        f"{len(no_reply)} with no Agent reply, ${meter.spent_usd:.4f}"
+    )
     for case_id, results in judged.items():
         cells = [_cell(results.get(name)) for name in METRICS]
         print(f"  {case_id:<45}" + "  ".join(f"{name} {cell}" for name, cell in zip(METRICS, cells, strict=True)))
@@ -76,6 +83,7 @@ def test_judge_scores_the_cases_that_pass_the_code_checks(world):
                 "stopped_at_budget": stopped,
                 "averages": averages,
                 "skipped_by_code_checks": skipped,
+                "no_agent_reply": no_reply,
                 "cases": judged,
             },
             indent=2,
