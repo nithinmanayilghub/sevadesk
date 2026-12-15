@@ -188,6 +188,31 @@ def reviewed_cases(folder: Path = GOLDEN_DIR) -> list[GoldenCase]:
     return [case for case in load_cases(folder) if case.status == "reviewed"]
 
 
+# The smoke set (Story 7.4, AR-18): a few reviewed cases that CI plays on every pull request. The full
+# set is too slow and costly for every PR; it runs nightly or on demand instead.
+SMOKE_FILE = EVALS_DIR / "datasets" / "smoke.json"
+
+
+def smoke_cases(reviewed: list[GoldenCase], path: Path = SMOKE_FILE) -> list[GoldenCase]:
+    """The cases listed in the smoke file ({"cases": [ids]}), in the file's order.
+
+    Every id must be a REVIEWED case, listed once: a draft or a typo must stop the run, never shrink
+    the smoke set without anyone noticing."""
+    try:
+        ids = json.loads(path.read_text(encoding="utf-8"))["cases"]
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError) as error:
+        raise BadCase(f"{path.name}: {error}") from error
+    if not ids:
+        raise BadCase(f"{path.name}: the smoke set is empty")
+    by_id = {case.id: case for case in reviewed}
+    for case_id in ids:
+        if case_id not in by_id:
+            raise BadCase(f"{path.name}: {case_id} is not a reviewed case")
+        if ids.count(case_id) > 1:
+            raise BadCase(f"{path.name}: {case_id} is listed twice")
+    return [by_id[case_id] for case_id in ids]
+
+
 def save_case(case: GoldenCase, folder: Path, *, overwrite: bool) -> Path:
     """Write the case as <id>.json. overwrite=False never replaces a file (a hand-fixed draft)."""
     path = folder / f"{case.id}.json"

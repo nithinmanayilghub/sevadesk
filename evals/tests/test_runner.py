@@ -196,3 +196,55 @@ def test_save_baseline_replaces_a_higher_baseline(tmp_path, world):
     case = solo_booking_case("baseline-replace")
     assert save_baseline(tmp_path, golden_dir(tmp_path, case), ai=booking_ai(), world=world) == 0
     assert "made_up_check" not in json.loads((tmp_path / "b.json").read_text(encoding="utf-8"))["scores"]
+
+
+# ---------------------------------------------------------------- the smoke set (Story 7.4)
+
+
+def smoke(tmp_path, case, argv_extra=(), **kwargs) -> int:
+    """Run --smoke with a smoke file that lists just this case."""
+    smoke_file = write_json(tmp_path / "smoke.json", {"cases": [case.id]})
+    argv = ["--smoke", "--smoke-file", smoke_file, "--cases-dir", str(golden_dir(tmp_path, case)), *argv_extra]
+    return main(argv, **kwargs)
+
+
+def test_smoke_runs_each_case_twice_and_both_reach_a_request(tmp_path, world):
+    # Behaviour: each smoke case is played twice in the same database; the 2nd run is not spoiled by the 1st.
+    baseline = write_json(tmp_path / "sb.json", {"scores": {}})
+    out = tmp_path / "s.json"
+    case = solo_booking_case("smoke-happy")
+    assert smoke(tmp_path, case, ["--baseline", baseline, "--out", str(out)], ai=booking_ai(), world=world) == 0
+    result = json.loads(out.read_text(encoding="utf-8"))
+    assert list(result["cases"]) == ["smoke-happy#1", "smoke-happy#2"]
+    assert {c["result"] for c in result["cases"].values()} == {"booking_request"}
+    assert result["dataset"] == "golden-smoke"
+    assert result["repeats"] == 2
+
+
+def test_smoke_uses_its_own_baseline_and_result_files(tmp_path, world, monkeypatch, capsys):
+    # Behaviour: --smoke compares with golden_smoke_baseline.json, never the full-set baseline.
+    monkeypatch.setattr(runner, "EVALS_DIR", tmp_path)
+    write_json(tmp_path / "golden_smoke_baseline.json", {"scores": {"language_match": 1.0}})
+    # If the full-set baseline were read, its unknown check would fail the run ("missing from this run").
+    write_json(tmp_path / "golden_baseline.json", {"scores": {"made_up_check": 1.0}})
+    assert smoke(tmp_path, solo_booking_case("smoke-files"), ai=booking_ai(), world=world) == 0
+    assert (tmp_path / "results" / "golden_smoke.json").exists()
+    assert "(baseline 1.00)" in capsys.readouterr().out
+
+
+def test_missing_baseline_is_bad_input(tmp_path, monkeypatch, capsys):
+    # Behaviour: with no baseline file, the gate could pass on anything, so it stops (exit 2) before Docker.
+    monkeypatch.setattr(runner, "EVALS_DIR", tmp_path)
+    assert smoke(tmp_path, solo_booking_case("smoke-nobase")) == 2
+    assert "--save-baseline" in capsys.readouterr().out
+
+
+def test_smoke_hard_zero_in_one_repeat_fails(tmp_path, world, monkeypatch, capsys):
+    # Behaviour: one invented Price in ONE of the two runs fails the run; repeats never average it away.
+    calls = iter([True, False])
+    monkeypatch.setitem(runner.GOLDEN_CHECKS, "no_invented_price_or_slot", lambda case, t: next(calls))
+    baseline = write_json(tmp_path / "sb.json", {"scores": {}})
+    case = solo_booking_case("smoke-hard")
+    argv = ["--baseline", baseline, "--out", str(tmp_path / "s.json")]
+    assert smoke(tmp_path, case, argv, ai=booking_ai(), world=world) == 1
+    assert "HARD FAIL" in capsys.readouterr().out

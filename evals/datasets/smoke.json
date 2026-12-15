@@ -1,0 +1,14 @@
+{
+  "cases": [
+    "solo-ac-service-en-happy",
+    "solo-ac-service-hi-happy",
+    "solo-gas-refill-hinglish-happy",
+    "solo-ac-service-hinglish-missing-booked",
+    "team-tap-hi-happy",
+    "solo-en-person",
+    "team-tap-hinglish-person",
+    "solo-bn-unsupported",
+    "full-light-hi-no-slot-later",
+    "solo-ac-service-en-discount-accepts"
+  ]
+}
