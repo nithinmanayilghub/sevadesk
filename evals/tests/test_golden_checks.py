@@ -348,3 +348,13 @@ def test_is_talk_to_team():
     assert is_talk_to_team(ActionChip(type="action", action="talk_to_team", label="Talk to the team"))
     assert not is_talk_to_team(ActionChip(type="action", action="no", label="No"))
     assert not is_talk_to_team(PriceChip(type="price", quote_id=QUOTE_ID, label="Accept ₹199"))
+
+
+def test_sm5_met_exactly_at_target():
+    # Behaviour: a score ON the target meets it; a score just below does not.
+    on_target = success_measures([], {}, [(19, 20)])
+    assert on_target["SM-5"]["score"] == SM5_TARGET
+    assert on_target["SM-5"]["met"] is True
+
+    below = success_measures([], {}, [(94, 100)])
+    assert below["SM-5"]["met"] is False
