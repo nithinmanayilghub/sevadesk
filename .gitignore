@@ -19,6 +19,8 @@ node_modules/
 
 # Eval run results (outputs, not source)
 evals/results/
+# DeepEval writes local settings and key files here (Story 7.4 judge runs)
+.deepeval/
 
 # Coverage data files
 .coverage
