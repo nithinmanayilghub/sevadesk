@@ -16,7 +16,7 @@
 - CI and local evals use OpenAI `gpt-6-luna` (decision 2026-12-14). Never a Claude model.
 - Smoke cases run twice (AR-18). Temperature 0 comes from `ai.temperature_for` (already done in 7.2).
 - Hard-zero checks (`no_invented_price_or_slot`, `no_request_without_accepted_price`) and `error` cases block the merge with no tolerance (SM-3).
-- Tolerance is one fixed constant set in this story: `TOLERANCE = 0.10` (AR-24). A metric blocks only when it is **more than** 0.10 below baseline.
+- Tolerance is one fixed constant set in this story: `TOLERANCE = 0.05` (AR-24, user decision 2026-12-15 after plan review; was 0.10). A metric blocks only when it is **more than** 0.05 below baseline.
 - The OpenAI key never reaches a fork PR. Never use `pull_request_target`.
 - Judge run: `DEEPEVAL_TELEMETRY_OPT_OUT=YES`, no Confident AI login (`CONFIDENT_API_KEY` removed), Langfuse keys empty (already done by `eval_world.REMOVED_ENV`), stops at `EVAL_BUDGET_USD` (default `0.50`).
 - New dependency: `deepeval==4.3.7` (released 2026-12-01) in a **new `judge` dependency group**, never in `dev`. CI's `uv sync --frozen` must not install it.
@@ -39,7 +39,7 @@
 - Test: `evals/tests/test_scoring.py`, adjust any `evals/tests/test_runner.py` test that expects a small drop to fail
 
 **Interfaces:**
-- Produces: `TOLERANCE: float = 0.10`; `compare_to_baseline(scores, baseline) -> list[str]` now fails a check only when `baseline - score > TOLERANCE` (rounded to 6 decimals before the compare, so a float like `0.9 - 0.8` counts as exactly 0.10). Message: `"{name}: {score:.2f} is more than {TOLERANCE:.2f} below baseline {base:.2f}"`. Missing-check message unchanged.
+- Produces: `TOLERANCE: float = 0.05`; `compare_to_baseline(scores, baseline) -> list[str]` now fails a check only when `baseline - score > TOLERANCE` (rounded to 6 decimals before the compare, so a float like `0.9 - 0.8` counts as exactly 0.10). Message: `"{name}: {score:.2f} is more than {TOLERANCE:.2f} below baseline {base:.2f}"`. Missing-check message unchanged.
 - `hard_zero_failures` is unchanged and still runs before the compare.
 
 - [ ] **Step 1: Write failing tests** in `test_scoring.py`:

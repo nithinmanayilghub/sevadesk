@@ -23,17 +23,18 @@ def test_compare_passes_when_equal_or_above():
 
 def test_compare_fails_when_far_below():
     # Behaviour: a score far below its baseline is a failure with a clear message.
-    assert compare_to_baseline({"a": 0.5}, {"a": 1.0}) == ["a: 0.50 is more than 0.10 below baseline 1.00"]
+    assert compare_to_baseline({"a": 0.5}, {"a": 1.0}) == ["a: 0.50 is more than 0.05 below baseline 1.00"]
 
 
 def test_drop_of_exactly_the_tolerance_passes():
-    # Behaviour: a drop of exactly 0.10 is allowed noise (0.90 - 0.80 in floats is 0.0999...98 or 0.1000...02).
-    assert compare_to_baseline({"a": 0.80}, {"a": 0.90}) == []
+    # Behaviour: a drop of exactly 0.05 (one noisy smoke run of 20) is allowed.
+    # In floats, 0.90 - 0.85 is 0.05000000000000004: the compare must still pass it.
+    assert compare_to_baseline({"a": 0.85}, {"a": 0.90}) == []
 
 
-def test_drop_beyond_the_tolerance_fails():
-    # Behaviour: a drop of more than 0.10 blocks the merge.
-    assert compare_to_baseline({"a": 0.79}, {"a": 0.90}) == ["a: 0.79 is more than 0.10 below baseline 0.90"]
+def test_one_case_lost_in_both_runs_fails():
+    # Behaviour: a drop of 0.10 (one smoke case failing both of its runs) blocks the merge.
+    assert compare_to_baseline({"a": 0.80}, {"a": 0.90}) == ["a: 0.80 is more than 0.05 below baseline 0.90"]
 
 
 def test_hard_zero_ignores_the_tolerance():
