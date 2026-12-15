@@ -27,7 +27,7 @@ words. This is the useful part of Podium's "Jerry" idea, sized for one solo buil
 ```mermaid
 flowchart TD
     MSG([Customer types or taps a chip]) --> SEND[inbox send<br/>save Message · copy the tapped chip<br/>from the last Agent Message]
-    SEND -- after commit --> JOB[agent_reply job<br/>Redis lock per chat · 9 s turn]
+    SEND -- after commit --> JOB[agent_reply job<br/>Redis lock per chat · 15 s turn]
     JOB --> TX1[Tx 1 read only<br/>history · details · quote · booking<br/>Services · open days · via front doors]
     TX1 --> STEP[Step engine - code<br/>derive the step:<br/>collect · price · slot · sent]
     STEP --> TAP{Newest Message<br/>is a chip tap?}
@@ -84,7 +84,7 @@ Red = the safe ends: the Handoff copy or the FR-22 fallback, both followed by a 
    `inbox` copies the real chip from the Agent Message with that `seq` (only if it is the newest
    Agent Message) onto the Customer Message's existing `actions` column. A stale or unknown chip is
    ignored: the Message is plain text. After commit, `agent_reply` is enqueued (as today).
-2. **Lock.** The job takes the Redis lock per chat; the 9 s turn clock starts (as today).
+2. **Lock.** The job takes the Redis lock per chat; the 15 s turn clock starts (as today).
 3. **Transaction 1 (read only).** History (last 30 Messages, and at most a fixed number of
    characters), the details still missing, this Conversation's quote and Booking status, the active
    Services (id, name, minutes; no Price), and which of the next 7 days are open (no times). All

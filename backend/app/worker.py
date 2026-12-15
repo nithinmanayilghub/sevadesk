@@ -76,7 +76,7 @@ async def agent_reply_guard(
     traceparent: str | None = None,
     request_id: str | None = None,
 ) -> None:
-    # The name must match core.jobs.AGENT_REPLY_GUARD_JOB (story 6.2). It runs 25 s after the
+    # The name must match core.jobs.AGENT_REPLY_GUARD_JOB (story 6.2). It runs 36 s after the
     # enqueue. If agent_reply saved nothing (its worker died, or it timed out), the Customer
     # gets the FR-22 fallback now. If a reply was saved, the shared check makes this a no-op.
     with job_span("agent_reply_guard", traceparent, request_id):

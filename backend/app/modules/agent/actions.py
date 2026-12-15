@@ -3,7 +3,7 @@
 # making a quote, and the Booking Request (all called from settle.py and tools.py). Each one runs
 # here, the same way:
 #   - in its own short transaction (AR-4): no AI call is waiting inside it,
-#   - with a 2 s limit on waiting for a row lock: the whole turn has 9 s,
+#   - with a 2 s limit on waiting for a row lock: the whole turn has 15 s,
 #   - with its failures turned into the turn's ending:
 #       inbox ChatTaken (a person took the chat)     -> NoAIReply("hand_off", why="chat_taken")
 #       a database error, or NotFound (deleted rows) -> NoAIReply("tool_failed"): the FR-22 copy

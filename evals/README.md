@@ -143,3 +143,5 @@ The run prints SM-2 and SM-5 with `MET` or `NOT MET`. They never change the exit
 `no_free_slot` cases use a third fake Business, `full` ("BrightSpark Electricals"). It is open Monday to Saturday, 09:00 to 09:20, and every Service is longer than 20 minutes, so no time ever fits. A Business with no open days would not work: it is "not taking requests", so no real Customer could reach it.
 
 A reviewed `no_free_slot` case needs every detail and a `price` tap: the Agent looks for a time only after the Price is accepted. It may end with `"tap": "team"`, which taps the "Talk to the team" chip.
+
+In a run, `correct_result_and_service` passes a `no_free_slot` case only when it reached the time step: no tap missed, and the Agent showed the "Talk to the team" chip. A run stuck at an earlier step cannot pass by luck.

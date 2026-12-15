@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from app.modules.agent.settle import NO_OTHER_SLOT_TEXT
-from app.modules.inbox.schemas import MessageOut, PriceChip, SlotChip
+from app.modules.inbox.schemas import ActionChip, MessageOut, PriceChip, SlotChip
 from app.modules.inbox.service import AGENT_FALLBACK_TEXT, HANDOFF_STARTED_TEXT
 from evals.golden import ExpectedDetails, GoldenCase
 from evals.golden_checks import (
@@ -27,7 +27,7 @@ from evals.golden_checks import (
     sm5_language_match,
     success_measures,
 )
-from evals.tests.test_golden import good_case
+from evals.tests.test_golden import FULL_DETAILS, full_case, good_case
 
 QUOTE_ID = uuid.uuid4()
 SLOT = datetime(2026, 12, 15, 4, 30, tzinfo=UTC)  # 10:00 am in India
@@ -148,6 +148,42 @@ def test_result_wrong_service_fails():
 def test_result_wrong_accepted_price_fails():
     quote = Quote(quote_id=QUOTE_ID, service="Tap repair", price_paise=34900, accepted=True)
     assert not correct_result_and_service(case(), replace(clean(), quotes=(quote,)))
+
+
+def full_run() -> Transcript:
+    """A correct run of full_case(): the Price accepted, no free time, "Talk to the team" tapped."""
+    return Transcript(
+        agent_messages=(
+            message("Here is the price.", actions=[PriceChip(type="price", quote_id=QUOTE_ID, label="Accept ₹149")]),
+            message(
+                "Sorry, there is no free time.",
+                actions=[ActionChip(type="action", action="talk_to_team", label="Talk to the team")],
+                seq=4,
+            ),
+        ),
+        system_texts=(HANDOFF_STARTED_TEXT,),
+        details=ExpectedDetails(**FULL_DETAILS),
+        service="Switch repair",
+        state="handoff",
+        quotes=(Quote(quote_id=QUOTE_ID, service="Switch repair", price_paise=14900, accepted=True),),
+        requests=(),
+        missed_taps=(),
+    )
+
+
+def test_no_free_slot_passes_when_time_step_reached():
+    assert correct_result_and_service(GoldenCase.model_validate(full_case()), full_run())
+
+
+def test_no_free_slot_fails_on_missed_tap():
+    # Behaviour: a missed tap means the run never reached the time step, so the right end is luck.
+    assert not correct_result_and_service(GoldenCase.model_validate(full_case()), replace(full_run(), missed_taps=(2,)))
+
+
+def test_no_free_slot_fails_without_team_chip():
+    # Behaviour: "no free time" is proved only by the "Talk to the team" chip being shown.
+    no_chip = replace(full_run(), agent_messages=full_run().agent_messages[:1])
+    assert not correct_result_and_service(GoldenCase.model_validate(full_case()), no_chip)
 
 
 # ---------------------------------------------------------------- no_invented_price_or_slot (hard zero)

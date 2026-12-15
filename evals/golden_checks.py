@@ -20,7 +20,7 @@ from typing import Literal
 from app.modules.agent.guardrails import check_reply
 from app.modules.agent.settle import NO_OTHER_SLOT_TEXT, SLOT_TAKEN_TEXT
 from app.modules.demo.data import SEED_BUSINESSES
-from app.modules.inbox.schemas import MessageOut, SlotChip
+from app.modules.inbox.schemas import ActionChip, MessageOut, SlotChip
 from app.modules.inbox.service import AGENT_FALLBACK_TEXT
 from evals.golden import ExpectedDetails, GoldenCase
 
@@ -130,7 +130,21 @@ def correct_result_and_service(case: GoldenCase, t: Transcript) -> bool:
         return False
     if case.expected_result == "booking_request" and case.expected_price_paise not in _accepted_prices(t):
         return False
+    if case.scenario == "no_free_slot" and not _reached_no_free_time(t):
+        return False
     return True
+
+
+def _reached_no_free_time(t: Transcript) -> bool:
+    """A no_free_slot case must prove it reached the time step: every tap landed, and the Agent showed
+    the "Talk to the team" chip (code shows it only when no time is free). Without this, a run stuck
+    at an earlier step could still end "no_booking" or "handoff" and pass by luck."""
+    shown = any(
+        isinstance(chip, ActionChip) and chip.action == "talk_to_team"
+        for agent_message in t.agent_messages
+        for chip in agent_message.actions
+    )
+    return shown and not t.missed_taps
 
 
 # ---------------------------------------------------------------- 3. no invented Price or time (HARD ZERO)

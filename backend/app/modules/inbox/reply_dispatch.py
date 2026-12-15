@@ -6,7 +6,7 @@
 # 1. Abort a guard still waiting under the same key (a give back of an old Message): SAQ
 #    would ignore the new guard, and the old one could fire in the middle of the new turn.
 # 2. Enqueue agent_reply (the worker answers).
-# 3. Enqueue its guard, 25 s later (it saves the fallback if the worker crashed or timed out).
+# 3. Enqueue its guard, 36 s later (it saves the fallback if the worker crashed or timed out).
 # 4. If step 2 failed, no reply will come: save the fallback now.
 #
 # The queue settings and job keys live here, not in service.py: the service decides WHETHER
