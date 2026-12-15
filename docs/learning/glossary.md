@@ -29,7 +29,7 @@ Plain-word meanings. Newest terms at the bottom.
 - **Check** - A small piece of code that looks at one reply and says pass or fail.
 - **Score** - The share of cases that passed one check, from 0.00 to 1.00.
 - **Baseline** - The best scores so far, saved in `evals/baseline.json`. A score below it fails the eval.
-- **Golden Dataset** - The reviewed set of test cases that the Evals use. Today it has one placeholder case; Epic 7 adds 30 real ones.
+- **Golden Dataset** - The reviewed set of test cases that the Evals use. Story 7.3 added the first 30 real ones.
 - **Exit code** - The number a program gives back when it ends. `0` means ok; any other number means a problem. CI reads it.
 - **Placeholder** - A simple stand-in for something that does not exist yet.
 - **CI** - Continuous Integration. A robot that runs your checks on every change, on a clean machine.
@@ -324,7 +324,11 @@ Plain-word meanings. Newest terms at the bottom.
 - **Real agent loop** - The same code path production runs for one Agent turn (`reply.answer`). The eval calls it directly, so it tests the real thing, not a copy.
 - **Hard-zero check** - A check that must score 1.00 in every run. One failure fails the run, whatever the baseline says.
 - **Chip tap** - The Customer presses a button (a chip) that code built, such as the Price chip. Only a tap accepts a Price; typed "yes" does not.
-- **Missed tap** - A `tap` in a Golden case that found no chip on screen, so it was sent as typed text. It usually means the case file is wrong.
+- **Missed tap** - A `tap` in a Golden case that found no chip on screen, so it was sent as typed text. Either the case file is wrong, or the Agent went off the expected path (in Story 7.3: it asked for the Service again).
 - **Dataset version** - A short fingerprint (12 hex characters of a SHA-256 hash) of the reviewed cases. Any change to a case changes it.
 - **Temperature** - A setting for how random an AI's word choice is. 0 means "always pick the most likely word", so runs repeat better.
 - **Flaky test** - A test that passes or fails at random, without a code change. Find the random input and remove it.
+- **Golden baseline** - The scores of the full Golden run that you accepted as the floor, saved in `evals/golden_baseline.json` with `--save-baseline`. A hard-zero failure or an `error` case blocks the save.
+- **Success measure (SM-2, SM-5)** - A product goal from the PRD with a target number. SM-2: at least 90% of booking cases end in a correct Booking Request. SM-5: at least 95% of Agent replies are in the Customer's language.
+- **Timing chain** - Time limits that must fit inside each other: turn (15 s) ≤ lock wait (15 s); job timeout (33 s) ≥ wait + turn + 3; guard (36 s) > job timeout; lock TTL (40 s) > job timeout. Change one, check them all.
+- **Fully booked eval Business** - "BrightSpark Electricals", open only 09:00-09:20 with longer Services, so no time ever fits. Only evals use it, to test the "no free time" path.
