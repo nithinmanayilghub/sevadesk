@@ -150,3 +150,29 @@ test("replace with an updater works on the newest data, even from an old render"
   act(() => replaceFromOldRender((current) => `${current}!`));
   expect(result.current).toMatchObject({ status: "ready", data: "new!" });
 });
+
+// reserve(): a poll takes a ticket when it STARTS, so an answer that began before a newer load
+// (e.g. the reload after Confirm) can never put the older data back.
+test("a reserved replace does nothing after a newer reload started", async () => {
+  const reloadAnswer = deferred();
+  const fetch = vi.fn().mockResolvedValueOnce(ok("first")).mockReturnValueOnce(reloadAnswer.promise);
+  const { result } = renderHook(() => useLoad(fetch, []));
+  await waitFor(() => expect(result.current).toMatchObject({ data: "first" }));
+
+  const replaceFromPoll = result.current.reserve(); // the poll starts
+  act(() => result.current.reload()); // a tap reloads while the poll still runs
+  await act(async () => reloadAnswer.resolve(ok("after tap")));
+  act(() => replaceFromPoll("old poll answer")); // the poll ends with data from before the tap
+
+  expect(result.current).toMatchObject({ status: "ready", data: "after tap" });
+});
+
+test("a reserved replace works when nothing newer started", async () => {
+  const { result } = renderHook(() => useLoad(() => Promise.resolve(ok("first")), []));
+  await waitFor(() => expect(result.current).toMatchObject({ data: "first" }));
+
+  const replaceFromPoll = result.current.reserve();
+  act(() => replaceFromPoll("poll answer"));
+
+  expect(result.current).toMatchObject({ status: "ready", data: "poll answer" });
+});

@@ -99,7 +99,7 @@ development_status:
   epic-7-retrospective: optional
 
   epic-8: backlog
-  8-1-owner-dashboard-shows-today-at-a-glance: backlog
+  8-1-owner-dashboard-shows-today-at-a-glance: done
   8-2-seeded-demo-businesses-with-a-reset-command: backlog
   8-3-portfolio-landing-page: backlog
   8-4-end-to-end-tests-for-the-key-journeys: backlog

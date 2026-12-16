@@ -3440,6 +3440,92 @@
           }
         }
       }
+    },
+    "/api/v1/dashboard": {
+      "get": {
+        "summary": "Get Dashboard",
+        "operationId": "get_dashboard",
+        "parameters": [
+          {
+            "name": "__Host-sevadesk_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sevadesk Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3628,6 +3714,18 @@
             "format": "uuid",
             "title": "Customer Id"
           },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
           "service_id": {
             "type": "string",
             "format": "uuid",
@@ -3730,6 +3828,7 @@
         "required": [
           "booking_id",
           "customer_id",
+          "conversation_id",
           "service_id",
           "service_name",
           "price_paise",
@@ -4243,6 +4342,60 @@
         ],
         "title": "CustomerOut",
         "description": "The Customer detail sheet (story 4.5). No name or phone yet: those come in a later story."
+      },
+      "DashboardOut": {
+        "properties": {
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "today": {
+            "type": "string",
+            "format": "date",
+            "title": "Today"
+          },
+          "jobs_today": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarBooking"
+            },
+            "type": "array",
+            "title": "Jobs Today"
+          },
+          "waiting_requests": {
+            "items": {
+              "$ref": "#/components/schemas/BookingRequestCard"
+            },
+            "type": "array",
+            "title": "Waiting Requests"
+          },
+          "handoffs": {
+            "items": {
+              "$ref": "#/components/schemas/InboxRow"
+            },
+            "type": "array",
+            "title": "Handoffs"
+          },
+          "new_chats_this_week": {
+            "type": "integer",
+            "title": "New Chats This Week"
+          },
+          "confirmed_bookings_this_week": {
+            "type": "integer",
+            "title": "Confirmed Bookings This Week"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timezone",
+          "today",
+          "jobs_today",
+          "waiting_requests",
+          "handoffs",
+          "new_chats_this_week",
+          "confirmed_bookings_this_week"
+        ],
+        "title": "DashboardOut",
+        "description": "Today at a glance, for Owner and Staff. Personal data (names, phones): never logged (AD-13)."
       },
       "DayIn": {
         "properties": {

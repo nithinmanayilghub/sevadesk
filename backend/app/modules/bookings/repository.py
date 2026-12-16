@@ -132,6 +132,17 @@ class BookingRepository(TenantRepository[Booking]):
         query = self._select().where(_open_request(now), Booking.conversation_id == conversation_id)
         return self.session.scalars(query.order_by(Booking.id.desc()).limit(1)).first()
 
+    def live_requests(self, now: datetime) -> list[Booking]:
+        """Every OPEN request of the Business, soonest expiry first (Story 8.1: the Dashboard).
+        The SAME rule as the card and the badge (_open_request)."""
+        query = self._select().where(_open_request(now))
+        return list(self.session.scalars(query.order_by(Booking.expires_at, Booking.id)))
+
+    def count_starting_between(self, start: datetime, end: datetime, states: Collection[str]) -> int:
+        """How many Bookings in these states START in [start, end) (Story 8.1: the week count)."""
+        query = self._select().where(Booking.state.in_(states), Booking.starts_at >= start, Booking.starts_at < end)
+        return self.session.scalar(query.with_only_columns(func.count(), maintain_column_froms=True))
+
     def chat_badges(self, conversation_ids: Collection[uuid.UUID], now: datetime) -> dict[uuid.UUID, BookingBadge]:
         """The Inbox pill of each of these chats (Stories 6.8, 6.9). At most two queries.
 

@@ -10,6 +10,7 @@ from app.modules.accounts import router as accounts_router
 from app.modules.accounts import team_router
 from app.modules.bookings import router as bookings_router
 from app.modules.business import router as business_router
+from app.modules.dashboard import router as dashboard_router
 from app.modules.inbox import router as inbox_router
 
 # First, so every log line and query after this is traced.
@@ -27,6 +28,7 @@ app.include_router(team_router.router)
 app.include_router(business_router.router)
 app.include_router(inbox_router.router)
 app.include_router(bookings_router.router)
+app.include_router(dashboard_router.router)
 register_error_handlers(app)
 # Added before add_request_id, so it runs INSIDE it: a refused request still gets a request ID and a log line.
 add_origin_guard(app)

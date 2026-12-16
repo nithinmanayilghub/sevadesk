@@ -5,7 +5,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
-import { BookingRequestCard } from "./BookingRequestCard";
+import { BookingRequestCard, BookingRequestDetails } from "./BookingRequestCard";
 
 vi.mock("@/api/client", () => ({ api: { GET: vi.fn(), POST: vi.fn() } }));
 const GET = vi.mocked(api.GET);
@@ -17,6 +17,7 @@ const NOW = new Date("2026-11-29T18:30:00Z"); // Mon 30 Nov 00:00 in India
 const CARD: Card = {
   booking_id: "b-1",
   customer_id: "c-1",
+  conversation_id: "chat-1",
   service_id: "s-1",
   service_name: "Fan repair",
   price_paise: 49900,
@@ -247,4 +248,21 @@ test("Confirm has the button-action look: a pill with a hidden circle icon (DESI
   const confirm = await screen.findByRole("button", { name: "Confirm" });
   expect(confirm).toHaveClass("rounded-full");
   expect(confirm.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+});
+
+// Story 8.1: the Dashboard shows several cards on one page. Each needs its own ids, or a label
+// or a heading would point at another card's element.
+test("two cards have different heading and Technician picker ids", () => {
+  const card = { ...CARD, technicians: TWO_TECHNICIANS };
+  render(
+    <>
+      <BookingRequestDetails card={{ ...card, booking_id: "b-1" }} onSettled={() => {}} />
+      <BookingRequestDetails card={{ ...card, booking_id: "b-2" }} onSettled={() => {}} />
+    </>,
+  );
+
+  const headings = screen.getAllByRole("region").map((section) => section.getAttribute("aria-labelledby"));
+  expect(new Set(headings).size).toBe(2);
+  const pickers = screen.getAllByLabelText("Technician").map((select) => select.id);
+  expect(new Set(pickers).size).toBe(2);
 });

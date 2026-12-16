@@ -1,8 +1,8 @@
 "use client";
 // The setup checklist on the Dashboard (story 3.3, FR-14): Add Services -> Set Working Hours
 // -> Copy chat link. When both setup steps are done, the card turns emerald and the last
-// step becomes a Copy button. Owners only (manage_setup); other Users see "Coming soon."
-// until the Dashboard story builds the rest.
+// step becomes a Copy button, and stays (the link stays useful; UX-DR23). Owners only
+// (manage_setup): Staff see nothing here, only the Dashboard below it (story 8.1).
 import { Check, Circle } from "lucide-react";
 import Link from "next/link";
 import { api } from "@/api/client";
@@ -36,7 +36,7 @@ function LinkStep({ href, label, done }: { href: string; label: string; done: bo
 
 export function SetupChecklist() {
   const isOwner = usePermissions().includes("manage_setup");
-  if (!isOwner) return <p className="text-muted-foreground">Coming soon.</p>;
+  if (!isOwner) return null;
   return <OwnerChecklist />;
 }
 

@@ -765,24 +765,71 @@ def open_request_for_chat(session: Session, actor: Actor, conversation_id: uuid.
     row = BookingRepository(session).open_request_for_chat(conversation_id, clock.now)
     if row is None:
         return None
-    # The database says every request has an expiry (request_has_expiry): only for the type checker.
-    assert row.expires_at is not None
-    status = status_of(row, clock.now, accounts_service.permissions_for(actor.roles))
-    return BookingRequestOut(
-        booking_id=row.id,
-        customer_id=row.customer_id,
-        service_id=row.service_id,
-        # service_names includes Services turned off since; the foreign key says it exists.
-        service_name=business_service.service_names(session, {row.service_id})[row.service_id],
-        price_paise=row.price_paise,
-        starts_at=row.starts_at,
-        ends_at=row.ends_at,
-        expires_at=row.expires_at,
-        address=row.address,
-        timezone=clock.timezone,
-        actions=list(status.actions),
-        technicians=accounts_service.active_technicians(session),
-    )
+    return _request_cards(session, actor, clock, [row])[0]
+
+
+def waiting_requests(session: Session, actor: Actor) -> list[BookingRequestOut]:
+    """Every LIVE Booking Request of the Business, soonest expiry first (Story 8.1, FR-18a).
+
+    For the Dashboard: Owner and Staff only. Read only: no lock. Live = the same rule as the
+    chat's card (requested AND not expired yet), so a request the sweep has not reached yet
+    but whose time is up never shows."""
+    accounts_service.require_roles(actor, Permission.SEE_DASHBOARD)
+    clock = business_service.business_clock(session)
+    return _request_cards(session, actor, clock, BookingRepository(session).live_requests(clock.now))
+
+
+def _request_cards(
+    session: Session, actor: Actor, clock: BusinessClock, rows: list[Booking]
+) -> list[BookingRequestOut]:
+    """The card facts of these requests. ONE query for the Service names and ONE for the
+    Technicians, however many rows (no query per row)."""
+    if not rows:
+        return []
+    # service_names includes Services turned off since; the foreign key says each exists.
+    services = business_service.service_names(session, {row.service_id for row in rows})
+    technicians = accounts_service.active_technicians(session)
+    permissions = accounts_service.permissions_for(actor.roles)
+    cards = []
+    for row in rows:
+        # The database says every request has an expiry (request_has_expiry): only for the type checker.
+        assert row.expires_at is not None
+        cards.append(
+            BookingRequestOut(
+                booking_id=row.id,
+                customer_id=row.customer_id,
+                conversation_id=row.conversation_id,
+                service_id=row.service_id,
+                service_name=services[row.service_id],
+                price_paise=row.price_paise,
+                starts_at=row.starts_at,
+                ends_at=row.ends_at,
+                expires_at=row.expires_at,
+                address=row.address,
+                timezone=clock.timezone,
+                actions=list(status_of(row, clock.now, permissions).actions),
+                technicians=technicians,
+            )
+        )
+    return cards
+
+
+# The states that count as "confirmed this week" on the Dashboard (Story 8.1): a completed job
+# was confirmed first. A cancelled one, a request, or a declined one was not.
+CONFIRMED_STATES = ("confirmed", "completed")
+
+
+def jobs_to_do(jobs: list[CalendarBooking]) -> list[CalendarBooking]:
+    """The jobs still to do (Story 8.1, the Dashboard's "Today"): confirmed only, in the same
+    order. A completed job is done; a request is not a job yet. bookings owns this rule."""
+    return [job for job in jobs if job.state == "confirmed"]
+
+
+def count_confirmed_starting_between(session: Session, actor: Actor, start: datetime, end: datetime) -> int:
+    """How many confirmed (or completed) jobs START in [start, end) (Story 8.1, FR-28).
+    The caller works out the window on the Business clock. Owner and Staff only."""
+    accounts_service.require_roles(actor, Permission.SEE_DASHBOARD)
+    return BookingRepository(session).count_starting_between(start, end, CONFIRMED_STATES)
 
 
 def chat_request_badges(session: Session, conversation_ids: set[uuid.UUID]) -> dict[uuid.UUID, BookingBadge]:

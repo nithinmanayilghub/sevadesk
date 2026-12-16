@@ -205,6 +205,7 @@ class BookingRequestOut(BaseModel):
 
     booking_id: uuid.UUID
     customer_id: uuid.UUID
+    conversation_id: uuid.UUID | None  # the chat it came from (Story 8.1: the Dashboard opens it)
     service_id: uuid.UUID
     service_name: str  # also for a Service turned off since (it was on when the Customer asked)
     price_paise: int  # the Price the Customer accepted (the quote's), not today's

@@ -7,6 +7,9 @@
 // - replace(data): show data a save already answered with, so no extra request is needed.
 //   Pass an updater, replace((current) => ...), to change the newest data, not a copy from
 //   an older render.
+// - reserve(): for a poll. Call it when the poll STARTS; it returns a replace that does nothing
+//   if any load or replace started since (e.g. the reload after a tap), so a poll that began
+//   before the tap can never put the older data back.
 // - reload and replace are for event handlers (clicks, saves, pageshow), not for a child's
 //   effect: the newest fetch function is stored in an effect, after children's effects run.
 // - the latest request wins: an older answer, or one that arrives after the screen
@@ -17,7 +20,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type State<T> = { status: "loading" } | { status: "ready"; data: T } | { status: "failed" } | { status: "not_found" };
-export type Loaded<T> = State<T> & { reload: () => void; replace: (next: T | ((current: T) => T)) => void };
+export type Loaded<T> = State<T> & {
+  reload: () => void;
+  replace: (next: T | ((current: T) => T)) => void;
+  reserve: () => (next: T) => void;
+};
 
 // The shape openapi-fetch returns: data on success, and always the raw response.
 type Answer<T> = { data?: T; response: Response };
@@ -80,6 +87,13 @@ export function useLoad<T>(fetch: () => Promise<Answer<T>>, inputs: readonly unk
     [key],
   );
 
+  const reserve = useCallback(() => {
+    const id = latest.current; // the newest request when the poll starts
+    return (next: T) => {
+      if (id === latest.current) replace(next); // nothing newer started meanwhile
+    };
+  }, [replace]);
+
   const state: State<T> = stored.key === key ? stored.state : { status: "loading" };
-  return { ...state, reload, replace };
+  return { ...state, reload, replace, reserve };
 }
