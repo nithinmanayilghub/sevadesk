@@ -26,8 +26,8 @@ from sqlalchemy.orm import Session
 from app.core.db import get_engine, set_lock_timeout
 from app.core.errors import NotFound
 from app.modules.agent.metered import NoAIReply
-from app.modules.inbox import service as inbox_service
-from app.modules.inbox.service import ChatTaken
+from app.modules.inbox import agent_chat
+from app.modules.inbox.agent_chat import ChatTaken
 
 LOCK_TIMEOUT_SECONDS = 2
 
@@ -54,7 +54,7 @@ def run_write[T](conversation_id: uuid.UUID, write: Callable[[Session], T]) -> T
     like run_action ("hand_off" with why "chat_taken" when a person took the chat)."""
 
     def gated(session: Session) -> T:
-        inbox_service.lock_chat_for_agent(session, conversation_id)
+        agent_chat.lock_chat_for_agent(session, conversation_id)
         return write(session)
 
     return run_action(gated)

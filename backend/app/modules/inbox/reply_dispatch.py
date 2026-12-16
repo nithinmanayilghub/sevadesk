@@ -31,7 +31,7 @@ from app.core.jobs import (
     enqueue,
 )
 from app.core.tenancy import tenant_scope
-from app.modules.inbox import service
+from app.modules.inbox import agent_chat
 from app.modules.inbox.service import ReplyJob
 
 logger = logging.getLogger(__name__)
@@ -97,4 +97,4 @@ async def _replace_waiting_guard(job: ReplyJob) -> None:
 def _save_fallback_now(job: ReplyJob) -> None:
     # This background task is an entry point, so it owns its transaction (AD-15).
     with tenant_scope(job.business_id), Session(get_engine()) as session, session.begin():
-        service.save_fallback_reply(session, job.conversation_id, job.seq, "enqueue_lost")
+        agent_chat.save_fallback_reply(session, job.conversation_id, job.seq, "enqueue_lost")

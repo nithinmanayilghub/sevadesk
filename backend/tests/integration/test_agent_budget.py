@@ -18,9 +18,9 @@ from app.core.tenancy import tenant_scope
 from app.core.tokens import new_token
 from app.modules.agent import cap, reply
 from app.modules.agent.adapters.fake import FakeAI
-from app.modules.inbox import service as inbox_service
+from app.modules.inbox import agent_chat
+from app.modules.inbox.agent_chat import HANDOFF_STARTED_TEXT
 from app.modules.inbox.models import Conversation, Message
-from app.modules.inbox.service import HANDOFF_STARTED_TEXT
 
 MONTH = "2026-12"
 
@@ -163,15 +163,15 @@ def test_other_chats_do_not_count(chat):
         ).one()
     since = datetime.now(UTC) - timedelta(hours=24)
     with tenant_scope(chat.business_id), Session(get_engine()) as session:
-        assert inbox_service.agent_replies_since(session, first, since) == 1
-        assert inbox_service.agent_replies_since(session, second, since) == 0
+        assert agent_chat.agent_replies_since(session, first, since) == 1
+        assert agent_chat.agent_replies_since(session, second, since) == 0
 
 
 def test_system_fallbacks_do_not_count(chat, limit_of_one):
     # Only Agent replies count toward the limit; the FR-22 fallback is a system Message.
     chat.send("AC not cooling")
     with tenant_scope(chat.business_id), Session(get_engine()) as session, session.begin():
-        inbox_service.save_fallback_reply(session, chat.conversation_id, 1, "ai_failed")
+        agent_chat.save_fallback_reply(session, chat.conversation_id, 1, "ai_failed")
     with Session(get_engine()) as session, session.begin():  # the team hands the chat back
         session.execute(update(Conversation).where(Conversation.id == chat.conversation_id).values(state="agent"))
     chat.send("Still there?")

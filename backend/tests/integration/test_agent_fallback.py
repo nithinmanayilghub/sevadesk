@@ -15,7 +15,7 @@ from tests.integration.test_tenant_isolation import _setup
 
 from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
-from app.modules.inbox import service
+from app.modules.inbox import agent_chat
 
 FR22 = "We got your message. The team will reply soon."
 
@@ -23,7 +23,7 @@ FR22 = "We got your message. The team will reply soon."
 def fallback(chat, seq: int, reason: str = "ai_failed"):
     """Run save_fallback_reply in its own transaction, as the worker does."""
     with tenant_scope(chat.business_id), Session(get_engine()) as session, session.begin():
-        return service.save_fallback_reply(session, chat.conversation_id, seq, reason)
+        return agent_chat.save_fallback_reply(session, chat.conversation_id, seq, reason)
 
 
 def system_bodies(conversation_id: uuid.UUID) -> list[str]:
@@ -72,7 +72,7 @@ def test_poll_after_fallback_stops_still_working(make_client, sign_up_owner):
     post(customer, slug, "one")
     conversation_id = conversation_of(business_id).id
     with tenant_scope(business_id), Session(get_engine()) as session, session.begin():
-        assert service.save_fallback_reply(session, conversation_id, 1, "ai_failed") is not None
+        assert agent_chat.save_fallback_reply(session, conversation_id, 1, "ai_failed") is not None
     answer = poll(customer, slug)
     assert answer["snapshot"] == {
         "conversation_state": "handoff",
@@ -158,10 +158,10 @@ def test_fallback_not_saved_logs_nothing(chat, caplog):
 @pytest.mark.parametrize(
     ("reason", "body"),
     [
-        ("daily_cap", service.HANDOFF_STARTED_TEXT),
-        ("monthly_budget", service.HANDOFF_STARTED_TEXT),
-        ("chat_limit", service.HANDOFF_STARTED_TEXT),
-        ("guardrail", service.HANDOFF_STARTED_TEXT),
+        ("daily_cap", agent_chat.HANDOFF_STARTED_TEXT),
+        ("monthly_budget", agent_chat.HANDOFF_STARTED_TEXT),
+        ("chat_limit", agent_chat.HANDOFF_STARTED_TEXT),
+        ("guardrail", agent_chat.HANDOFF_STARTED_TEXT),
         ("ai_failed", FR22),
         ("deadline", FR22),
         ("cap_unavailable", FR22),

@@ -25,8 +25,8 @@ from app.modules.bookings import service as bookings_service
 from app.modules.bookings.models import Booking
 from app.modules.business import service as business_service
 from app.modules.business.schemas import WeekIn
+from app.modules.inbox.agent_chat import HANDOFF_STARTED_TEXT
 from app.modules.inbox.schemas import ChipRef
-from app.modules.inbox.service import HANDOFF_STARTED_TEXT
 
 pytestmark = pytest.mark.usefixtures("fixed_clock")
 

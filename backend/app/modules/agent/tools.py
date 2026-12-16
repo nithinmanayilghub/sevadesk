@@ -25,7 +25,7 @@ from pydantic import ValidationError
 
 from app.modules.agent.actions import run_action
 from app.modules.agent.ai import ToolCall, ToolSpec, ToolStep
-from app.modules.inbox import service as inbox_service
+from app.modules.inbox import agent_chat
 from app.modules.inbox.schemas import BookingDetailsIn
 
 logger = logging.getLogger(__name__)
@@ -124,7 +124,7 @@ def _save_booking_details(conversation_id: uuid.UUID, call: ToolCall) -> ToolOut
         return _error(call, "bad arguments")
     # A person took the chat: run_action raises NoAIReply("hand_off"), so the turn ends with no
     # paid speak call and no new step (story 6.11 review).
-    status = run_action(lambda session: inbox_service.save_booking_details(session, conversation_id, details))
+    status = run_action(lambda session: agent_chat.save_booking_details(session, conversation_id, details))
     return ToolOutcome(ToolStep(call=call, result=status.model_dump_json()), missing=status.missing)
 
 

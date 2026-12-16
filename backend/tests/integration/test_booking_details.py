@@ -1,6 +1,6 @@
 # Integration tests: the booking details the Agent collects for a chat (story 6.4, FR-16).
 # inbox stores them: the phone on the Customer; name, address, problem, and Service on the
-# Conversation. save_booking_details checks each field alone, and missing_booking_details says
+# Conversation. save_booking_details checks each field alone, and booking_details().missing says
 # what the Agent must still ask for. The Agent calls these through its tools (agent/tools.py).
 import uuid
 
@@ -16,10 +16,11 @@ from tests.integration.test_tenant_isolation import SERVICE
 from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
 from app.core.tokens import new_token
+from app.modules.inbox import agent_chat
 from app.modules.inbox import service as inbox_service
+from app.modules.inbox.agent_chat import ChatTaken
 from app.modules.inbox.models import Conversation, Customer
-from app.modules.inbox.schemas import BookingDetailsIn, BookingDetailsStatus
-from app.modules.inbox.service import ChatTaken
+from app.modules.inbox.schemas import DETAIL_FIELDS, BookingDetailsIn, BookingDetailsStatus
 
 __all__ = ["fixed_clock"]  # imported so pytest can find the fixture by name
 ALL_MISSING = ["name", "phone", "address", "problem", "service_id"]
@@ -28,12 +29,12 @@ ALL_MISSING = ["name", "phone", "address", "problem", "service_id"]
 def save(business_id: uuid.UUID, conversation_id: uuid.UUID, **fields) -> BookingDetailsStatus:
     """One tool call's save: its own transaction, inside the Business (as the Agent's job runs it)."""
     with tenant_scope(business_id), Session(get_engine()) as session, session.begin():
-        return inbox_service.save_booking_details(session, conversation_id, BookingDetailsIn(**fields))
+        return agent_chat.save_booking_details(session, conversation_id, BookingDetailsIn(**fields))
 
 
 def missing(business_id: uuid.UUID, conversation_id: uuid.UUID) -> list[str]:
     with tenant_scope(business_id), Session(get_engine()) as session, session.begin():
-        return inbox_service.missing_booking_details(session, conversation_id)
+        return agent_chat.booking_details(session, conversation_id).missing
 
 
 def chat_rows(conversation_id: uuid.UUID) -> tuple[Conversation, Customer]:
@@ -212,7 +213,7 @@ def test_second_phone_never_overwrites_known_customer(sign_up_owner):
     chat = new_chat(business_id)
     save(business_id, chat, phone=PHONE)
     status = save(business_id, chat, phone="9123456789")
-    assert status.errors == {"phone": inbox_service.PHONE_ALREADY_SET}
+    assert status.errors == {"phone": agent_chat.PHONE_ALREADY_SET}
     assert chat_rows(chat)[1].phone == "+919876543210"
 
 
@@ -224,7 +225,7 @@ def test_second_phone_never_merges_two_customers(sign_up_owner):
     y = known_customer(owner, service_id, phone="9123456789", start=MON_10 + HOUR)
     chat = new_chat(business_id)
     save(business_id, chat, phone=PHONE)
-    assert save(business_id, chat, phone="9123456789").errors == {"phone": inbox_service.PHONE_ALREADY_SET}
+    assert save(business_id, chat, phone="9123456789").errors == {"phone": agent_chat.PHONE_ALREADY_SET}
     assert {x, y} <= customer_ids(business_id)
     assert chat_rows(chat)[0].customer_id == x
 
@@ -268,13 +269,13 @@ def test_take_over_during_phone_save_undoes_the_phone(sign_up_owner, monkeypatch
         known_customer(owner, service_id)
     chat = new_chat(business_id)
     before = customer_ids(business_id)
-    real_save_phone = inbox_service._save_phone
+    real_save_phone = agent_chat._save_phone
 
     def take_over_first(*arguments):
         set_state(chat, "handoff")  # the Take over, committed in its own transaction
         return real_save_phone(*arguments)
 
-    monkeypatch.setattr(inbox_service, "_save_phone", take_over_first)
+    monkeypatch.setattr(agent_chat, "_save_phone", take_over_first)
     with pytest.raises(ChatTaken):
         save(business_id, chat, phone=PHONE, address="Flat 4")
     conversation, customer = chat_rows(chat)
@@ -307,15 +308,18 @@ def test_phone_saved_by_an_overlapping_job_is_not_an_error(sign_up_owner, monkey
     assert chat_rows(chat)[1].id == known_id
 
 
-def test_chosen_service_id_is_the_saved_service(sign_up_owner):
-    # Behaviour (Story 6.5): the Agent learns which Service the chat chose; None before a choice.
+def test_booking_details_reads_the_chosen_service_and_what_is_missing(sign_up_owner):
+    # Behaviour (Story 6.5, 2026-12-16 refactor): ONE read tells the Agent the chosen Service (None
+    # before a choice) and the details still missing, in DETAIL_FIELDS order.
     _, business_id, service_id = make_shop(sign_up_owner)
     chat = new_chat(business_id)
 
-    def chosen() -> uuid.UUID | None:
+    def details() -> agent_chat.ChatDetails:
         with Session(get_engine()) as session, tenant_scope(business_id):
-            return inbox_service.chosen_service_id(session, chat)
+            return agent_chat.booking_details(session, chat)
 
-    assert chosen() is None
+    assert details() == agent_chat.ChatDetails(service_id=None, missing=list(DETAIL_FIELDS))
     save(business_id, chat, service_id=str(service_id))
-    assert chosen() == service_id
+    after = details()
+    assert after.service_id == service_id
+    assert "service_id" not in after.missing

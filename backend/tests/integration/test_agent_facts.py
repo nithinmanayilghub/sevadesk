@@ -11,7 +11,7 @@ from app.core.tenancy import tenant_scope
 from app.modules.agent.ai import Turn
 from app.modules.agent.context import read_facts
 from app.modules.agent.flow import ServiceFact
-from app.modules.inbox import service as inbox_service
+from app.modules.inbox import agent_chat
 
 pytestmark = pytest.mark.usefixtures("fixed_clock")
 __all__ = ["fixed_clock"]  # imported so pytest can find the fixture by name
@@ -21,7 +21,7 @@ def test_read_facts_has_services_open_days_and_missing(sign_up_owner):
     owner, business_id, service_id = make_shop(sign_up_owner)
     chat = new_chat(business_id, body="Fan not working")
     with tenant_scope(business_id), Session(get_engine()) as session, session.begin():
-        history = inbox_service.agent_history(session, chat, 1)
+        history = agent_chat.agent_history(session, chat, 1)
         facts = read_facts(session, chat, history)
     assert facts.turns == [Turn("customer", "Fan not working")]
     assert facts.flow.services == (ServiceFact(service_id, "Fan repair"),)
@@ -36,5 +36,5 @@ def test_read_facts_skips_inactive_services(sign_up_owner):
     owner.put(f"/api/v1/services/{service_id}", json=SERVICE | {"is_active": False})
     chat = new_chat(business_id)
     with tenant_scope(business_id), Session(get_engine()) as session, session.begin():
-        facts = read_facts(session, chat, inbox_service.agent_history(session, chat, 1))
+        facts = read_facts(session, chat, agent_chat.agent_history(session, chat, 1))
     assert facts.flow.services == ()

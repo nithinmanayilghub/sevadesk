@@ -27,6 +27,7 @@ from app.modules.bookings import service as bookings_service
 from app.modules.bookings.models import Booking
 from app.modules.bookings.schemas import RequestChoice
 from app.modules.bookings.service import BookingStateChanged
+from app.modules.inbox import agent_chat
 from app.modules.inbox import poll as poll_module
 from app.modules.inbox import service as inbox_service
 from app.modules.inbox.models import Conversation, Message
@@ -64,7 +65,7 @@ def asked(make_client, sign_up_owner) -> Asked:
         booking = bookings_service.create_request(
             session,
             RequestChoice(quote_id=quote_id, starts_at=MON_10),
-            lambda: inbox_service.lock_chat_for_request(session, chat),
+            lambda: agent_chat.lock_chat_for_request(session, chat),
         )
     cursor = poll(customer, slug)["cursor"]
     return Asked(owner, customer, slug, business_id, chat, booking.booking_id, cursor)

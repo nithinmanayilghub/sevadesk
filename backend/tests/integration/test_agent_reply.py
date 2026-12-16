@@ -23,9 +23,9 @@ from app.modules.agent import cap, metered, reply, turn
 from app.modules.agent.adapters.fake import FakeAI
 from app.modules.agent.ai import AIFailed, AIReply, ToolCall
 from app.modules.business.models import Service
-from app.modules.inbox import service as inbox_service
+from app.modules.inbox import agent_chat
+from app.modules.inbox.agent_chat import HANDOFF_STARTED_TEXT
 from app.modules.inbox.schemas import BookingDetailsIn
-from app.modules.inbox.service import HANDOFF_STARTED_TEXT
 
 
 class StubAI:
@@ -305,7 +305,7 @@ def save_all_details(chat) -> None:
         service_id=add_service(chat.business_id),
     )
     with tenant_scope(chat.business_id), Session(get_engine()) as session, session.begin():
-        inbox_service.save_booking_details(session, chat.conversation_id, details)
+        agent_chat.save_booking_details(session, chat.conversation_id, details)
 
 
 SAVE_NAME = ToolCall("c1", "save_booking_details", {"name": "Asha"})
@@ -419,7 +419,7 @@ def test_tool_database_error_falls_back(chat, monkeypatch, caplog):
     def broken(*_):
         raise OperationalError("SET LOCAL", {}, Exception("lock timeout"))
 
-    monkeypatch.setattr(inbox_service, "save_booking_details", broken)
+    monkeypatch.setattr(agent_chat, "save_booking_details", broken)
     chat.send("Hi")
     with caplog.at_level(logging.WARNING):
         saved = chat.answer(1, FakeAI(script=[SAVE_NAME]))
@@ -440,7 +440,7 @@ def test_tool_not_found_falls_back(chat, monkeypatch, caplog):
     def gone(*_):
         raise NotFound()
 
-    monkeypatch.setattr(inbox_service, "save_booking_details", gone)
+    monkeypatch.setattr(agent_chat, "save_booking_details", gone)
     chat.send("Hi")
     with caplog.at_level(logging.WARNING):
         chat.answer(1, FakeAI(script=[SAVE_NAME]))

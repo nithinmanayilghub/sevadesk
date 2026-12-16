@@ -446,3 +446,9 @@ class BookingRequestCard(BookingRequestOut):
     customer_name: str | None  # the name saved in this chat, else the Customer's stored name
     customer_phone: str | None
     problem: str | None  # what the Customer said is wrong (Story 6.4)
+
+
+# The System Message markers of a Staff decision (story 6.8). inbox.service writes them; the Agent
+# reads them (agent/context.py) to show the AI a neutral line instead (the AI never sees a Slot time).
+CONFIRMED_PREFIX = "Confirmed: "
+DECLINED_MARKER = " can't take this request. Reason: "

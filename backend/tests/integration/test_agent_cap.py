@@ -13,7 +13,7 @@ from app.core.settings import get_settings
 from app.modules.agent import cap
 from app.modules.agent.adapters.fake import FakeAI
 from app.modules.agent.ai import AIFailed
-from app.modules.inbox.service import AGENT_FALLBACK_TEXT, HANDOFF_STARTED_TEXT
+from app.modules.inbox.agent_chat import AGENT_FALLBACK_TEXT, HANDOFF_STARTED_TEXT
 
 DAY = date(2026, 12, 2)
 

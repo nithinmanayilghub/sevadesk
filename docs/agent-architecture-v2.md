@@ -160,7 +160,7 @@ the team. Someone will reply here." `inbox` keeps the one table "reason → copy
 ### Layer 2 — Step engine (the "playbook")
 
 - **Purpose:** code decides what comes next; the AI only words it.
-- **Reuses:** `inbox.service.missing_booking_details` (the per-chat details, migration 0013),
+- **Reuses:** `inbox.agent_chat.booking_details` (the per-chat details, migration 0013),
   `bookings` reads (quote and Booking status, Stories 6.5 and 6.6).
 - **New:** `agent/flow.py`: one frozen `BookingFlow` (pure: easy to test, no database), built once
   per turn from the facts. The turn asks it for `.step`, `.allowed_tools`, `.chips()` and
@@ -174,7 +174,7 @@ the team. Someone will reply here." `inbox` keeps the one table "reason → copy
 
 - **Purpose:** every fact comes from a front door, before or during the turn (AD-8).
 - **Reuses:** `business.service.list_active_services`, `business_clock`, `open_hours`;
-  `inbox.service.save_booking_details` (with its AD-15 lock order and savepoint); `run_tool` in
+  `inbox.agent_chat.save_booking_details` (with its AD-15 lock order and savepoint); `run_tool` in
   `agent/tools.py` (own short transaction, `set_lock_timeout(session, 2)`); the `ServiceChip`
   schema and the note in `inbox/schemas.py` that Story 6.5 turns `ChatAction` into a union.
 - **New:**
