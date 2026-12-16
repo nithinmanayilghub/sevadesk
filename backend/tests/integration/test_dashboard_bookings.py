@@ -79,3 +79,26 @@ def test_technician_only_cannot_read_waiting_requests(sign_up_owner):
 
     with pytest.raises(Forbidden):
         _waiting(business_id, technician)
+
+
+def test_jobs_to_do_keeps_only_confirmed_jobs_in_order():
+    # bookings owns what "still to do" means: a completed, cancelled or requested job is not.
+    from app.modules.bookings.schemas import CalendarBooking
+
+    def job(state: str) -> CalendarBooking:
+        return CalendarBooking(
+            booking_id=uuid.uuid4(),
+            state=state,  # type: ignore[arg-type]
+            actions=[],
+            starts_at=MON_10,
+            ends_at=MON_10 + HOUR,
+            price_paise=49900,
+            service_name="Fan repair",
+            technician_email=None,
+            customer_name=None,
+            customer_phone=None,
+        )
+
+    first, done, cancelled, second = job("confirmed"), job("completed"), job("cancelled"), job("confirmed")
+
+    assert bookings_service.jobs_to_do([first, done, cancelled, second]) == [first, second]

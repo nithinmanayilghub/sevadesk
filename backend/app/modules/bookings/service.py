@@ -819,6 +819,12 @@ def _request_cards(
 CONFIRMED_STATES = ("confirmed", "completed")
 
 
+def jobs_to_do(jobs: list[CalendarBooking]) -> list[CalendarBooking]:
+    """The jobs still to do (Story 8.1, the Dashboard's "Today"): confirmed only, in the same
+    order. A completed job is done; a request is not a job yet. bookings owns this rule."""
+    return [job for job in jobs if job.state == "confirmed"]
+
+
 def count_confirmed_starting_between(session: Session, actor: Actor, start: datetime, end: datetime) -> int:
     """How many confirmed (or completed) jobs START in [start, end) (Story 8.1, FR-28).
     The caller works out the window on the Business clock. Owner and Staff only."""

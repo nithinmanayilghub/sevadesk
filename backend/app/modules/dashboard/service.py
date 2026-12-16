@@ -32,7 +32,7 @@ def get_dashboard(session: Session, actor: Actor) -> DashboardOut:
     return DashboardOut(
         timezone=clock.timezone,
         today=clock.today,
-        jobs_today=[job for job in today.bookings if job.state == "confirmed"],
+        jobs_today=bookings_service.jobs_to_do(today.bookings),
         waiting_requests=inbox_service.waiting_request_cards(session, actor),
         handoffs=inbox_service.handoff_rows(session, actor),
         new_chats_this_week=inbox_service.count_new_conversations(session, actor, week_start, week_end),

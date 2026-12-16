@@ -85,7 +85,8 @@ test("shows skeleton rows first, then the sections", async () => {
   await act(async () => finish(answer(dashboard())));
 
   expect(screen.getByRole("link", { name: /1 Jobs today/ })).toHaveAttribute("href", "/app/calendar");
-  expect(screen.getByText(/1 Waiting/)).toBeInTheDocument();
+  // Every tile opens its details (FR-28): the waiting requests are on this page, under "Needs action".
+  expect(screen.getByRole("link", { name: /1 Waiting/ })).toHaveAttribute("href", "#needs-action");
   expect(screen.getByRole("link", { name: /12 Chats this week/ })).toHaveAttribute("href", "/app/inbox");
   expect(screen.getByRole("link", { name: /3 Bookings this week/ })).toHaveAttribute("href", "/app/calendar");
 });

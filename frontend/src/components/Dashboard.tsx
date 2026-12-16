@@ -149,7 +149,14 @@ function Summary({ data }: { data: Snapshot }) {
       <Link href="/app/calendar" className={`${tile} hover:bg-muted`}>
         {`${data.jobs_today.length} Jobs today`}
       </Link>
-      <span className={tile}>{`${data.waiting_requests.length} Waiting`}</span>
+      {/* The waiting requests are on this page: jump down to them. None waiting: nothing to open. */}
+      {data.waiting_requests.length > 0 ? (
+        <a href="#needs-action" className={`${tile} hover:bg-muted`}>
+          {`${data.waiting_requests.length} Waiting`}
+        </a>
+      ) : (
+        <span className={tile}>0 Waiting</span>
+      )}
       <Link href="/app/inbox" className={`${tile} hover:bg-muted`}>
         {`${data.new_chats_this_week} Chats this week`}
       </Link>

@@ -2,6 +2,8 @@
 # in service.py):
 # - GET /api/v1/dashboard: today at a glance. The screen polls it every 5 s (AD-7), so it counts
 #   against the same per-member poll limit as the Inbox, before any of its own queries.
+#   No version short-circuit: each poll reads Postgres. An accepted exception to AD-7's cheap
+#   polls (see ARCHITECTURE-SPINE, AD-7, Story 8.1): it runs only while a tab is visible.
 from fastapi import APIRouter
 
 from app.core.db import SessionDep
