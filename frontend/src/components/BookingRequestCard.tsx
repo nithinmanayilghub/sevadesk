@@ -10,7 +10,7 @@
 //   card goes, so the User still reads why their tap did nothing.
 // - The Customer learns the decision from a system Message in the chat (the backend writes it).
 import { Check } from "lucide-react";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import {
@@ -70,7 +70,7 @@ export function BookingRequestCard({
     <>
       {request.status === "ready" && request.data && (
         // key: another request starts fresh (no old picks or open dialogs).
-        <RequestDetails key={request.data.booking_id} card={request.data} onSettled={settled} />
+        <BookingRequestDetails key={request.data.booking_id} card={request.data} onSettled={settled} />
       )}
       {request.status === "failed" && <LoadFailed onRetry={request.reload} />}
       {message && (
@@ -82,7 +82,10 @@ export function BookingRequestCard({
   );
 }
 
-function RequestDetails({ card, onSettled }: { card: Card; onSettled: (why: string) => void }) {
+// The card itself: the chat (above) and the Dashboard (story 8.1) both show it. Several can share
+// one page, so its ids come from useId(): a fixed id would point at another card's element.
+export function BookingRequestDetails({ card, onSettled }: { card: Card; onSettled: (why: string) => void }) {
+  const ids = useId();
   const [technicianId, setTechnicianId] = useState("");
   const [declining, setDeclining] = useState(false);
   const [changing, setChanging] = useState(false);
@@ -145,9 +148,9 @@ function RequestDetails({ card, onSettled }: { card: Card; onSettled: (why: stri
 
   const day = formatDate(localDate(card.starts_at, card.timezone));
   return (
-    <section aria-labelledby="booking-request-heading" className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+    <section aria-labelledby={`${ids}-heading`} className="flex flex-col gap-3 rounded-lg border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id="booking-request-heading" className="font-semibold">
+        <h3 id={`${ids}-heading`} className="font-semibold">
           Booking Request
         </h3>
         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${AMBER}`}>{expiry}</span>
@@ -186,8 +189,8 @@ function RequestDetails({ card, onSettled }: { card: Card; onSettled: (why: stri
 
       {may("confirm") && pickTechnician && (
         <div className="flex flex-col gap-1">
-          <Label htmlFor="confirm-technician">Technician</Label>
-          <TechnicianSelect id="confirm-technician" card={card} value={technicianId} onChange={setTechnicianId} />
+          <Label htmlFor={`${ids}-technician`}>Technician</Label>
+          <TechnicianSelect id={`${ids}-technician`} card={card} value={technicianId} onChange={setTechnicianId} />
         </div>
       )}
 
