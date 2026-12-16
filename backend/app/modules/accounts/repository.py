@@ -32,6 +32,10 @@ class UserRepository:
         self.session.flush()  # fills user.id; a duplicate email fails here
         return user
 
+    def delete_ids(self, user_ids: list[uuid.UUID]) -> None:
+        # users is global: the caller passes ONLY ids it read from its own Business (Story 8.2).
+        self.session.execute(delete(User).where(User.id.in_(user_ids)))
+
     def get_theme(self, user_id: uuid.UUID) -> Theme:
         # Reads only the caller's own row, so no system scope is needed.
         return Theme(self.session.scalars(select(User.theme).where(User.id == user_id)).one())
@@ -58,6 +62,10 @@ class SessionRepository:
     def delete_by_token_hash(self, token_hash: str) -> None:
         self.session.execute(delete(UserSession).where(UserSession.token_hash == token_hash))
 
+    def delete_for_users(self, user_ids: list[uuid.UUID]) -> None:
+        # Log these Users out (the demo reset, Story 8.2). A plain id list: no tenant filter here.
+        self.session.execute(delete(UserSession).where(UserSession.user_id.in_(user_ids)))
+
     def delete_for_user(self, user_id: uuid.UUID) -> None:
         # Log a User out everywhere at once (deactivation, AD-5).
         self.session.execute(delete(UserSession).where(UserSession.user_id == user_id))
@@ -70,6 +78,10 @@ class SessionRepository:
 
 class MembershipRepository(TenantRepository[Membership]):
     model = Membership
+
+    def user_ids(self) -> list[uuid.UUID]:
+        """The user id of every member of the current Business (active or not)."""
+        return list(self.session.scalars(self._select().with_only_columns(Membership.user_id)))
 
     def find_for_user(self, user_id: uuid.UUID) -> Membership | None:
         # The one tenant-table query without the tenant filter: we look up the membership

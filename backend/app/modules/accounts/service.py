@@ -317,3 +317,20 @@ def get_theme(session: Session, user_id: uuid.UUID) -> Theme:
 def set_theme(session: Session, user_id: uuid.UUID, theme: Theme) -> None:
     # No commit here: the request commits (AD-15).
     UserRepository(session).set_theme(user_id, theme)
+
+
+# ---------------------------------------------------------------- the demo reset (story 8.2)
+
+
+def delete_business_rows(session: Session) -> None:
+    """Delete ALL of the current Business's people (the demo reset). No commit here.
+
+    Call it AFTER bookings and inbox (bookings point at memberships). users and sessions are
+    global tables, so we delete them ONLY by the user ids read from this Business's memberships
+    (one Business per User, AD-4): another Business's people are never in that list."""
+    memberships = MembershipRepository(session)
+    user_ids = memberships.user_ids()
+    InviteRepository(session).delete_where()
+    SessionRepository(session).delete_for_users(user_ids)
+    memberships.delete_where()
+    UserRepository(session).delete_ids(user_ids)

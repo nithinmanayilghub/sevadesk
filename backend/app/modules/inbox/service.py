@@ -51,6 +51,7 @@ from app.modules.inbox.repository import (
     CustomerRepository,
     MessageRepository,
     NewestSeqs,
+    VisitorTokenRepository,
 )
 from app.modules.inbox.schemas import (
     CONFIRMED_PREFIX,
@@ -634,3 +635,17 @@ def _tell_customer(session: Session, booking: BookingOut, body: str) -> None:
     if conversation is None:
         raise NotFound()
     _append(session, conversation, Message(author_type="system", body=body, lang="en"))
+
+
+# ---------------------------------------------------------------- the demo reset (story 8.2)
+
+
+def delete_business_rows(session: Session) -> None:
+    """Delete ALL of the current Business's inbox rows (the demo reset). No commit here.
+
+    Call it AFTER bookings.delete_business_rows (bookings point at Customers and chats).
+    Order inside: Messages point at chats; chats point at visitor tokens and Customers."""
+    MessageRepository(session).delete_where()
+    ConversationRepository(session).delete_where()
+    VisitorTokenRepository(session).delete_where()
+    CustomerRepository(session).delete_where()
