@@ -166,6 +166,8 @@ uv run --project backend python -m evals.runner --smoke
 
 The first smoke baseline (2026-12-15, `gpt-6-luna`, temperature 0, prompt `reply.v6`, smoke dataset `07432a43c8cd`): `detail_extraction` 1.00, `correct_result_and_service` 0.65, both hard-zero checks 1.00, `language_match` 0.95.
 
+- **Read a failed case**: the run page keeps the result file as the artifact `eval-smoke-result` (`eval-full-result` for the nightly run), pass or fail, for 14 days. Each case (`id#run`) holds its `checks`, `result`, `missed_taps` and the real `chat`. Put the chat next to the case file in `datasets/golden/`: count the lines from 0 to find the message a missed tap points at, and read what the Agent said just before it.
+
 ## The full set, nightly or on demand (Story 7.4)
 
 `.github/workflows/eval-full.yml` runs all reviewed cases once against `golden_baseline.json`: every night at 21:17 UTC (02:47 IST), or by hand (Actions tab > "Eval full set" > Run workflow, or `gh workflow run eval-full.yml`). It is too slow and costly for every PR.

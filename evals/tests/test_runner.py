@@ -91,6 +91,10 @@ def test_golden_result_records_versions(tmp_path, world, capsys):
     assert result["prompt_version"] == REPLY_PROMPT.version
     assert result["dataset_version"] == dataset_version([case])
     assert result["scores"]["no_invented_price_or_slot"] == 1.0
+    # Story 7.4: each case keeps its real chat, so a failed case can be read line by line.
+    chat = result["cases"]["runner-happy"]["chat"]
+    assert chat[0][0] == "customer"
+    assert any(author == "agent" for author, _ in chat)
     assert result["cases"]["runner-happy"]["result"] == "booking_request"
     assert result["success_measures"]["SM-2"] == {"score": 1.0, "target": 0.9, "met": True}
     assert result["cases"]["runner-happy"]["replies"] == result["cases"]["runner-happy"]["replies_in_language"] > 0

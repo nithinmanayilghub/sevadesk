@@ -163,6 +163,16 @@ jobs:
           AI_MODEL: gpt-6-luna
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: uv run --project backend python -m evals.runner --smoke
+      # Keep the result file (scores + each case's real chat) after the job, pass or fail, so a failed
+      # case can be read line by line. Download it from the run page, "Artifacts". Fake eval data only.
+      - name: Upload the eval result
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: eval-smoke-result
+          path: evals/results/golden_smoke.json
+          retention-days: 14
+          if-no-files-found: warn
       # Every other case (a fork PR, a push to main): say clearly that the smoke set did not run.
       - name: Smoke set not run here
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository

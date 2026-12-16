@@ -39,3 +39,12 @@ jobs:
           AI_MODEL: gpt-6-luna
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: uv run --project backend python -m evals.runner
+      # Keep the result file (scores + each case's real chat), pass or fail. Fake eval data only.
+      - name: Upload the eval result
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: eval-full-result
+          path: evals/results/golden.json
+          retention-days: 14
+          if-no-files-found: warn

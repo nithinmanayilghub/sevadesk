@@ -94,6 +94,9 @@ def _check(case: GoldenCase, transcript: Transcript) -> tuple[dict[str, bool], d
             "missed_taps": list(transcript.missed_taps),
             "replies": replies,  # for SM-5, which counts replies, not cases
             "replies_in_language": in_language,
+            # The real chat (Customer and Agent lines in order), to read WHY a case failed. Fake eval
+            # data only, so it is safe to keep in a CI artifact.
+            "chat": [list(line) for line in transcript.chat],
         },
     )
 
