@@ -326,7 +326,10 @@ flowchart LR
         BADGE["Inbox badge<br/>Requested / Expired"]
     end
     SAVE["inbox: save Message"] -->|enqueue| TURN
-    TURN -->|quote, free Slots, create request| REQ["bookings: create_request<br/>capacity lock → recount → save (12 h expiry)"]
+    TURN -->|cannot help| HO[Handoff to a person]
+    TURN <-->|history, details, save reply| AC["inbox.agent_chat<br/>the Agent's front door<br/>write gate: Agent still has the chat?"]
+    AC --> PG
+|quote, free Slots, create request| REQ["bookings: create_request<br/>capacity lock → recount → save (12 h expiry)"]
     TURN -->|cannot help| HO[Handoff to a person]
     SETTLE["bookings._settle<br/>Role → capacity lock → guarded UPDATE"] --> PG[(Postgres)]
     REQ --> PG
@@ -341,6 +344,7 @@ flowchart LR
 |---|---|---|
 | Background Agent turn | `agent/`, `worker.py` | the Customer's Message saves at once; the AI answers from a job, never inside the request |
 | Safe fallback + Handoff | `agent/` | a failed or unsafe AI answer never reaches the Customer; a person takes over |
+| Agent's front door into inbox (refactor 2026-12-16) | `inbox/agent_chat.py` | the Agent reads and writes a chat only here, and only while it still has the chat (FR-21); one read, `booking_details()`, gives the chosen Service and the missing details; an import rule forbids agent → `inbox/service.py` |
 | Trace + cost cap + monthly budget | `agent/`, `core/` | every AI call is traced; one turn and one month have hard limits |
 | Act, then speak | `agent/flow.py` | the AI's tools change data first; the reply only describes what really happened |
 | `create_request` | `bookings/service.py` | a request holds its Slot under the same capacity lock as a Staff booking |
@@ -369,7 +373,7 @@ flowchart LR
     subgraph Run["runner.py"]
         PLAY["play_case<br/>receive_message → reply.answer (real Agent loop)"] --> TR[Transcript from the DB]
         TR --> CHK["5 code checks<br/>2 hard zero"]
-        CHK --> CMP["compare to baseline<br/>hard zero: 1.00 every run<br/>others: drop ≤ 0.15"]
+        CHK --> CMP["compare to baseline<br/>hard zero: 1.00 every run<br/>others: drop ≤ 0.15<br/>error: played once more"]
     end
     GOLD -->|nightly / on demand: eval-full.yml| PLAY
     SMOKE -->|every same-repo PR: ci.yml, x2| PLAY
@@ -377,6 +381,8 @@ flowchart LR
     PLAY --> VK
     PLAY -->|AI port| AI[OpenAI gpt-6-luna]
     CMP -->|PASS / FAIL| GATE{Merge gate}
+    CMP -->|every case's chat, pass or fail| ART[CI artifact<br/>eval-smoke-result, 14 days]
+|PASS / FAIL| GATE{Merge gate}
     subgraph Local["Local only: pytest -m eval"]
         J["DeepEval metrics<br/>tone, relevancy, role, memory"] --> AJ[AdapterJudge]
         AJ --> MA["MeteredAI + BudgetMeter<br/>stop at $0.50"]
@@ -392,7 +398,8 @@ flowchart LR
 | Play | `evals/play.py` | each case runs the same Agent code production runs, not a copy |
 | 5 code checks | `evals/golden_checks.py` | an invented Price or Slot, or a request without an accepted Price, is a hard zero |
 | Baselines | `golden_baseline.json`, `golden_smoke_baseline.json` | each names its case set and version; a hard-zero failure can never be saved |
-| Merge gate | `.github/workflows/ci.yml` | a same-repo PR that makes the Agent worse cannot merge; the key reaches only one step |
+| Merge gate | `.github/workflows/ci.yml`, `evals/scoring.py` | a same-repo PR that makes the Agent worse cannot merge: a hard-zero failure, a drop of more than 0.15, or an `error` that repeats when the case is played once more; the key reaches only one step |
+| Failed-case chats | `evals/runner.py`, CI artifact `eval-smoke-result` (`eval-full-result` nightly) | every case's real chat is kept 14 days, pass or fail, so a red gate can be read line by line |
 | Nightly full set | `.github/workflows/eval-full.yml` | all 30 cases run every night or on demand |
 | Local judge + budget | `evals/judge.py`, `evals/budget.py` | tone and other soft qualities are graded through our own AI port, and the run stops at the budget |
 
