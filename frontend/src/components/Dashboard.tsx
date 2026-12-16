@@ -3,8 +3,7 @@
 // GET /api/v1/dashboard. The server builds every list and every rule; this file only shows them.
 // - First load: skeleton rows; a failure shows "Try again" (UX-DR25).
 // - Live: the shared 5 s poll (usePoll, AD-7) swaps in each new snapshot. "Reconnecting…" after
-//   3 failed polls. A poll that lands just after a tap may show old data for one round; the next
-//   poll fixes it, and the server refuses a second decision with a 409.
+//   3 failed polls. A poll that started before a tap never shows its older answer (reserve).
 // - Waiting Booking Requests use the SAME card as the chat (UX-DR10). After Confirm, Change or
 //   Decline the page says why (if anything went wrong) and loads again.
 // - Tap a job: the Booking detail sheet, as on the Calendar. Tap a chat: its Conversation.
@@ -37,11 +36,13 @@ export function Dashboard() {
   // replace() here is fine: a timer callback, not a child's effect (see useLoad).
   const { reconnecting } = usePoll(
     async (signal) => {
+      // Take a ticket NOW: if a tap reloads while this poll runs, its answer is older and dropped.
+      const replaceIfNewest = dashboard.reserve();
       const { data } = await api.GET(PATH, { signal });
       // Stopped meanwhile (the screen closed): drop this older answer.
       if (signal.aborted) return false;
       if (data === undefined) return false; // 429 and 5xx count as failures
-      dashboard.replace(data);
+      replaceIfNewest(data);
       return true;
     },
     { enabled: dashboard.status === "ready" },
@@ -167,7 +168,7 @@ function OpenChat({ card }: { card: Card }) {
     <Link
       href={`/app/inbox/${card.conversation_id}`}
       aria-label={`Open chat with ${who}`}
-      className="self-start text-sm text-brand underline-offset-4 hover:underline"
+      className="flex min-h-11 items-center self-start text-sm text-brand underline-offset-4 hover:underline"
     >
       Open chat
     </Link>

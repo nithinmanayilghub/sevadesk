@@ -180,3 +180,42 @@ describe("polling", () => {
     expect(screen.getByText("Reconnecting…")).toBeInTheDocument();
   });
 });
+
+test("Open chat is a full-size tap target", async () => {
+  GET.mockResolvedValue(answer(dashboard()));
+  render(<Dashboard />);
+
+  expect(await screen.findByRole("link", { name: "Open chat with Customer b1" })).toHaveClass("min-h-11");
+});
+
+describe("a poll and a tap at the same time", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  async function wait(ms = 0) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  test("a poll that started before Confirm never brings the request back", async () => {
+    let finishPoll: (value: never) => void = () => {};
+    GET.mockResolvedValueOnce(answer(dashboard())) // first load
+      .mockImplementationOnce((() => new Promise((resolve) => (finishPoll = resolve))) as never) // slow poll
+      .mockResolvedValue(answer(dashboard({ waiting_requests: [] }))); // the reload after Confirm
+    POST.mockResolvedValue(answer({ booking_id: "b1" }));
+    render(<Dashboard />);
+    await wait();
+    await wait(5000); // the poll starts and hangs
+
+    fireEvent.click(screen.getByRole("button", { name: /Confirm/ }));
+    await wait();
+    expect(screen.getByText("0 Waiting")).toBeInTheDocument();
+
+    finishPoll(answer(dashboard())); // the old answer, from before the Confirm
+    await wait();
+
+    expect(screen.getByText("0 Waiting")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Booking Request" })).not.toBeInTheDocument();
+  });
+});
