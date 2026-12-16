@@ -333,7 +333,7 @@ Plain-word meanings. Newest terms at the bottom.
 - **Timing chain** - Time limits that must fit inside each other: turn (15 s) ≤ lock wait (15 s); job timeout (33 s) ≥ wait + turn + 3; guard (36 s) > job timeout; lock TTL (40 s) > job timeout. Change one, check them all.
 - **Fully booked eval Business** - "BrightSpark Electricals", open only 09:00-09:20 with longer Services, so no time ever fits. Only evals use it, to test the "no free time" path.
 - **Smoke set** - A small, fast subset of the tests (here 10 of 30 Golden cases) that runs on every PR. The full set runs less often.
-- **Tolerance** - How far a score may drop below the baseline and still pass (here 0.05). It lets normal AI noise through but blocks a real drop.
+- **Tolerance** - How far a score may drop below the baseline and still pass (here 0.15). It lets normal AI noise through but blocks a real drop. It must be bigger than the normal swing, or the gate fails at random.
 - **Merge gate** - A CI job that must pass before a PR can merge. Ours plays the smoke set and fails on a hard-zero failure or a drop past the tolerance.
 - **GitHub Actions secret** - A value (like an API key) stored in the repo's Settings > Secrets and variables > Actions. A workflow reads it as `secrets.NAME`; GitHub hides it in logs and never gives it to a fork PR.
 - **Step-level env** - An `env:` block on one workflow step, not the whole job. Only that step sees the value, so a secret reaches as little code as possible.

@@ -1,13 +1,14 @@
 # Scoring: turns pass/fail check results into scores, and compares the scores with the baseline.
 
 # How far a score may drop below its baseline before it blocks the merge (Story 7.4, AD-17, AR-24).
-# The AI does not answer the same way every run, so a tiny drop is often noise, not a worse Agent.
+# The AI does not answer the same way every run, so a small drop is often noise, not a worse Agent.
 # One run is worth 0.05 in the smoke set (10 cases x 2 runs = 20 runs); one case is 0.033 in the
-# full set (30 cases). So 0.05 lets ONE noisy smoke run (or one full-set case) slip. One smoke case
-# that fails in both of its runs (0.10) blocks: some scenarios have only one smoke case, so a looser
-# tolerance could hide a whole broken scenario (user decision 2026-12-15).
-# Hard-zero checks never get this tolerance (hard_zero_failures).
-TOLERANCE = 0.05
+# full set (30 cases). 0.15 lets THREE noisy smoke runs slip; four (0.20) block.
+# Why not 0.05 (the first choice): on unchanged code, correct_result_and_service scored 0.50-0.75
+# across 7 runs. The cause is one Agent bug (a Service the Customer names is often not saved), which
+# hits some runs and not others. Fix that bug, re-save the baseline, then lower this back to 0.05
+# (user decision 2026-12-16). Hard-zero checks never get this tolerance (hard_zero_failures).
+TOLERANCE = 0.15
 
 
 def score_checks(case_results: list[dict[str, bool]]) -> dict[str, float]:

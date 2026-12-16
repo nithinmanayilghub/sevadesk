@@ -369,7 +369,7 @@ flowchart LR
     subgraph Run["runner.py"]
         PLAY["play_case<br/>receive_message → reply.answer (real Agent loop)"] --> TR[Transcript from the DB]
         TR --> CHK["5 code checks<br/>2 hard zero"]
-        CHK --> CMP["compare to baseline<br/>hard zero: 1.00 every run<br/>others: drop ≤ 0.05"]
+        CHK --> CMP["compare to baseline<br/>hard zero: 1.00 every run<br/>others: drop ≤ 0.15"]
     end
     GOLD -->|nightly / on demand: eval-full.yml| PLAY
     SMOKE -->|every same-repo PR: ci.yml, x2| PLAY

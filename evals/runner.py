@@ -4,7 +4,7 @@
 # (eval_world, play), scores the 5 code checks (golden_checks), and fails on:
 #   - a hard-zero check below 1.00 (an invented Price or time, a request without an accepted Price);
 #   - any other check more than scoring.TOLERANCE below its baseline;
-#   - any case where the Agent could not answer ("error").
+#   - any case where the Agent could not answer ("error") twice: an error is played once more.
 # Exit codes: 0 = pass, 1 = a failure above, 2 = bad input (a file missing or broken, no cases, no AI env).
 # It needs Docker and AI_PROVIDER / AI_MODEL (and the provider's key) in the env.
 import argparse
@@ -74,6 +74,8 @@ def run_golden(
     The run key is the case id, or "<case id>#<n>" when each case is played more than once."""
     checks: dict[str, dict[str, bool]] = {}
     outcomes: dict[str, dict] = {}
+    # Replays get indexes after every planned play, so each one still has its own visitor IP.
+    next_replay_index = repeats * len(cases)
     for n in range(1, repeats + 1):
         for i, case in enumerate(cases):
             key = case.id if repeats == 1 else f"{case.id}#{n}"
@@ -81,6 +83,14 @@ def run_golden(
             # never mixes two runs of the same case.
             transcript = play_case(world, case, ai, (n - 1) * len(cases) + i)
             checks[key], outcomes[key] = _check(case, transcript)
+            # An "error" (the AI call failed, e.g. an OpenAI server error) is often a provider blip,
+            # not a worse Agent. Play it ONCE more; only the second play counts. An error that
+            # repeats still fails the run.
+            if outcomes[key]["result"] == "error":
+                transcript = play_case(world, case, ai, next_replay_index)
+                next_replay_index += 1
+                checks[key], outcomes[key] = _check(case, transcript)
+                outcomes[key]["replayed_after_error"] = True
     return checks, outcomes
 
 
@@ -196,6 +206,9 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
         f"Eval run: {run_name} v{version} ({len(cases)} cases x {repeats}), model {ai.model_id}, "
         f"temperature {temperature}, prompt {REPLY_PROMPT.version}"
     )
+    for case_id, o in outcomes.items():
+        if o.get("replayed_after_error"):
+            print(f"{case_id}: the Agent could not answer once (error); played again")
     for name, score in scores.items():
         base = baseline_scores.get(name)
         base_text = f"(baseline {base:.2f})" if base is not None else "(no baseline)"

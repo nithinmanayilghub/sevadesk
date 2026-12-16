@@ -128,6 +128,34 @@ def test_golden_error_case_fails_run(tmp_path, world):
     assert result["temperature"] is None
 
 
+class FailsOnceAI:
+    """The script AI, except its very first call fails like an OpenAI server error (HTTP 500)."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.failed = False
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+    def reply(self, *args, **kwargs):
+        if not self.failed:
+            self.failed = True
+            raise AIFailed("InternalServerError")
+        return self.inner.reply(*args, **kwargs)
+
+
+def test_error_case_is_played_again_once(tmp_path, world, capsys):
+    # Behaviour: one provider blip is not a worse Agent. A case that ends in "error" is played once
+    # more (new IP); only the second play counts, and the replay is printed and saved.
+    case = solo_booking_case("runner-blip")
+    assert golden(tmp_path, golden_dir(tmp_path, case), ai=FailsOnceAI(booking_ai()), world=world) == 0
+    assert "runner-blip: the Agent could not answer once (error); played again" in capsys.readouterr().out
+    saved = json.loads((tmp_path / "g.json").read_text(encoding="utf-8"))["cases"]["runner-blip"]
+    assert saved["result"] == "booking_request"
+    assert saved["replayed_after_error"] is True
+
+
 @pytest.mark.parametrize(
     ("env", "message"),
     [
