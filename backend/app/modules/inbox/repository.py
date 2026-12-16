@@ -29,6 +29,27 @@ def _locked[T](query: Select[T]) -> Select[T]:
     return query.with_for_update().execution_options(populate_existing=True)
 
 
+def _with_newest_message() -> Select[tuple[Conversation, Message]]:
+    """This Business's Conversations, each with its newest Message (the Inbox list, the Dashboard).
+
+    It reads two tenant tables in one JOIN, so it writes the tenant filter by hand: the base
+    class filters one model only. The join itself also matches business_id. The newest Message
+    is the one with seq = last_seq; (business_id, conversation_id, seq) is unique, so the join
+    finds exactly one, through that unique index."""
+    return (
+        select(Conversation, Message)
+        .join(
+            Message,
+            and_(
+                Message.business_id == Conversation.business_id,
+                Message.conversation_id == Conversation.id,
+                Message.seq == Conversation.last_seq,
+            ),
+        )
+        .where(Conversation.business_id == current_business_id())
+    )
+
+
 class CustomerRepository(TenantRepository[Customer]):
     model = Customer
 
@@ -161,25 +182,11 @@ class ConversationRepository(TenantRepository[Conversation]):
     def inbox_page(self, after: InboxCursor | None, limit: int) -> list[tuple[Conversation, Message]]:
         """Up to limit + 1 Conversations with their newest Message, in the Inbox order (story 4.3).
 
-        It reads two tenant tables in one JOIN, so it writes the tenant filter by hand: the
-        base class filters one model only. The join itself also matches business_id.
-
+        The JOIN and its tenant filter: _with_newest_message.
         The extra row is not shown: it only tells the caller "there is a next page".
-        The newest Message is the one with seq = last_seq; (business_id, conversation_id, seq)
-        is unique, so the join finds exactly one, through that unique index.
         """
-        business_id = current_business_id()
         query = (
-            select(Conversation, Message)
-            .join(
-                Message,
-                and_(
-                    Message.business_id == Conversation.business_id,
-                    Message.conversation_id == Conversation.id,
-                    Message.seq == Conversation.last_seq,
-                ),
-            )
-            .where(Conversation.business_id == business_id)
+            _with_newest_message()
             .order_by(PINNED.desc(), Conversation.last_message_at.desc(), Conversation.id.desc())
             .limit(limit + 1)
         )
@@ -189,6 +196,22 @@ class ConversationRepository(TenantRepository[Conversation]):
             sort_key = tuple_(PINNED.self_group(), Conversation.last_message_at, Conversation.id)
             query = query.where(sort_key < tuple_(literal(after.pinned), after.last_message_at, after.conversation_id))
         return [(conversation, message) for conversation, message in self.session.execute(query)]
+
+    def in_handoff(self) -> list[tuple[Conversation, Message]]:
+        """Every Conversation in Handoff with its newest Message, newest activity first (Story 8.1:
+        the Dashboard's "Needs human" rows). The same JOIN as inbox_page."""
+        query = _with_newest_message().where(PINNED)
+        query = query.order_by(Conversation.last_message_at.desc(), Conversation.id.desc())
+        return [(conversation, message) for conversation, message in self.session.execute(query)]
+
+    def by_ids(self, ids: set[uuid.UUID]) -> list[Conversation]:
+        """This Business's Conversations with these ids (Story 8.1). Others are left out."""
+        return list(self.session.scalars(self._select().where(Conversation.id.in_(ids))))
+
+    def count_created_between(self, start: datetime, end: datetime) -> int:
+        """How many Conversations were STARTED in [start, end) (Story 8.1: chats this week)."""
+        query = self._select().where(Conversation.created_at >= start, Conversation.created_at < end)
+        return self.session.scalar(query.with_only_columns(func.count(), maintain_column_froms=True))
 
     def count_needs_human(self) -> int:
         """How many of this Business's Conversations are in Handoff. Uses the Inbox index."""

@@ -17,7 +17,7 @@
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from opentelemetry import trace
@@ -36,6 +36,7 @@ from app.modules.bookings.schemas import (
     BookingBadge,
     BookingFor,
     BookingOut,
+    BookingRequestOut,
     CalendarOut,
     CalendarView,
     CustomerFacts,
@@ -372,8 +373,9 @@ def list_inbox(session: Session, actor: Actor, cursor: str | None, limit: int) -
 
 
 # The Inbox poll limit (AD-7: poll endpoints are rate-limited). One budget per team member, for
-# the 3 Inbox poll routes. An Inbox tab with a chat open polls 3 routes every 5 s = 36 a minute,
-# so 120 a minute is room for 3 tabs (a phone and a laptop, say). A 60 s window keeps a lockout short.
+# the 3 Inbox poll routes and the Dashboard (story 8.1). An Inbox tab with a chat open polls 3
+# routes every 5 s = 36 a minute; a Dashboard tab polls 1 = 12 a minute. So 120 a minute is room
+# for 3 tabs (a phone and a laptop, say). A 60 s window keeps a lockout short.
 INBOX_POLL_LIMIT = 120
 INBOX_POLL_WINDOW_SECONDS = 60
 
@@ -535,13 +537,55 @@ def booking_request_card(session: Session, actor: Actor, conversation_id: uuid.U
     request = bookings_service.open_request_for_chat(session, actor, conversation.id)
     if request is None:
         return None
-    customer = CustomerRepository(session).get(request.customer_id)
+    return _card(request, conversation, CustomerRepository(session).get(request.customer_id))
+
+
+def _card(request: BookingRequestOut, chat: Conversation | None, customer: Customer | None) -> BookingRequestCard:
+    """bookings' request facts plus the Customer facts inbox owns. The name saved in this chat
+    wins over the Customer's stored name (AR-10: a known phone never reveals a stored name)."""
     return BookingRequestCard(
         **request.model_dump(),
-        customer_name=conversation.name or (customer.name if customer else None),
+        customer_name=(chat.name if chat else None) or (customer.name if customer else None),
         customer_phone=customer.phone if customer else None,
-        problem=conversation.problem,
+        problem=chat.problem if chat else None,
     )
+
+
+# ---------------------------------------------------------------- The Dashboard (Story 8.1, FR-28)
+# The Dashboard owns no tables (AR-1), so these reads live here, where the chats and Customers
+# are. Each checks the Role first, reads only, and names no Customer in any trace (AD-13).
+
+
+def waiting_request_cards(session: Session, actor: Actor) -> list[BookingRequestCard]:
+    """Every waiting Booking Request as the SAME card the chat shows, soonest expiry first.
+
+    bookings checks the Role and finds the requests. Then ONE query for their chats and ONE
+    for their Customers, however many requests there are (no query per card)."""
+    requests = bookings_service.waiting_requests(session, actor)
+    if not requests:
+        return []
+    chat_ids = {request.conversation_id for request in requests if request.conversation_id is not None}
+    chats = {chat.id: chat for chat in ConversationRepository(session).by_ids(chat_ids)}
+    customer_ids = {request.customer_id for request in requests}
+    customers = {customer.id: customer for customer in CustomerRepository(session).by_ids(customer_ids)}
+    return [
+        _card(request, chats.get(request.conversation_id), customers.get(request.customer_id)) for request in requests
+    ]
+
+
+def handoff_rows(session: Session, actor: Actor) -> list[InboxRow]:
+    """Every Conversation in Handoff (Needs Human), newest activity first, as Inbox rows."""
+    accounts_service.require_roles(actor, Permission.SEE_DASHBOARD)
+    rows = ConversationRepository(session).in_handoff()
+    badges = bookings_service.chat_request_badges(session, {conversation.id for conversation, _ in rows})
+    return [_row(conversation, newest, badges.get(conversation.id)) for conversation, newest in rows]
+
+
+def count_new_conversations(session: Session, actor: Actor, start: datetime, end: datetime) -> int:
+    """How many Conversations started in [start, end). The caller works out the window on the
+    Business clock."""
+    accounts_service.require_roles(actor, Permission.SEE_DASHBOARD)
+    return ConversationRepository(session).count_created_between(start, end)
 
 
 def confirm_request(session: Session, actor: Actor, booking_id: uuid.UUID, data: RequestConfirmIn | None) -> BookingOut:
