@@ -1,4 +1,6 @@
 # Tests for evals/golden.py: the Golden case format (Story 7.1, FR-30).
+import json
+
 import pytest
 from pydantic import ValidationError
 
@@ -11,6 +13,7 @@ from evals.golden import (
     load_cases,
     reviewed_cases,
     save_case,
+    smoke_cases,
 )
 
 
@@ -331,3 +334,54 @@ def test_reviewed_no_free_slot_needs_every_detail():
 
 def test_reviewed_no_free_slot_ok():
     assert GoldenCase.model_validate(full_case()).conversation[3].tap == "team"
+
+
+# ---------------------------------------------------------------- the smoke set (Story 7.4)
+
+
+def reviewed(*ids: str) -> list[GoldenCase]:
+    return [GoldenCase.model_validate(good_case(id=case_id, status="reviewed")) for case_id in ids]
+
+
+def smoke_file(tmp_path, ids) -> object:
+    path = tmp_path / "smoke.json"
+    path.write_text(json.dumps({"cases": ids}), encoding="utf-8")
+    return path
+
+
+def test_smoke_cases_keep_file_order(tmp_path):
+    # Behaviour: the smoke set is the listed cases, in the file's order.
+    cases = smoke_cases(reviewed("a-one", "b-two", "c-three"), smoke_file(tmp_path, ["c-three", "a-one"]))
+    assert [case.id for case in cases] == ["c-three", "a-one"]
+
+
+@pytest.mark.parametrize(
+    "ids, named",
+    [
+        (["a-one", "d-draft"], "d-draft"),  # not reviewed (a draft, or no such file)
+        (["a-one", "a-one"], "a-one"),  # listed twice
+    ],
+)
+def test_smoke_case_refused_and_named(tmp_path, ids, named):
+    # Behaviour: a smoke id that is not a reviewed case, or is listed twice, is bad input naming the id.
+    with pytest.raises(BadCase, match=named):
+        smoke_cases(reviewed("a-one"), smoke_file(tmp_path, ids))
+
+
+def test_smoke_list_empty_refused(tmp_path):
+    # Behaviour: an empty smoke set would test nothing, so it is bad input.
+    with pytest.raises(BadCase, match="empty"):
+        smoke_cases(reviewed("a-one"), smoke_file(tmp_path, []))
+
+
+def test_repo_smoke_file_is_valid():
+    # Behaviour: the committed smoke.json names 10 reviewed cases of the committed Golden set.
+    assert len(smoke_cases(reviewed_cases())) == 10
+
+
+def test_smoke_file_broken_refused(tmp_path):
+    # Behaviour: a smoke file that is not valid JSON is bad input naming the file, never a crash.
+    path = tmp_path / "smoke.json"
+    path.write_text("{not json", encoding="utf-8")
+    with pytest.raises(BadCase, match="smoke.json"):
+        smoke_cases(reviewed("a-one"), path)

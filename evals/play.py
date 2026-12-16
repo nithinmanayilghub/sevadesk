@@ -153,4 +153,5 @@ def read_transcript(
                 Request(starts_at=b.starts_at, price_paise=b.price_paise, quote_id=b.quote_id) for b in requests
             ),
             missed_taps=missed_taps,
+            chat=tuple((m.author_type, m.body) for m in messages if m.author_type in ("customer", "agent")),
         )

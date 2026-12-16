@@ -352,3 +352,50 @@ flowchart LR
 Epic 6 in one line: the AI Agent answers every chat in the background, quotes prices, offers free
 Slots and makes a Booking Request without inventing facts; Staff confirm, change or decline it;
 and a request no one answers expires after 12 hours, safely, for every Business.
+
+## 13. Epic 7 complete: evals guard the AI Agent (Stories 7.1–7.4)
+
+```mermaid
+flowchart LR
+    subgraph Data["Golden Dataset (evals/datasets/)"]
+        CARD[Scenario Card] -->|draft: AI writes chat| DRAFT[Draft case]
+        DRAFT -->|review: a person approves| GOLD[30 reviewed Golden cases]
+        GOLD -->|10 ids| SMOKE[smoke.json]
+    end
+    subgraph World["Eval world (Testcontainers)"]
+        PG[(Postgres + seeded eval Businesses)]
+        VK[(Valkey)]
+    end
+    subgraph Run["runner.py"]
+        PLAY["play_case<br/>receive_message → reply.answer (real Agent loop)"] --> TR[Transcript from the DB]
+        TR --> CHK["5 code checks<br/>2 hard zero"]
+        CHK --> CMP["compare to baseline<br/>hard zero: 1.00 every run<br/>others: drop ≤ 0.15"]
+    end
+    GOLD -->|nightly / on demand: eval-full.yml| PLAY
+    SMOKE -->|every same-repo PR: ci.yml, x2| PLAY
+    PLAY --> PG
+    PLAY --> VK
+    PLAY -->|AI port| AI[OpenAI gpt-6-luna]
+    CMP -->|PASS / FAIL| GATE{Merge gate}
+    subgraph Local["Local only: pytest -m eval"]
+        J["DeepEval metrics<br/>tone, relevancy, role, memory"] --> AJ[AdapterJudge]
+        AJ --> MA["MeteredAI + BudgetMeter<br/>stop at $0.50"]
+    end
+    TR -->|code checks passed + Agent replied| J
+    MA -->|AI port| AI
+```
+
+| Part | Lives in | What it guarantees |
+|---|---|---|
+| Golden case format + review | `evals/golden.py`, `golden_tool.py` | a case is used only after a person approved it; Service and Price always match the seed data |
+| Eval world | `evals/eval_world.py` | a fresh real database and Valkey for each run; no Langfuse keys |
+| Play | `evals/play.py` | each case runs the same Agent code production runs, not a copy |
+| 5 code checks | `evals/golden_checks.py` | an invented Price or Slot, or a request without an accepted Price, is a hard zero |
+| Baselines | `golden_baseline.json`, `golden_smoke_baseline.json` | each names its case set and version; a hard-zero failure can never be saved |
+| Merge gate | `.github/workflows/ci.yml` | a same-repo PR that makes the Agent worse cannot merge; the key reaches only one step |
+| Nightly full set | `.github/workflows/eval-full.yml` | all 30 cases run every night or on demand |
+| Local judge + budget | `evals/judge.py`, `evals/budget.py` | tone and other soft qualities are graded through our own AI port, and the run stops at the budget |
+
+Epic 7 in one line: a person-approved set of real conversations replays through the real Agent,
+code checks score each one against a saved baseline, CI blocks a PR that makes the Agent worse,
+and a local AI judge grades tone within a fixed budget.

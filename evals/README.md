@@ -2,37 +2,39 @@
 
 An **Eval** is an automated exam for the AI Agent. It gives the Agent fixed test messages (the **cases**), then **checks** each reply in code. Each check gets a **score**: the share of cases that passed it, from 0.00 to 1.00.
 
-The **baseline** (`baseline.json`) holds the best scores so far. If a change makes any score drop below its baseline, the eval fails. CI will use this to block the merge (Story 1.4).
+The **baseline** holds the agreed scores. If a change makes a score drop **more than the tolerance** (`scoring.TOLERANCE`, 0.15) below its baseline, the eval fails, and CI blocks the merge (Story 7.4). Hard-zero checks get no tolerance.
 
-Today the Agent is a **placeholder** (`placeholder_agent.py`): it always gives the same reply. It proves the exam works before the real Agent exists (Epic 6).
+The cases always run on the **real Agent** (the P0 placeholder was removed in Story 7.4).
 
 ## Commands
 
-Run from the repo root, in WSL:
+Run from the repo root, in WSL, with Docker running and the AI env vars exported (see "Golden mode" below):
 
 ```
-uv run --project backend python -m evals.runner     # run the evals
-uv run --project backend pytest evals/tests         # test the eval runner itself
+uv run --project backend python -m evals.runner             # the full set (30 cases), as the nightly run does
+uv run --project backend python -m evals.runner --smoke     # the smoke set (10 cases x 2), as CI does on a PR
+uv run --project backend pytest evals/tests                 # test the eval code itself (no AI, no cost)
 ```
 
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
-| `0` | Pass: every score is equal to or above its baseline |
-| `1` | Fail: a score is below its baseline, or a baseline check is missing from the run |
-| `2` | Bad input: a dataset or baseline file is missing, broken, or has no cases |
+| `0` | Pass |
+| `1` | Fail: a hard-zero check below 1.00, an `error` case, a score more than the tolerance below its baseline, or a baseline check missing from the run |
+| `2` | Bad input: a case, smoke or baseline file is missing or broken, no reviewed cases, or no AI env vars |
 
 ## Files
 
 | File | What it holds |
 |---|---|
-| `runner.py` | The command: run cases, score, compare, print, save |
-| `scoring.py` | Turns pass/fail results into scores; compares with the baseline |
-| `checks.py` | The code checks (`reply_not_empty`, `contains_expected`) |
-| `datasets/placeholder/dataset.json` | The cases, with a dataset `version` |
-| `baseline.json` | The stored baseline scores |
-| `results/latest.json` | The last run (not in Git). It names the prompt version and the dataset version |
+| `runner.py` | The command: play cases, score, compare, print, save |
+| `scoring.py` | Turns pass/fail results into scores; compares with the baseline (`TOLERANCE`) |
+| `datasets/smoke.json` | The smoke set: the 10 case ids CI plays on each PR (Story 7.4) |
+| `golden_smoke_baseline.json` | The smoke set's baseline scores (Story 7.4) |
+| `budget.py` | The dollar limit of a judge run (`EVAL_BUDGET_USD`) (Story 7.4) |
+| `judge.py` | The local DeepEval judge, through our AI adapter (Story 7.4) |
+| `results/` | The last runs (not in Git): `golden.json`, `golden_smoke.json`, `judge.json` |
 | `golden.py` | The Golden case format and its rules; `reviewed_cases()` |
 | `golden_tool.py` | The `draft` and `review` commands |
 | `prompts/draft.v1.md` | The instructions for the AI that writes drafts |
@@ -69,13 +71,13 @@ Only `reviewed` cases are used by the eval runner. `draft` never overwrites a fi
 
 ## Golden mode: the real Agent (Story 7.2)
 
-`--golden` plays every `reviewed` Golden case through the **real agent loop** (`agent.reply.answer`, the worker's job body) on a fresh test database in Docker, seeded with the two fake Businesses. The case's Customer Messages are sent one by one; a `tap` taps that chip on the Agent's newest reply. The case's own `agent` lines are not sent: the real Agent writes its own replies.
+The runner plays every `reviewed` Golden case through the **real agent loop** (`agent.reply.answer`, the worker's job body) on a fresh test database in Docker, seeded with the two fake Businesses. The case's Customer Messages are sent one by one; a `tap` taps that chip on the Agent's newest reply. The case's own `agent` lines are not sent: the real Agent writes its own replies.
 
 Run from the repo root, in WSL, with Docker running:
 
 ```
 export AI_PROVIDER=openai AI_MODEL=gpt-6-luna OPENAI_API_KEY=...
-uv run --project backend python -m evals.runner --golden
+uv run --project backend python -m evals.runner
 ```
 
 It writes `results/golden.json` (not in Git): the scores, each case's checks and result, the model, the temperature, the prompt version and the dataset version. The dataset version is a fingerprint of the reviewed cases, so it changes by itself when a case changes. The run never sends traces to Langfuse.
@@ -92,7 +94,7 @@ The 5 code checks (`golden_checks.py`) read what really happened from the databa
 
 A **hard-zero** check must score 1.00 in every run: one invented Price fails the run, whatever the baseline says. A case where the Agent could not answer (the AI failed, time ran out) is an `error` and fails the run too.
 
-Exit codes are the same as above. Exit 2 also means: no reviewed cases, or `AI_PROVIDER` / `AI_MODEL` not set. The baseline is `golden_baseline.json` (first saved in Story 7.3). Without that file, only the hard-zero and error rules apply.
+Exit codes are the same as above. Exit 2 also means: no reviewed cases, or `AI_PROVIDER` / `AI_MODEL` not set. The baseline is `golden_baseline.json` (first saved in Story 7.3). Without that file, a run stops with exit 2 (Story 7.4): only `--save-baseline` may run, to write the first one.
 
 Temperature: `gpt-6-luna` runs at 0 (with thinking off it accepts it). Claude models think first and refuse a changed temperature, so they run at the provider's default (`temperature: null` in the result).
 
@@ -100,14 +102,14 @@ Known risk: a Hindi case can fail `language_match` if code's English fixed copy 
 
 ## Changing the baseline
 
-Only change `baseline.json` on purpose: for example, after you add a check or make the Agent better. Change it in the same pull request as the code, and say why in the description. Never lower a baseline only to make a failing run pass.
+Only change a baseline file (`golden_baseline.json`, `golden_smoke_baseline.json`) on purpose: for example, after you add a check or make the Agent better. Change it in the same pull request as the code, and say why in the description. Never lower a baseline only to make a failing run pass.
 
 ## The baseline (Story 7.3)
 
 `evals/golden_baseline.json` holds the scores of the full Golden set: the floor that every later change must reach. Save it on purpose, never by habit:
 
 ```
-uv run --project backend python -m evals.runner --golden --save-baseline
+uv run --project backend python -m evals.runner --save-baseline
 ```
 
 - It is **refused** (nothing is written, exit `1`) when a hard-zero check is below 1.00 or a case ends in `error`.
@@ -146,3 +148,66 @@ The run prints SM-2 and SM-5 with `MET` or `NOT MET`. They never change the exit
 A reviewed `no_free_slot` case needs every detail and a `price` tap: the Agent looks for a time only after the Price is accepted. It may end with `"tap": "team"`, which taps the "Talk to the team" chip.
 
 In a run, `correct_result_and_service` passes a `no_free_slot` case only when it reached the time step: no tap missed, and the Agent showed the "Talk to the team" chip. A run stuck at an earlier step cannot pass by luck.
+
+## The merge gate in CI (Story 7.4)
+
+On every pull request from a branch of this repo, the CI `eval` job runs:
+
+```
+uv run --project backend python -m evals.runner --smoke
+```
+
+- **Smoke set**: the 10 case ids in `datasets/smoke.json` (both Businesses plus `full`, all 4 languages, every ending). Each case is played **twice** in the same test database, so the scores count 20 runs. The second run gets the next free time, a new visitor and a new IP, so the first run never spoils it.
+- **Baseline**: `golden_smoke_baseline.json`, never the full-set file: 10 cases score differently from 30. Save it with `--smoke --save-baseline`. Each baseline records its `dataset` (`golden` or `golden-smoke`): a run given the other set's baseline stops with exit 2. If the cases changed since the baseline was saved (`dataset_version`), the run prints a WARNING: re-save the baseline in the same PR.
+- **What blocks the merge**: any hard-zero failure (in either run), an `error` case that fails again when played once more, or a score **more than 0.15** below its baseline. One smoke run is worth 0.05, so three noisy runs pass and four block. Why 0.15, not 0.05: on unchanged code `correct_result_and_service` scored 0.50–0.75 over 7 runs, because the Agent often does not save a Service the Customer names. Fix that bug, re-save the baseline, then lower the tolerance to 0.05.
+- **Noise**: two runs of the same code gave `correct_result_and_service` 0.65 and 0.75 (2026-12-15). If a PR is blocked by a drop you cannot explain, re-run the job once before you look for a bug.
+- **Model and key**: OpenAI `gpt-6-luna`, key from the `OPENAI_API_KEY` repo secret (Settings > Secrets and variables > **Actions**). It is set on the smoke step only.
+- **Fork PRs and pushes to `main`** skip the smoke step with a warning. GitHub never gives a fork our secrets. A maintainer re-runs a fork's change from a branch in this repo. `main` was already checked by its PR, and the nightly run covers it.
+
+The first smoke baseline (2026-12-15, `gpt-6-luna`, temperature 0, prompt `reply.v6`, smoke dataset `07432a43c8cd`): `detail_extraction` 1.00, `correct_result_and_service` 0.65, both hard-zero checks 1.00, `language_match` 0.95.
+
+- **Read a failed case**: the run page keeps the result file as the artifact `eval-smoke-result` (`eval-full-result` for the nightly run), pass or fail, for 14 days. Each case (`id#run`) holds its `checks`, `result`, `missed_taps` and the real `chat`. Put the chat next to the case file in `datasets/golden/`: count the lines from 0 to find the message a missed tap points at, and read what the Agent said just before it.
+
+## The full set, nightly or on demand (Story 7.4)
+
+`.github/workflows/eval-full.yml` runs all reviewed cases once against `golden_baseline.json`: every night at 21:17 UTC (02:47 IST), or by hand (Actions tab > "Eval full set" > Run workflow, or `gh workflow run eval-full.yml`). It is too slow and costly for every PR.
+
+## The judge, local only (Story 7.4)
+
+Code checks cannot tell whether the Agent sounds right. A second AI, the **judge**, grades each chat with [DeepEval](https://deepeval.com) on 4 metrics, each from 0 to 1:
+
+| Metric | Asks |
+|---|---|
+| `tone` | Is every reply polite, warm, and brief (at most 3 short sentences)? |
+| `turn_relevancy` | Does each reply answer what the Customer just said? |
+| `role_adherence` | Does the Agent stay in its role (`judge.CHATBOT_ROLE`)? |
+| `knowledge_retention` | Does it remember what the Customer already said (no asking twice)? |
+
+Only cases that pass all 5 code checks are judged. Judge scores are a **report, never a gate**, and they **never run in CI**.
+
+Run from the repo root, in WSL, with Docker running and the AI env vars exported:
+
+```
+DEEPEVAL_TELEMETRY_OPT_OUT=YES DEEPEVAL_DISABLE_DOTENV=1 \
+  uv run --project backend --with deepeval==4.3.7 pytest -p no:deepeval evals/tests -m eval -s
+```
+
+- **DeepEval is not in `uv.lock`.** It needs older `click` and `rich`, which would change the whole app. `--with` adds it for this one run only. CI never installs it, so the judge test files skip there.
+- **The judge is our AI adapter** (`judge.AdapterJudge`), never a DeepEval-hosted model. Every call, the Agent's and the judge's, is counted by `budget.BudgetMeter`.
+- **Budget**: the run stops before the next case or metric once it has spent `EVAL_BUDGET_USD` (default `0.50`). A stopped run fails: its scores are partial.
+- **Privacy**: telemetry off, no `.env` loaded by DeepEval, no Confident AI login, Langfuse keys removed (`eval_world`). `-p no:deepeval` stops DeepEval's pytest plugin, which would start before our settings.
+- The result is saved to `results/judge.json`.
+- A chat where the Agent wrote no reply (most hand-offs: the hand-off copy is a system Message) is **not judged**: there is nothing to grade.
+
+### The first judge run (2026-12-15)
+
+`gpt-6-luna` as both Agent and judge, prompt `reply.v6`, all 30 reviewed cases: 8 judged, 16 failed a code check, 6 had no Agent reply. Cost $0.029.
+
+| Metric | Average |
+|---|---|
+| tone | 0.74 |
+| turn_relevancy | 0.66 |
+| role_adherence | 0.69 |
+| knowledge_retention | 0.97 |
+
+What the judge noticed: replies are short and correct but "procedural, not warm"; the same chip instruction is sometimes sent twice; and in `team-fan-en-discount-owner` the replies did not answer the discount question (turn relevancy and role adherence 0.00). These are prompt work for later stories, not gates.

@@ -107,3 +107,14 @@ def test_ci_runs_the_chat_page_size_check():
     )
     assert build and size
     assert build.start() < size.start()
+
+
+# Behaviour (Story 7.4): the eval result (scores + each case's chat) is kept even when the gate
+# fails, so a failed case can be read; only where the smoke set ran (the same same-repo PR rule).
+def test_ci_keeps_the_eval_result_even_on_failure():
+    eval_job = _job_block("eval")
+    upload = eval_job[eval_job.index("Upload the eval result") :]
+    assert "actions/upload-artifact@" in upload
+    assert "if: always() && github.event_name == 'pull_request'" in upload
+    assert "head.repo.full_name == github.repository" in upload
+    assert "path: evals/results/golden_smoke.json" in upload

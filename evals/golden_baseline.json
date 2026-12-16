@@ -2,6 +2,7 @@
   "model": "gpt-6-luna",
   "temperature": 0.0,
   "prompt_version": "reply.v6",
+  "dataset": "golden",
   "dataset_version": "ae9b6b2029ec",
   "scores": {
     "detail_extraction": 0.8666666666666667,

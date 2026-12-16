@@ -21,9 +21,25 @@ def test_compare_passes_when_equal_or_above():
     assert compare_to_baseline({"a": 1.0, "b": 0.6}, {"a": 1.0, "b": 0.5}) == []
 
 
-def test_compare_fails_when_below():
-    # Behaviour: any score below its baseline is a failure with a clear message.
-    assert compare_to_baseline({"a": 0.5}, {"a": 1.0}) == ["a: 0.50 is below baseline 1.00"]
+def test_compare_fails_when_far_below():
+    # Behaviour: a score far below its baseline is a failure with a clear message.
+    assert compare_to_baseline({"a": 0.5}, {"a": 1.0}) == ["a: 0.50 is more than 0.15 below baseline 1.00"]
+
+
+def test_drop_of_exactly_the_tolerance_passes():
+    # Behaviour: a drop of exactly 0.15 (three noisy smoke runs of 20) is allowed.
+    # In floats, 0.65 - 0.50 is 0.15000000000000002: the compare must still pass it.
+    assert compare_to_baseline({"a": 0.50}, {"a": 0.65}) == []
+
+
+def test_four_runs_lost_fails():
+    # Behaviour: a drop of 0.20 (four smoke runs of 20, e.g. two cases failing both runs) blocks.
+    assert compare_to_baseline({"a": 0.45}, {"a": 0.65}) == ["a: 0.45 is more than 0.15 below baseline 0.65"]
+
+
+def test_hard_zero_ignores_the_tolerance():
+    # Behaviour: the tolerance never excuses a hard-zero check; 0.95 still fails it.
+    assert hard_zero_failures({"no_invented_price_or_slot": 0.95}, HARD) != []
 
 
 def test_compare_fails_when_check_missing():

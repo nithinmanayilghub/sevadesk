@@ -17,142 +17,7 @@ def write_json(path, data):
     return str(path)
 
 
-def test_runner_passes_on_placeholder(tmp_path):
-    # Behaviour: the committed dataset and baseline pass, and the result names both versions (AR-17).
-    out = tmp_path / "r.json"
-    assert main(["--out", str(out)]) == 0
-    result = json.loads(out.read_text(encoding="utf-8"))
-    assert result["prompt_version"] == "placeholder-v1"
-    assert result["dataset_version"] == "1"
-    assert result["scores"] == {"reply_not_empty": 1.0, "contains_expected": 1.0, "reply_is_short": 1.0}
-    assert result["passed"] is True
-
-
-def test_runner_prints_score_per_check(tmp_path, capsys):
-    # Behaviour: one score line per check, then PASS (FR-5).
-    main(["--out", str(tmp_path / "r.json")])
-    output = capsys.readouterr().out
-    assert "reply_not_empty    1.00" in output
-    assert "contains_expected  1.00" in output
-    assert output.strip().endswith("PASS")
-
-
-def test_runner_fails_below_baseline(tmp_path, capsys):
-    # Behaviour: a score below the baseline exits 1, so CI can fail on it.
-    dataset = write_json(
-        tmp_path / "d.json",
-        {
-            "name": "placeholder",
-            "version": "1",
-            "cases": [{"id": "x", "message": "Hello", "expected_contains": "booking"}],
-        },
-    )
-    out = tmp_path / "r.json"
-    assert main(["--dataset", dataset, "--out", str(out)]) == 1
-    output = capsys.readouterr().out
-    assert "contains_expected: 0.00 is below baseline 1.00" in output
-    assert "FAIL" in output
-    assert json.loads(out.read_text(encoding="utf-8"))["passed"] is False
-
-
-def test_runner_rejects_empty_dataset(tmp_path, capsys):
-    # Behaviour: zero cases is bad input (exit 2), not a fake pass.
-    dataset = write_json(tmp_path / "d.json", {"name": "placeholder", "version": "1", "cases": []})
-    assert main(["--dataset", dataset, "--out", str(tmp_path / "r.json")]) == 2
-    assert "ERROR" in capsys.readouterr().out
-
-
-GOOD_DATASET = {
-    "name": "placeholder",
-    "version": "1",
-    "cases": [{"id": "greeting-en", "message": "Hello", "expected_contains": "namaste"}],
-}
-GOOD_BASELINE = {"dataset": "placeholder", "scores": {"reply_not_empty": 1.0, "contains_expected": 1.0}}
-
-
-@pytest.mark.parametrize(
-    "which, content",
-    [
-        ("baseline", {"scores": {"reply_not_empty": "high"}}),  # score is not a number
-        ("baseline", {"scores": ["reply_not_empty"]}),  # scores is not an object
-        ("baseline", {"dataset": "placeholder"}),  # scores is missing
-        ("dataset", ["not", "an", "object"]),  # dataset is a list
-        ("dataset", {"name": "placeholder", "cases": GOOD_DATASET["cases"]}),  # version is missing
-        ("dataset", {"name": "placeholder", "version": "1", "cases": "Hello"}),  # cases is not a list
-        (
-            "dataset",
-            {"name": "placeholder", "version": "1", "cases": [{"id": "x", "message": "Hello"}]},
-        ),  # case field missing
-    ],
-)
-def test_runner_rejects_malformed_file(tmp_path, capsys, which, content):
-    # Behaviour: a file with the wrong shape is bad input (exit 2) and the message names the file, never a crash.
-    files = {"dataset": GOOD_DATASET, "baseline": GOOD_BASELINE}
-    files[which] = content
-    dataset = write_json(tmp_path / "my_dataset.json", files["dataset"])
-    baseline = write_json(tmp_path / "my_baseline.json", files["baseline"])
-    code = main(["--dataset", dataset, "--baseline", baseline, "--out", str(tmp_path / "r.json")])
-    output = capsys.readouterr().out
-    assert code == 2
-    assert "ERROR" in output
-    assert f"my_{which}.json" in output
-
-
-def test_runner_rejects_broken_json(tmp_path, capsys):
-    # Behaviour: a file that is not valid JSON is bad input (exit 2) and names the file.
-    dataset = tmp_path / "broken.json"
-    dataset.write_text("{not json", encoding="utf-8")
-    assert main(["--dataset", str(dataset), "--out", str(tmp_path / "r.json")]) == 2
-    assert "broken.json" in capsys.readouterr().out
-
-
-def test_runner_rejects_non_utf8_file(tmp_path, capsys):
-    # Behaviour: a file that is not UTF-8 text is bad input (exit 2), not a crash.
-    dataset = tmp_path / "latin.json"
-    dataset.write_bytes(b'{"name": "caf\xe9"}')
-    assert main(["--dataset", str(dataset), "--out", str(tmp_path / "r.json")]) == 2
-    assert "latin.json" in capsys.readouterr().out
-
-
-def test_runner_missing_dataset_file(tmp_path, capsys):
-    # Behaviour: a missing dataset file is bad input (exit 2) and names the file.
-    assert main(["--dataset", str(tmp_path / "gone.json"), "--out", str(tmp_path / "r.json")]) == 2
-    assert "gone.json" in capsys.readouterr().out
-
-
-def test_runner_new_check_without_baseline(tmp_path, capsys):
-    # Behaviour: a check with no baseline entry prints "(no baseline)" and does not fail the run.
-    baseline = write_json(tmp_path / "b.json", {"scores": {"reply_not_empty": 1.0}})
-    assert main(["--baseline", baseline, "--out", str(tmp_path / "r.json")]) == 0
-    assert "contains_expected  1.00  (no baseline)" in capsys.readouterr().out
-
-
-def test_runner_overwrites_result_file(tmp_path):
-    # Behaviour: a second run replaces the result file; it still holds exactly one JSON object.
-    out = tmp_path / "r.json"
-    main(["--out", str(out)])
-    main(["--out", str(out)])
-    assert json.loads(out.read_text(encoding="utf-8"))["passed"] is True
-
-
-def test_runner_does_not_hide_check_bugs(tmp_path, monkeypatch):
-    # Behaviour: a bug inside a check keeps its real error; it is not reported as a bad input file.
-    def broken_check(case, reply):
-        return case["no_such_field"]
-
-    monkeypatch.setitem(runner.CHECKS, "broken", broken_check)
-    with pytest.raises(KeyError):
-        main(["--out", str(tmp_path / "r.json")])
-
-
-def test_runner_missing_baseline_file(tmp_path, capsys):
-    # Behaviour: a missing baseline file is bad input (exit 2), and the message names the file.
-    missing = tmp_path / "no_such_baseline.json"
-    assert main(["--baseline", str(missing), "--out", str(tmp_path / "r.json")]) == 2
-    assert "no_such_baseline.json" in capsys.readouterr().out
-
-
-# ---------------------------------------------------------------- golden mode (Story 7.2)
+# ---------------------------------------------------------------- the golden run (the only mode)
 
 
 def golden_dir(tmp_path, *cases):
@@ -164,13 +29,23 @@ def golden_dir(tmp_path, *cases):
 
 
 def golden(tmp_path, folder, argv_extra=(), **kwargs) -> int:
-    argv = ["--golden", "--cases-dir", str(folder), "--out", str(tmp_path / "g.json"), *argv_extra]
+    argv = ["--cases-dir", str(folder), "--out", str(tmp_path / "g.json"), *argv_extra]
     return main(argv, **kwargs)
 
 
 def test_golden_no_reviewed_cases_exits_2(tmp_path, capsys):
     assert golden(tmp_path, golden_dir(tmp_path)) == 2
     assert "no reviewed cases" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("content", [b"{not json", b"\xff\xfe not utf-8"])
+def test_golden_broken_baseline_exits_2(tmp_path, capsys, content):
+    # Behaviour: a baseline file that is not valid JSON or not UTF-8 is bad input (exit 2), named, never a crash.
+    baseline = tmp_path / "broken_baseline.json"
+    baseline.write_bytes(content)
+    folder = golden_dir(tmp_path, solo_booking_case())
+    assert golden(tmp_path, folder, ["--baseline", str(baseline)]) == 2
+    assert "broken_baseline.json" in capsys.readouterr().out
 
 
 def test_golden_missing_ai_config_exits_2(tmp_path, monkeypatch, capsys):
@@ -216,6 +91,10 @@ def test_golden_result_records_versions(tmp_path, world, capsys):
     assert result["prompt_version"] == REPLY_PROMPT.version
     assert result["dataset_version"] == dataset_version([case])
     assert result["scores"]["no_invented_price_or_slot"] == 1.0
+    # Story 7.4: each case keeps its real chat, so a failed case can be read line by line.
+    chat = result["cases"]["runner-happy"]["chat"]
+    assert chat[0][0] == "customer"
+    assert any(author == "agent" for author, _ in chat)
     assert result["cases"]["runner-happy"]["result"] == "booking_request"
     assert result["success_measures"]["SM-2"] == {"score": 1.0, "target": 0.9, "met": True}
     assert result["cases"]["runner-happy"]["replies"] == result["cases"]["runner-happy"]["replies_in_language"] > 0
@@ -247,6 +126,34 @@ def test_golden_error_case_fails_run(tmp_path, world):
     result = json.loads((tmp_path / "g.json").read_text(encoding="utf-8"))
     assert result["cases"]["runner-broken"]["result"] == "error"
     assert result["temperature"] is None
+
+
+class FailsOnceAI:
+    """The script AI, except its very first call fails like an OpenAI server error (HTTP 500)."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.failed = False
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+    def reply(self, *args, **kwargs):
+        if not self.failed:
+            self.failed = True
+            raise AIFailed("InternalServerError")
+        return self.inner.reply(*args, **kwargs)
+
+
+def test_error_case_is_played_again_once(tmp_path, world, capsys):
+    # Behaviour: one provider blip is not a worse Agent. A case that ends in "error" is played once
+    # more (new IP); only the second play counts, and the replay is printed and saved.
+    case = solo_booking_case("runner-blip")
+    assert golden(tmp_path, golden_dir(tmp_path, case), ai=FailsOnceAI(booking_ai()), world=world) == 0
+    assert "runner-blip: the Agent could not answer once (error); played again" in capsys.readouterr().out
+    saved = json.loads((tmp_path / "g.json").read_text(encoding="utf-8"))["cases"]["runner-blip"]
+    assert saved["result"] == "booking_request"
+    assert saved["replayed_after_error"] is True
 
 
 @pytest.mark.parametrize(
@@ -294,6 +201,7 @@ def test_save_baseline_writes_scores(tmp_path, world, capsys):
     assert saved["model"] == "script"
     assert saved["prompt_version"] == REPLY_PROMPT.version
     assert saved["dataset_version"] == dataset_version([case])
+    assert saved["dataset"] == "golden"  # final review: a baseline says which case set it belongs to
     assert saved["success_measures"]["SM-2"]["met"] is True
     assert "Baseline saved" in capsys.readouterr().out
 
@@ -317,7 +225,74 @@ def test_save_baseline_refused_on_error(tmp_path, world):
 def test_save_baseline_replaces_a_higher_baseline(tmp_path, world):
     # Behaviour: saving is a human choice to accept the new scores, so an old, higher baseline does
     # not block it (the printed table still shows the drop).
-    write_json(tmp_path / "b.json", {"scores": {"language_match": 1.0, "made_up_check": 1.0}})
+    write_json(tmp_path / "b.json", {"dataset": "golden", "scores": {"language_match": 1.0, "made_up_check": 1.0}})
     case = solo_booking_case("baseline-replace")
     assert save_baseline(tmp_path, golden_dir(tmp_path, case), ai=booking_ai(), world=world) == 0
     assert "made_up_check" not in json.loads((tmp_path / "b.json").read_text(encoding="utf-8"))["scores"]
+
+
+# ---------------------------------------------------------------- the smoke set (Story 7.4)
+
+
+def smoke(tmp_path, case, argv_extra=(), **kwargs) -> int:
+    """Run --smoke with a smoke file that lists just this case."""
+    smoke_file = write_json(tmp_path / "smoke.json", {"cases": [case.id]})
+    argv = ["--smoke", "--smoke-file", smoke_file, "--cases-dir", str(golden_dir(tmp_path, case)), *argv_extra]
+    return main(argv, **kwargs)
+
+
+def test_smoke_runs_each_case_twice_and_both_reach_a_request(tmp_path, world):
+    # Behaviour: each smoke case is played twice in the same database; the 2nd run is not spoiled by the 1st.
+    baseline = write_json(tmp_path / "sb.json", {"dataset": "golden-smoke", "scores": {}})
+    out = tmp_path / "s.json"
+    case = solo_booking_case("smoke-happy")
+    assert smoke(tmp_path, case, ["--baseline", baseline, "--out", str(out)], ai=booking_ai(), world=world) == 0
+    result = json.loads(out.read_text(encoding="utf-8"))
+    assert list(result["cases"]) == ["smoke-happy#1", "smoke-happy#2"]
+    assert {c["result"] for c in result["cases"].values()} == {"booking_request"}
+    assert result["dataset"] == "golden-smoke"
+    assert result["repeats"] == 2
+
+
+def test_smoke_uses_its_own_baseline_and_result_files(tmp_path, world, monkeypatch, capsys):
+    # Behaviour: --smoke compares with golden_smoke_baseline.json, never the full-set baseline.
+    monkeypatch.setattr(runner, "EVALS_DIR", tmp_path)
+    write_json(tmp_path / "golden_smoke_baseline.json", {"dataset": "golden-smoke", "scores": {"language_match": 1.0}})
+    # If the full-set baseline were read, its unknown check would fail the run ("missing from this run").
+    write_json(tmp_path / "golden_baseline.json", {"scores": {"made_up_check": 1.0}})
+    assert smoke(tmp_path, solo_booking_case("smoke-files"), ai=booking_ai(), world=world) == 0
+    assert (tmp_path / "results" / "golden_smoke.json").exists()
+    assert "(baseline 1.00)" in capsys.readouterr().out
+
+
+def test_missing_baseline_is_bad_input(tmp_path, monkeypatch, capsys):
+    # Behaviour: with no baseline file, the gate could pass on anything, so it stops (exit 2) before Docker.
+    monkeypatch.setattr(runner, "EVALS_DIR", tmp_path)
+    assert smoke(tmp_path, solo_booking_case("smoke-nobase")) == 2
+    assert "--save-baseline" in capsys.readouterr().out
+
+
+def test_smoke_hard_zero_in_one_repeat_fails(tmp_path, world, monkeypatch, capsys):
+    # Behaviour: one invented Price in ONE of the two runs fails the run; repeats never average it away.
+    calls = iter([True, False])
+    monkeypatch.setitem(runner.GOLDEN_CHECKS, "no_invented_price_or_slot", lambda case, t: next(calls))
+    baseline = write_json(tmp_path / "sb.json", {"dataset": "golden-smoke", "scores": {}})
+    case = solo_booking_case("smoke-hard")
+    argv = ["--baseline", baseline, "--out", str(tmp_path / "s.json")]
+    assert smoke(tmp_path, case, argv, ai=booking_ai(), world=world) == 1
+    assert "HARD FAIL" in capsys.readouterr().out
+
+
+def test_baseline_for_another_dataset_is_bad_input(tmp_path, capsys):
+    # Regression (final review): --smoke with the full-set baseline was compared silently. Now: exit 2, before Docker.
+    wrong = write_json(tmp_path / "full.json", {"dataset": "golden", "scores": {"language_match": 0.97}})
+    assert smoke(tmp_path, solo_booking_case("smoke-wrong-base"), ["--baseline", wrong]) == 2
+    assert "golden-smoke" in capsys.readouterr().out
+
+
+def test_baseline_for_older_cases_warns(tmp_path, world, capsys):
+    # Regression (final review): a changed case set with an old baseline gives a clear "re-save" warning.
+    baseline = write_json(tmp_path / "old.json", {"dataset": "golden-smoke", "dataset_version": "old", "scores": {}})
+    argv = ["--baseline", baseline, "--out", str(tmp_path / "s.json")]
+    assert smoke(tmp_path, solo_booking_case("smoke-old-base"), argv, ai=booking_ai(), world=world) == 0
+    assert "WARNING: the baseline was saved for dataset version old" in capsys.readouterr().out
