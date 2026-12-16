@@ -326,11 +326,10 @@ flowchart LR
         BADGE["Inbox badge<br/>Requested / Expired"]
     end
     SAVE["inbox: save Message"] -->|enqueue| TURN
+    TURN -->|quote, free Slots, create request| REQ["bookings: create_request<br/>capacity lock → recount → save (12 h expiry)"]
     TURN -->|cannot help| HO[Handoff to a person]
-    TURN <-->|history, details, save reply| AC["inbox.agent_chat<br/>the Agent's front door<br/>write gate: Agent still has the chat?"]
+    TURN -->|"read history and details, save reply"| AC["inbox.agent_chat<br/>the Agent front door<br/>write gate: does the Agent still have the chat?"]
     AC --> PG
-|quote, free Slots, create request| REQ["bookings: create_request<br/>capacity lock → recount → save (12 h expiry)"]
-    TURN -->|cannot help| HO[Handoff to a person]
     SETTLE["bookings._settle<br/>Role → capacity lock → guarded UPDATE"] --> PG[(Postgres)]
     REQ --> PG
     EXP --> PG
@@ -381,8 +380,7 @@ flowchart LR
     PLAY --> VK
     PLAY -->|AI port| AI[OpenAI gpt-6-luna]
     CMP -->|PASS / FAIL| GATE{Merge gate}
-    CMP -->|every case's chat, pass or fail| ART[CI artifact<br/>eval-smoke-result, 14 days]
-|PASS / FAIL| GATE{Merge gate}
+    CMP -->|"every case chat, pass or fail"| ART["CI artifact<br/>eval-smoke-result (14 days)"]
     subgraph Local["Local only: pytest -m eval"]
         J["DeepEval metrics<br/>tone, relevancy, role, memory"] --> AJ[AdapterJudge]
         AJ --> MA["MeteredAI + BudgetMeter<br/>stop at $0.50"]
