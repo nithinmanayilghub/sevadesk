@@ -557,6 +557,22 @@ def check_decline_booking_request(owners: TwoOwners) -> None:
     _a_cannot_decide_b_request(owners, "decline", {"reason": "Busy"})
 
 
+def check_get_dashboard(owners: TwoOwners) -> None:
+    # B has a waiting request in a Handoff chat. A's Dashboard holds none of it, and A's counts
+    # stay 0. (No fixed clock in this suite: nothing here depends on "today".)
+    conversation_id, booking_id = _b_request(owners)
+    with get_engine().begin() as connection:
+        connection.execute(
+            update(Conversation).where(Conversation.id == uuid.UUID(conversation_id)).values(state="handoff")
+        )
+    a, b = owners.a.get("/api/v1/dashboard").json(), owners.b.get("/api/v1/dashboard").json()
+    assert a["waiting_requests"] == a["handoffs"] == a["jobs_today"] == []
+    assert a["new_chats_this_week"] == a["confirmed_bookings_this_week"] == 0
+    # B's own Dashboard does show them: so A's empty lists mean "filtered", not "broken".
+    assert [row["booking_id"] for row in b["waiting_requests"]] == [booking_id]
+    assert [row["conversation_id"] for row in b["handoffs"]] == [conversation_id]
+
+
 ISOLATION_CHECKS: dict[tuple[str, str], Callable[[TwoOwners], None]] = {
     ("GET", "/api/v1/me"): check_me,
     ("PUT", "/api/v1/me/theme"): check_theme,
@@ -595,6 +611,7 @@ ISOLATION_CHECKS: dict[tuple[str, str], Callable[[TwoOwners], None]] = {
     ("POST", "/api/v1/inbox/booking-requests/{booking_id}/confirm"): check_confirm_booking_request,
     ("POST", "/api/v1/inbox/booking-requests/{booking_id}/change"): check_change_booking_request,
     ("POST", "/api/v1/inbox/booking-requests/{booking_id}/decline"): check_decline_booking_request,
+    ("GET", "/api/v1/dashboard"): check_get_dashboard,
 }
 
 

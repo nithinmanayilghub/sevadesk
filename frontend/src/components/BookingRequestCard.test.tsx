@@ -17,6 +17,7 @@ const NOW = new Date("2026-11-29T18:30:00Z"); // Mon 30 Nov 00:00 in India
 const CARD: Card = {
   booking_id: "b-1",
   customer_id: "c-1",
+  conversation_id: "chat-1",
   service_id: "s-1",
   service_name: "Fan repair",
   price_paise: 49900,
