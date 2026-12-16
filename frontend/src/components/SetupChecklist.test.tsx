@@ -40,9 +40,9 @@ test("turns emerald with a Copy chat link button when both are done", async () =
   expect(screen.getByRole("region", { name: "Set up your chat link" })).toHaveClass("bg-brand-soft");
 });
 
-test("shows Coming soon. without manage_setup, and asks the API nothing", () => {
-  renderWith({ has_services: false, has_working_hours: false }, []);
-  expect(screen.getByText("Coming soon.")).toBeInTheDocument();
-  expect(screen.queryByRole("region")).not.toBeInTheDocument();
+test("shows nothing without manage_setup, and asks the API nothing", () => {
+  // Staff see the Dashboard below it (story 8.1), not a placeholder.
+  const { container } = renderWith({ has_services: false, has_working_hours: false }, []);
+  expect(container).toBeEmptyDOMElement();
   expect(GET).not.toHaveBeenCalled();
 });
