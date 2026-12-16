@@ -25,8 +25,8 @@ from app.modules.bookings import service as bookings_service
 from app.modules.bookings.models import Booking
 from app.modules.bookings.schemas import RequestChoice
 from app.modules.bookings.service import SlotUnavailable, TooManyOpenRequests
-from app.modules.inbox import service as inbox_service
-from app.modules.inbox.service import ChatTaken
+from app.modules.inbox import agent_chat
+from app.modules.inbox.agent_chat import ChatTaken
 
 pytestmark = pytest.mark.usefixtures("fixed_clock")
 
@@ -59,7 +59,7 @@ def request_in(session, chat, quote_id, start):
     return bookings_service.create_request(
         session,
         RequestChoice(quote_id=quote_id, starts_at=start),
-        lambda: inbox_service.lock_chat_for_request(session, chat),
+        lambda: agent_chat.lock_chat_for_request(session, chat),
     )
 
 

@@ -5,8 +5,8 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from app.modules.agent.settle import NO_OTHER_SLOT_TEXT
+from app.modules.inbox.agent_chat import AGENT_FALLBACK_TEXT, HANDOFF_STARTED_TEXT
 from app.modules.inbox.schemas import ActionChip, MessageOut, PriceChip, SlotChip
-from app.modules.inbox.service import AGENT_FALLBACK_TEXT, HANDOFF_STARTED_TEXT
 from evals.golden import ExpectedDetails, GoldenCase
 from evals.golden_checks import (
     GOLDEN_CHECKS,

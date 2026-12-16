@@ -12,7 +12,7 @@ from tests.integration.test_chat_messages import messages_url, post
 from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
 from app.core.tokens import new_token
-from app.modules.inbox import service
+from app.modules.inbox import agent_chat, service
 from app.modules.inbox.schemas import ChatAction, ChatSendIn, ChipRef, MessageOut, SendMessageIn
 from app.modules.inbox.webchat import VISITOR_COOKIE, WebchatChannel
 
@@ -36,7 +36,7 @@ def agent_reply(business_id, conversation_id, upto_seq: int, actions: list[dict]
     """Save an Agent reply with these chips. Returns its seq."""
     with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
         chips = [TypeAdapter(ChatAction).validate_python(action) for action in actions or []]
-        return service.save_agent_reply(session, conversation_id, upto_seq, "Fan repair is ₹499.", chips).seq
+        return agent_chat.save_agent_reply(session, conversation_id, upto_seq, "Fan repair is ₹499.", chips).seq
 
 
 @pytest.fixture

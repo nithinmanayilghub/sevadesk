@@ -58,7 +58,7 @@ def test_snapshot_reply_pending(make_client, sign_up_owner):
     from tests.integration.test_inbox_reply import take_over
 
     from app.core.tenancy import tenant_scope
-    from app.modules.inbox import service
+    from app.modules.inbox import agent_chat
 
     owner, business_id = sign_up_owner()
     slug = _setup(owner)["chat_slug"]
@@ -67,7 +67,7 @@ def test_snapshot_reply_pending(make_client, sign_up_owner):
     assert poll(customer, slug)["snapshot"]["reply_pending"] is True
     conversation = conversation_of(business_id)
     with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
-        assert service.save_agent_reply(session, conversation.id, 1, "Hello!") is not None
+        assert agent_chat.save_agent_reply(session, conversation.id, 1, "Hello!") is not None
     assert poll(customer, slug)["snapshot"]["reply_pending"] is False
     post(customer, slug, "two")
     take_over(business_id, conversation.id)

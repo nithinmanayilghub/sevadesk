@@ -31,7 +31,7 @@ from app.modules.agent.metered import NoAIReply
 from app.modules.bookings import service as bookings_service
 from app.modules.bookings.schemas import BookingState, QuoteOut, RequestChoice
 from app.modules.bookings.service import SlotUnavailable, TooManyOpenRequests
-from app.modules.inbox import service as inbox_service
+from app.modules.inbox import agent_chat
 from app.modules.inbox.schemas import ActionChip, ChatAction, PriceChip, SlotChip
 
 logger = logging.getLogger(__name__)
@@ -97,7 +97,7 @@ def _make_quote(conversation_id: uuid.UUID) -> QuoteOut:
     """The open quote for the chat's chosen Service: the old one if it is still open, else a new one."""
 
     def make(session: Session) -> QuoteOut:
-        service_id = inbox_service.chosen_service_id(session, conversation_id)
+        service_id = agent_chat.booking_details(session, conversation_id).service_id
         if service_id is None:  # cannot happen at step price (service_id is a needed detail)
             raise NotFound()
         return bookings_service.quote_price(session, conversation_id, service_id)
@@ -113,7 +113,7 @@ def _request(conversation_id: uuid.UUID, flow: BookingFlow, tapped: SlotChip) ->
 
     def request(session: Session) -> BookingState:
         out = bookings_service.create_request(
-            session, choice, lambda: inbox_service.lock_chat_for_request(session, conversation_id)
+            session, choice, lambda: agent_chat.lock_chat_for_request(session, conversation_id)
         )
         return out.state
 

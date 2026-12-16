@@ -25,8 +25,8 @@ from app.modules.bookings import service as bookings_service
 from app.modules.bookings.models import PriceQuote
 from app.modules.business import service as business_service
 from app.modules.business.models import Service
+from app.modules.inbox.agent_chat import AGENT_FALLBACK_TEXT
 from app.modules.inbox.schemas import ChipRef
-from app.modules.inbox.service import AGENT_FALLBACK_TEXT
 
 NO_CHIP = {"type": "action", "action": "no", "label": "No"}
 

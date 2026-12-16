@@ -136,6 +136,8 @@ forbidden_modules = [
     "app.modules.inbox.poll",
     "app.modules.inbox.webchat",
     "app.modules.inbox.reply_dispatch",
+    # The Agent uses inbox only through agent_chat (2026-12-16 refactor): its own small front door.
+    "app.modules.inbox.service",
     "app.modules.business.models",
     "app.modules.business.repository",
     "app.modules.business.router",

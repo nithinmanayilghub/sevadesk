@@ -19,8 +19,8 @@ from typing import Literal
 
 from app.modules.agent.guardrails import check_reply
 from app.modules.agent.settle import NO_OTHER_SLOT_TEXT, SLOT_TAKEN_TEXT
+from app.modules.inbox.agent_chat import AGENT_FALLBACK_TEXT
 from app.modules.inbox.schemas import ActionChip, ChatAction, MessageOut, SlotChip
-from app.modules.inbox.service import AGENT_FALLBACK_TEXT
 from evals.eval_businesses import EVAL_BUSINESSES
 from evals.golden import ExpectedDetails, GoldenCase
 

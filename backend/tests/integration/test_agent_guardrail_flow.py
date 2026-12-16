@@ -10,7 +10,7 @@ from app.modules.agent.adapters.fake import FakeAI
 from app.modules.agent.ai import AIReply, ToolCall
 from app.modules.agent.metered import NoReplyReason
 from app.modules.agent.prompts import REWRITE_PROMPT
-from app.modules.inbox.service import HANDOFF_STARTED_TEXT
+from app.modules.inbox.agent_chat import HANDOFF_STARTED_TEXT
 
 
 def hand_off(reason) -> ToolCall:

@@ -18,7 +18,7 @@
 #
 # If the Agent cannot answer (the AI failed, the turn ran out, the lock stayed busy, or a cost
 # limit stopped it), a person gets the chat (story 6.2). The Customer gets the FR-22 copy, or the
-# Handoff copy for cost and guard reasons (inbox.service.HANDOFF_COPY_REASONS, story 6.10). The fallback uses
+# Handoff copy for cost and guard reasons (inbox.agent_chat.HANDOFF_COPY_REASONS, story 6.10). The fallback uses
 # the same database check as a real reply, so it lands at most once, and never during a Handoff.
 #
 # This function is an entry point, like a web request: it owns its transactions (AD-15).
@@ -37,7 +37,7 @@ from app.modules.agent.ai import AIModel
 from app.modules.agent.context import read_facts
 from app.modules.agent.metered import NoAIReply
 from app.modules.agent.turn import TurnRecord, run_turn
-from app.modules.inbox import service as inbox_service
+from app.modules.inbox import agent_chat
 from app.modules.inbox.schemas import MessageOut
 
 logger = logging.getLogger(__name__)
@@ -112,12 +112,12 @@ def fallback_if_still_owed(
     twice: the second call saves nothing. inbox writes the log line and the trace event. This
     function only owns the transaction (AD-15)."""
     with tenant_scope(business_id), Session(get_engine()) as session, session.begin():
-        return inbox_service.save_fallback_reply(session, conversation_id, seq, reason)
+        return agent_chat.save_fallback_reply(session, conversation_id, seq, reason)
 
 
 def _still_owed(business_id: uuid.UUID, conversation_id: uuid.UUID, seq: int) -> bool:
     with tenant_scope(business_id), Session(get_engine()) as session, session.begin():
-        return inbox_service.agent_history(session, conversation_id, seq) is not None
+        return agent_chat.agent_history(session, conversation_id, seq) is not None
 
 
 def _answer_locked(
@@ -126,7 +126,7 @@ def _answer_locked(
     """Returns the saved reply, None (not owed / dropped), or a fallback reason (a str)."""
     # Transaction 1: read. Commits (and frees the connection) before the AI call.
     with Session(get_engine()) as session, session.begin():
-        history = inbox_service.agent_history(session, conversation_id, seq)
+        history = agent_chat.agent_history(session, conversation_id, seq)
         if history is None:
             return None  # not owed any more: no AI call, no cost, no turn
         # The facts (story 6.11): history, missing details, Services, open days. All read now, so
@@ -134,7 +134,7 @@ def _answer_locked(
         facts = read_facts(session, conversation_id, history)
         # Checked once per turn, before any AI call: an over-long chat costs nothing more.
         since = datetime.now(UTC) - CHAT_LIMIT_WINDOW
-        over_limit = inbox_service.agent_replies_since(session, conversation_id, since) >= MAX_AGENT_REPLIES_PER_CHAT
+        over_limit = agent_chat.agent_replies_since(session, conversation_id, since) >= MAX_AGENT_REPLIES_PER_CHAT
 
     step = facts.flow.step
     record = TurnRecord(step_before=step, step_after=step)
@@ -153,7 +153,7 @@ def _answer_locked(
 
     # Transaction 2: save, if still allowed. Checked again under the row lock.
     with Session(get_engine()) as session, session.begin():
-        saved = inbox_service.save_agent_reply(session, conversation_id, seq, result.text, result.actions)
+        saved = agent_chat.save_agent_reply(session, conversation_id, seq, result.text, result.actions)
     if saved is None:
         logger.info("agent reply dropped", extra={"seq": seq})
     _turn_finished(record, "replied" if saved is not None else "dropped")

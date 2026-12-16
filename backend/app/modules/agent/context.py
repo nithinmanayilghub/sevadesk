@@ -21,8 +21,16 @@ from app.modules.agent.prompts import REPLY_PROMPT
 from app.modules.bookings import service as bookings_service
 from app.modules.bookings.service import WEEKDAYS
 from app.modules.business import service as business_service
-from app.modules.inbox import service as inbox_service
-from app.modules.inbox.schemas import ActionChip, ChatAction, MessageOut, PriceChip, SlotChip
+from app.modules.inbox import agent_chat
+from app.modules.inbox.schemas import (
+    CONFIRMED_PREFIX,
+    DECLINED_MARKER,
+    ActionChip,
+    ChatAction,
+    MessageOut,
+    PriceChip,
+    SlotChip,
+)
 
 # The most characters of chat history the AI sees (on top of inbox's 30-Message limit). It keeps
 # the prompt, and so the monthly-budget reserve, small. 8000 characters is about 2000 English tokens.
@@ -66,9 +74,9 @@ def _turn_text(message: MessageOut) -> str:
     if message.author_type == "customer" and any(isinstance(chip, SlotChip) for chip in message.actions):
         return TAPPED_SLOT_TEXT
     # Only a system line can be a decision line: a Customer may type the same words.
-    if message.author_type == "system" and message.body.startswith(inbox_service.CONFIRMED_PREFIX):
+    if message.author_type == "system" and message.body.startswith(CONFIRMED_PREFIX):
         return TEAM_CONFIRMED_TEXT
-    if message.author_type == "system" and inbox_service.DECLINED_MARKER in message.body:
+    if message.author_type == "system" and DECLINED_MARKER in message.body:
         return TEAM_DECLINED_TEXT
     return message.body
 
@@ -88,7 +96,7 @@ def cap_history(turns: list[Turn]) -> list[Turn]:
 
 def read_facts(session: Session, conversation_id: uuid.UUID, history: list[MessageOut]) -> TurnFacts:
     """The turn's facts. The caller is in Transaction 1, inside the chat's tenant_scope.
-    history: inbox.service.agent_history's Messages (already at most 30)."""
+    history: inbox.agent_chat.agent_history's Messages (already at most 30)."""
     today = business_service.business_clock(session).today
     days = [today + timedelta(days=offset) for offset in range(7)]
     hours = business_service.open_hours(session, days)
@@ -111,12 +119,13 @@ def read_flow(session: Session, conversation_id: uuid.UUID, after: datetime | No
     after: for "Other times", keep only times after it; None for all.
 
     The chosen Service is read once and feeds both the quote and the times. It may be a Service
-    turned off since: inbox's missing_booking_details then lists it again, so the step is collect,
-    never slot, and no times are read for it."""
-    service_id = inbox_service.chosen_service_id(session, conversation_id)
+    turned off since: inbox's booking_details then lists it as missing again, so the step is
+    collect, never slot, and no times are read for it."""
+    details = agent_chat.booking_details(session, conversation_id)
+    service_id = details.service_id
     booking = bookings_service.chat_booking(session, conversation_id)
     flow = BookingFlow(
-        missing=tuple(inbox_service.missing_booking_details(session, conversation_id)),
+        missing=tuple(details.missing),
         services=tuple(ServiceFact(s.service_id, s.name) for s in business_service.list_active_services(session)),
         quote=None if service_id is None else bookings_service.current_quote(session, conversation_id, service_id),
         booking_state=None if booking is None else booking.state,
@@ -131,7 +140,7 @@ def read_flow(session: Session, conversation_id: uuid.UUID, after: datetime | No
 def free_times(session: Session, conversation_id: uuid.UUID) -> tuple[SlotTime, ...]:
     """All free times now for the chat's chosen Service, or () when none is chosen. settle.py
     reads them after an accept, and after a tapped time was taken (Story 6.6)."""
-    service_id = inbox_service.chosen_service_id(session, conversation_id)
+    service_id = agent_chat.booking_details(session, conversation_id).service_id
     return () if service_id is None else _slot_times(session, service_id, None)
 
 

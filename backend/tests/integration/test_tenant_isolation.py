@@ -508,7 +508,7 @@ def _b_request(owners: TwoOwners) -> tuple[str, str]:
     """An open Booking Request in B's chat (Story 6.8). Returns (conversation_id, booking_id)."""
     from app.modules.bookings import service as bookings_service  # noqa: PLC0415 - only these checks need it
     from app.modules.bookings.schemas import RequestChoice  # noqa: PLC0415
-    from app.modules.inbox import service as inbox_service  # noqa: PLC0415
+    from app.modules.inbox import agent_chat  # noqa: PLC0415
 
     conversation_id = _b_chat(owners)
     b_service, b_start = _ready_shop(owners.b)
@@ -521,7 +521,7 @@ def _b_request(owners: TwoOwners) -> tuple[str, str]:
         booking = bookings_service.create_request(
             session,
             RequestChoice(quote_id=quote.quote_id, starts_at=b_start),
-            lambda: inbox_service.lock_chat_for_request(session, chat),
+            lambda: agent_chat.lock_chat_for_request(session, chat),
         )
     return conversation_id, str(booking.booking_id)
 

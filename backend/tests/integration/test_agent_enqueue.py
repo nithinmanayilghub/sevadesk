@@ -18,7 +18,7 @@ from app.core.jobs import AGENT_REPLY_GUARD_JOB, AGENT_REPLY_JOB
 from app.core.redis_client import get_redis
 from app.core.settings import get_settings
 from app.modules.inbox import reply_dispatch, service
-from app.modules.inbox.service import AGENT_FALLBACK_TEXT
+from app.modules.inbox.agent_chat import AGENT_FALLBACK_TEXT
 
 
 def test_send_enqueues_agent_reply_after_commit(client, shop, job_queue):
