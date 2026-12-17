@@ -1,9 +1,42 @@
 # FakeAI (story 6.1, AR-16): a deterministic stand-in for a real AI, for every test, for staging,
 # and for local work. Same input -> same output, no network.
+import re
 import time
 from collections.abc import Callable, Sequence
 
 from app.modules.agent.ai import AIFailed, AIReply, ToolCall, ToolSpec, ToolStep, Turn
+
+# The fake-book command (Story 8.4). FakeAI never calls a tool on its own, so a FakeAI chat could
+# never reach a Booking Request. The E2E tests type one line on the Chat Page instead:
+#   fake-book: name=Asha; phone=9876543210; address=12 MG Road; problem=AC not cooling; service=AC service
+# and FakeAI asks for save_booking_details with those details. Only FakeAI knows this command; a
+# real AI never sees special treatment, and production never runs FakeAI.
+BOOKING_PREFIX = "fake-book:"
+# The text keys the save tool takes as they are. "service" is a Service NAME, turned into its id.
+_TEXT_KEYS = frozenset({"name", "phone", "address", "problem"})
+# The Services list in the system prompt: one "- {service_id}: {name}" line each (flow.py).
+_SERVICE_LINE = re.compile(r"^- ([0-9a-f-]{36}): (.+)$", re.MULTILINE)
+
+
+def _plain(text: str) -> str:
+    """Lower case, single spaces: so "  ac   SERVICE " matches "AC service"."""
+    return " ".join(text.split()).casefold()
+
+
+def _booking_arguments(text: str, system: str) -> dict[str, str]:
+    """The save tool's arguments from a fake-book line. Unknown keys are dropped: the tool refuses
+    any key it does not know (extra="forbid"). An unknown Service name sends no service_id."""
+    arguments: dict[str, str] = {}
+    for pair in text.strip().removeprefix(BOOKING_PREFIX).split(";"):
+        key, _, value = pair.partition("=")
+        key, value = key.strip(), value.strip()
+        if key in _TEXT_KEYS:
+            arguments[key] = value
+        elif key == "service":
+            for service_id, name in _SERVICE_LINE.findall(system):
+                if _plain(name) == _plain(value):
+                    arguments["service_id"] = service_id
+    return arguments
 
 
 class FakeAI:
@@ -47,6 +80,18 @@ class FakeAI:
         # The next scripted tool call, if any is left (len(steps) = calls already made this turn).
         if may_call_tools and len(steps) < len(self.script):
             return AIReply("", input_words, 0, tool_call=self.script[len(steps)])
+        # The fake-book command (Story 8.4): ask for the save tool once, at the start of the turn.
+        newest = turns[-1] if turns else None
+        if (
+            may_call_tools
+            and not steps
+            and any(tool.name == "save_booking_details" for tool in tools)
+            and newest is not None
+            and newest.role == "customer"
+            and newest.text.strip().startswith(BOOKING_PREFIX)
+        ):
+            arguments = _booking_arguments(newest.text, system)
+            return AIReply("", input_words, 0, tool_call=ToolCall("fake-book", "save_booking_details", arguments))
         # Every Customer Message since the last Business turn: shows which Messages one reply covers.
         unanswered: list[str] = []
         for turn in turns:

@@ -103,6 +103,66 @@ def test_fake_ai_never_calls_a_tool_when_not_allowed():
     assert reply.text.startswith("Fake reply:")
 
 
+# ---------------------------------------------------------------- the fake-book command (Story 8.4)
+# E2E tests type this line on the Chat Page, so a FakeAI chat can reach a Booking Request.
+AC_ID = "11111111-1111-1111-1111-111111111111"
+BOOK_SYSTEM = f"Services:\n- {AC_ID}: AC service\n- 22222222-2222-2222-2222-222222222222: Tap repair"
+SAVE = ToolSpec("save_booking_details", "Save details.", {"type": "object", "properties": {}})
+HAND_OFF = ToolSpec("hand_off", "Hand off.", {"type": "object", "properties": {}})
+BOOK_LINE = "fake-book: name=Asha; phone=9876543210; address=12 MG Road; problem=AC not cooling; service=AC service"
+
+
+def _book(text: str, **kwargs) -> AIReply:
+    options = {"tools": [SAVE, HAND_OFF]} | kwargs
+    return FakeAI().reply(BOOK_SYSTEM, [Turn("customer", text)], timeout_seconds=T, **options)
+
+
+def test_fake_book_asks_for_save_tool():
+    reply = _book(BOOK_LINE)
+    assert reply.tool_call is not None
+    assert reply.tool_call.name == "save_booking_details"
+    assert reply.tool_call.arguments == {
+        "name": "Asha",
+        "phone": "9876543210",
+        "address": "12 MG Road",
+        "problem": "AC not cooling",
+        "service_id": AC_ID,
+    }
+
+
+def test_fake_book_matches_service_name_ignoring_case_and_spaces():
+    reply = _book("fake-book: name=Asha; service=  ac   SERVICE ")
+    assert reply.tool_call is not None
+    assert reply.tool_call.arguments == {"name": "Asha", "service_id": AC_ID}
+
+
+def test_fake_book_drops_unknown_service_and_keys():
+    reply = _book("fake-book: name=Asha; service=Plumbing; colour=red")
+    assert reply.tool_call is not None
+    assert reply.tool_call.arguments == {"name": "Asha"}
+
+
+def test_fake_book_after_tool_step_echoes():
+    call = ToolCall("fake-book", "save_booking_details", {})
+    reply = _book(BOOK_LINE, steps=[ToolStep(call, "{}")])
+    assert reply.tool_call is None
+    assert reply.text.startswith("Fake reply: fake-book:")
+
+
+@pytest.mark.parametrize("options", [{"tools": [HAND_OFF]}, {"may_call_tools": False}])
+def test_fake_book_without_save_tool_offered_echoes(options):
+    reply = _book(BOOK_LINE, **options)
+    assert reply.tool_call is None
+    assert reply.text.startswith("Fake reply:")
+
+
+def test_fake_book_in_an_older_turn_does_nothing():
+    turns = [Turn("customer", BOOK_LINE), Turn("business", "ok"), Turn("customer", "(tapped the Accept button)")]
+    reply = FakeAI().reply(BOOK_SYSTEM, turns, timeout_seconds=T, tools=[SAVE, HAND_OFF])
+    assert reply.tool_call is None
+    assert reply.text == "Fake reply: (tapped the Accept button)"
+
+
 def test_as_chat_drops_leading_business_and_merges_neighbours():
     turns = [Turn("business", "x"), Turn("customer", "a"), Turn("customer", "b"), Turn("business", "y")]
     assert as_chat(turns) == [Turn("customer", "a\nb"), Turn("business", "y")]
