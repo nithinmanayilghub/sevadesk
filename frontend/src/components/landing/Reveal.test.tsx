@@ -67,3 +67,9 @@ test("no IntersectionObserver never hides a section", () => {
   const box = renderAt(2000);
   expect(box).not.toHaveAttribute("data-reveal");
 });
+
+test("no matchMedia never hides a section", () => {
+  window.matchMedia = undefined as never;
+  const box = renderAt(2000);
+  expect(box).not.toHaveAttribute("data-reveal");
+});
