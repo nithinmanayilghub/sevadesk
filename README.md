@@ -32,7 +32,7 @@ npm test
 
 ### E2E tests (the three user journeys in real browsers)
 
-Playwright drives Chromium, WebKit and Firefox, at phone and desktop width, against the whole stack. The E2E stack serves `https://localhost` (WebKit keeps our `Secure` cookies only over HTTPS) and always uses FakeAI (free, same answer every time).
+Playwright drives Chromium, WebKit and Firefox, at phone and desktop width, against the whole stack. The E2E stack serves `https://localhost` (WebKit keeps our `Secure` cookies only over HTTPS) and always uses FakeAI (free, same answer every time). It is its own Docker project (`sevadesk-e2e`, port 443 only), so its test data never mixes with the dev stack, and both can run at once. Remove it with `docker compose -f docker-compose.yml -f docker-compose.e2e.yml down -v`.
 
 ```bash
 # 1. Start the E2E stack (from infra/compose)

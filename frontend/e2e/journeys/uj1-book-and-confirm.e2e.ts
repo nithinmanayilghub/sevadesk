@@ -40,5 +40,7 @@ test("customer books, owner confirms, chat shows Confirmed", async ({ page: owne
 
   // 6. Within 5 s. The Chat Page polls every 5 s, so 6 s = one poll + 1 s for the request.
   //    The clock starts after the confirm answered, so its own time does not count.
+  //    CI retries could let a slower poll pass by luck; the 5 s interval itself is pinned by the
+  //    unit tests in src/lib/useLiveThread.test.ts.
   await expect(customer.getByRole("log").getByText(/^Confirmed:/)).toBeVisible({ timeout: 6_000 });
 });

@@ -45,4 +45,11 @@ test("staff take over, book by hand, and give back", async ({ page: owner, brows
   // 5. Give the chat back to the Agent.
   await staff.getByRole("button", { name: "Give back to Agent" }).click();
   await expect(whoReplies).toHaveText("Agent is replying");
+
+  // 6. The Agent answers again. Then Staff take over by hand, with the button.
+  await customer.getByLabel("Message").fill("Thank you");
+  await customer.getByRole("button", { name: "Send" }).click();
+  await expect(customer.getByRole("log")).toContainText("Fake reply: Thank you");
+  await staff.getByRole("button", { name: "Take over" }).click();
+  await expect(whoReplies).toHaveText("You are replying. The Agent is paused.");
 });

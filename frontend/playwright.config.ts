@@ -22,15 +22,18 @@ export default defineConfig({
   testDir: "./e2e",
   // ".e2e.ts", not ".test.ts": Vitest's default pattern must not pick these up.
   testMatch: "**/*.e2e.ts",
-  // A journey waits for real worker replies, and the Chat Page polls every 5 s.
-  timeout: 90_000,
+  // A journey waits for real worker replies, and the Chat Page polls every 5 s. UJ-2 (three people,
+  // ten steps) took 72 s on WebKit desktop under Windows, so 120 s leaves a safe margin.
+  timeout: 120_000,
   expect: { timeout: 15_000 },
   retries: CI ? 2 : 0,
   // The Docker stack and the browsers share one machine. Measured (Story 8.4): with 6 tests at once
   // the laptop hit 100% CPU (sign-up password hashing + Postgres) and journeys timed out; with 3,
   // WebKit desktop still starved (one click took 15 s). 2 everywhere: a CI runner has 4 vCPUs.
   workers: 2,
-  reporter: CI ? [["html", { open: "never" }], ["github"]] : "list",
+  // CI: "list" shows each test in the job log, "html" is the report (with traces) kept on failure,
+  // "github" marks the failed line in the PR.
+  reporter: CI ? [["list"], ["html", { open: "never" }], ["github"]] : "list",
   // These options also apply to extra contexts made with browser.newContext() in a test.
   use: {
     baseURL: BASE_URL,
