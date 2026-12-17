@@ -27,9 +27,9 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   retries: CI ? 2 : 0,
   // The Docker stack and the browsers share one machine. Measured (Story 8.4): with 6 tests at once
-  // the laptop hit 100% CPU (sign-up password hashing + Postgres) and journeys timed out; 3 at once
-  // passed. CI runners have 4 vCPUs, so 2 there.
-  workers: CI ? 2 : 3,
+  // the laptop hit 100% CPU (sign-up password hashing + Postgres) and journeys timed out; with 3,
+  // WebKit desktop still starved (one click took 15 s). 2 everywhere: a CI runner has 4 vCPUs.
+  workers: 2,
   reporter: CI ? [["html", { open: "never" }], ["github"]] : "list",
   // These options also apply to extra contexts made with browser.newContext() in a test.
   use: {
