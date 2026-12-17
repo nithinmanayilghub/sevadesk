@@ -162,7 +162,7 @@ This document provides the complete epic and story breakdown for SevaDesk, decom
 - UX-DR27: Forbidden actions are hidden per Role; a direct URL shows "You don't have access to this page."
 - UX-DR28: Delete Customer confirm dialog names what is deleted (Conversations, Bookings) and says it cannot be undone.
 - UX-DR29: Team page shows "Just you for now" for a solo Owner; no screen asks to assign a Technician when only one is active.
-- UX-DR30: Landing page sections: floating glass pill navbar; 92vh dark hero with giant blurred "SEVA" word (3% opacity) and glass stat cards; two-column feature grid with sticky header; dark "How it works" with steps 01–03 and a tilted Chat Page mock; three-card bento "How it's built" (Tests · Evals · Tracing/AWS). CTAs: "Try the chat", "Demo log-in", GitHub. No photos (CSS/SVG gradients + grain SVG). Fade-in-up 0.8 s `cubic-bezier(0.16, 1, 0.3, 1)`.
+- UX-DR30 (retired for the look by DESIGN.md "Redesign (2026-12-08)"; see Story 8.3): Landing page sections: floating glass pill navbar; 92vh dark hero with giant blurred "SEVA" word (3% opacity) and glass stat cards; two-column feature grid with sticky header; dark "How it works" with steps 01–03 and a tilted Chat Page mock; three-card bento "How it's built" (Tests · Evals · Tracing/AWS). CTAs: "Try the chat", "Demo log-in", GitHub. No photos (CSS/SVG gradients + grain SVG). Fade-in-up 0.8 s `cubic-bezier(0.16, 1, 0.3, 1)`.
 
 **Accessibility and motion**
 - UX-DR31: WCAG 2.2 AA: text contrast ≥ 4.5:1 (use the DESIGN.md pairs); visible focus ring on every control; text labels; `aria-label` on icon-only buttons; no hover-only information; tap targets ≥ 44px.
@@ -1558,28 +1558,50 @@ As a recruiter or visitor,
 I want one page that shows what SevaDesk does and lets me try it,
 So that I understand the project in a minute.
 
+**Scope (updated 2026-12-17):** the landing page already exists (`frontend/src/components/landing/LandingPage.tsx`, DESIGN.md "Redesign (2026-12-08)"). Keep its layout, copy, colours, type and sections. This story adds only: (1) a clearer hero picture, (2) the demo and GitHub links, (3) a small "How it's built" strip, (4) entry and press motion. The old glass, grain, "SEVA" word and "no photos" rules (UX-DR30) are retired by the redesign and do not apply.
+
+**Design rules for this story:**
+- **Don Norman's principles:** *conceptual model* (the hero shows the whole idea at a glance: a customer messages, a technician comes to the home), *signifiers* (every action looks tappable: a pill or an arrow), *feedback* (every tap shows a press state at once), *mapping* (each link says where it goes, for example "Try the chat"), *constraints* (a link that cannot work, such as Demo log-in off the demo site, is not shown).
+- **Motion:** follow the Emil Kowalski skills in `.claude/skills/` (`animate`, `choreograph`, `emil-design-eng`; check the result with `review-animations`).
+
 **Acceptance Criteria:**
+
+**Given** the hero picture group (today: `electricians.jpg` and `tool-rack.jpg`)
+**When** a visitor looks at the hero
+**Then** the tall photo shows a technician doing home-service work inside an Indian home (for example, servicing a split AC or fixing a kitchen pipe), not a utility site or a bare tool wall (FR-31)
+**And** the small card next to it shows a tiny chat preview built in HTML (not a photo): a customer message such as "AC not cooling", the reply with a price, and a green "Booked" line. This shows the product itself (conceptual model)
+**And** the new photo is free under the Unsplash License, is used once on the page, has alt text that says what it shows, and lives in `frontend/public/images/landing/`. The two old files are deleted
+**And** no other section, photo, or text on the page changes
+
+**Given** the call-to-action links
+**When** the visitor taps them
+**Then** "Try the chat" opens the demo Business's Chat Page, "Demo log-in" logs in as the demo Owner, and a GitHub link opens the repository in a new tab (FR-31, UX-DR5)
+**And** "Try the chat" gets the Chat Page slug from the backend (`GET /api/v1/demo` also returns the demo chat slug), because the slug changes on every demo reset (Story 8.2)
+**And** "Try the chat" and "Demo log-in" show only when the backend says the demo is on; "Start free" and "Log in" stay as they are
+
+**Given** the page below "Your team stays in charge"
+**When** it renders
+**Then** it shows a short "How it's built" strip in the page's existing style, with three items: Tests · Evals · Tracing and AWS deploy, and the GitHub link (FR-31)
+**And** it shows no pricing (FR-31)
 
 **Given** a visitor opens `/`
 **When** the page loads
-**Then** it shows the floating glass pill navbar, a dark 92vh hero with the blurred "SEVA" word and glass stat cards, a feature grid, "How it works" with steps 01–03, and a "How it's built" bento (Tests · Evals · Tracing/AWS) (FR-31, UX-DR15, UX-DR30)
-**And** it shows no pricing (FR-31)
+**Then** the hero plays one entrance: the headline first (fade + 12 px rise), then the subtext and the "Start free" pill, then the picture group, with shrinking gaps (about 0 / 100 / 180 ms) on about 0.5–0.6 s, using a strong ease-out token (`cubic-bezier(0.23, 1, 0.32, 1)`) added once to `globals.css` (UX-DR34)
+**And** sections below the hero fade and rise a little once, when they first scroll into view; they never animate again
+**And** motion uses only `opacity` and `transform`, never starts from `scale(0)`, and never uses `ease-in`
+**And** the pill buttons scale down a little on press (about 0.97, 100–160 ms) for feedback; hover motion runs only on devices with a mouse (`@media (hover: hover) and (pointer: fine)`)
 
-**Given** the call-to-action buttons
-**When** the visitor taps them
-**Then** "Try the chat" opens a demo Chat Page, "Demo log-in" logs in as the demo Owner, and a link opens the GitHub repository (FR-31, UX-DR5)
+**Given** a device with `prefers-reduced-motion: reduce`
+**When** the page loads
+**Then** there is no movement: content appears at once (an opacity-only fade at most), with no stagger and no scale (FR-31, UX-DR34)
 
 **Given** the page
 **When** CI checks its size
-**Then** it is under 1 MB on mobile, with no photos (CSS or SVG gradients and the grain SVG only) (FR-31, UX-DR30)
+**Then** it is under 1 MB on mobile, photos included (`next/image` serves resized WebP) (FR-31)
 
-**Given** a device with `prefers-reduced-motion`
-**When** the page loads
-**Then** the fade-in-up and hover-scale animations are off (FR-31, UX-DR34)
-
-**Given** the glass styles
-**When** the app screens render
-**Then** they never use glass, grain, or blur (UX-DR15, UX-DR19)
+**Given** the app screens (`/app/...`) and the Chat Page
+**When** they render
+**Then** they get none of the landing motion (UX-DR19, UX-DR34)
 
 ### Story 8.4: End-to-end tests for the key journeys
 
