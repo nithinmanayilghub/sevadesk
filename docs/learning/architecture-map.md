@@ -123,6 +123,8 @@ flowchart LR
 | Active Services only, no ids | `list_active()`, `ChatServiceOut` | Customers see only what is really for sale, and no internal ids |
 | `hours_on(session, day)` | `business/service.py` | the front door Epic 5 uses for booking slots |
 | Chat Page size budget (≤ 200 KB gzip) | `frontend/scripts/chat-page-size.mjs`, CI | the page stays fast on cheap phones (198.7 KB after Story 4.1: little room left) |
+| Landing page size budget (≤ 1 MB, photos at phone width, WebP) | same script, `PAGES` list (Story 8.3) | the Chat Page was 204.7 KB of 204.8 KB in Story 8.3: landing motion lives in `landing/landing.css` (landing route only), and Tailwind skips test files (`@source not`) so their words add no classes |
+| `GET /api/v1/demo` → `{enabled, chat_slug}` | `demo/router.py` (Story 8.3) | off sites answer from the setting alone; on demo sites one audited global lookup (`system_scope("demo_status")`), then the slug is read inside the demo Business's own tenant |
 
 Two ways a tenant is chosen now: a **session cookie** (Owner and team, section 5) or a **chat slug**
 (Customers, this section). Epic 4 adds the third: a **job payload** for the worker.
