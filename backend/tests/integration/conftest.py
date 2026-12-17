@@ -19,7 +19,7 @@ from app.core.redis_client import get_redis
 from app.core.settings import get_settings
 from app.core.telemetry import add_span_exporter, flush_telemetry
 from app.main import app
-from app.modules.accounts.models import Membership, User
+from app.modules.accounts.models import Membership, User, UserSession
 
 # alembic.ini lives in backend/, two folders above this file's folder.
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
@@ -291,6 +291,13 @@ def tenant_row_counts(session: Session, business_id: uuid.UUID) -> dict[str, int
         select(func.count())
         .select_from(User)
         .join(Membership, Membership.user_id == User.id)
+        .where(Membership.business_id == business_id)
+    )
+    # sessions is global too: count the log-ins of this Business's members.
+    counts["sessions"] = session.scalar(
+        select(func.count())
+        .select_from(UserSession)
+        .join(Membership, Membership.user_id == UserSession.user_id)
         .where(Membership.business_id == business_id)
     )
     return counts

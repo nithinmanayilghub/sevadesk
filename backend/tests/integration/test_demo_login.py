@@ -43,3 +43,12 @@ def test_demo_login_before_seed(migrated_db, client, monkeypatch):
     monkeypatch.setattr(get_settings(), "app_env", "demo")
     response = client.post("/api/v1/demo/login")
     assert response.status_code == 401
+
+
+@pytest.mark.parametrize(("app_env", "enabled"), [(None, False), ("staging", False), ("local", True), ("demo", True)])
+def test_demo_status_says_when_the_button_shows(client, monkeypatch, app_env, enabled):
+    # One frontend image serves every site, so the login page asks the backend at run time.
+    monkeypatch.setattr(get_settings(), "app_env", app_env)
+    response = client.get("/api/v1/demo")
+    assert response.status_code == 200
+    assert response.json() == {"enabled": enabled}

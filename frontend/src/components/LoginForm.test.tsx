@@ -5,13 +5,17 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { api } from "@/api/client";
 import { LoginForm } from "./LoginForm";
 
-vi.mock("@/api/client", () => ({ api: { POST: vi.fn() } }));
+vi.mock("@/api/client", () => ({ api: { POST: vi.fn(), GET: vi.fn() } }));
 const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 const POST = vi.mocked(api.POST);
+const GET = vi.mocked(api.GET);
 beforeEach(() => {
   POST.mockReset();
   replace.mockReset();
+  // By default this site has the demo log-in on (GET /api/v1/demo).
+  GET.mockReset();
+  GET.mockResolvedValue({ data: { enabled: true } } as never);
 });
 
 function fillAndSubmit() {
@@ -76,7 +80,7 @@ test("Demo log-in logs in with no password and opens the landing page", async ()
   // Story 8.2: a visitor tries the demo at once, as the demo Owner.
   POST.mockResolvedValue({ data: { roles: ["owner", "technician"], permissions: ["use_inbox_and_bookings"] } } as never);
   render(<LoginForm />);
-  fireEvent.click(screen.getByRole("button", { name: "Demo log-in" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Demo log-in" }));
   await vi.waitFor(() => expect(replace).toHaveBeenCalled());
   expect(POST).toHaveBeenCalledWith("/api/v1/demo/login");
 });
@@ -84,6 +88,14 @@ test("Demo log-in logs in with no password and opens the landing page", async ()
 test("Demo log-in shows the backend message when it is off", async () => {
   POST.mockResolvedValue(errorReply("demo_off", "The demo log-in is off on this site."));
   render(<LoginForm />);
-  fireEvent.click(screen.getByRole("button", { name: "Demo log-in" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Demo log-in" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("The demo log-in is off on this site.");
+});
+
+test("hides Demo log-in on a site where it is off", async () => {
+  // One frontend image serves every site; staging must not show a button that cannot work.
+  GET.mockResolvedValue({ data: { enabled: false } } as never);
+  render(<LoginForm />);
+  await vi.waitFor(() => expect(GET).toHaveBeenCalledWith("/api/v1/demo"));
+  expect(screen.queryByRole("button", { name: "Demo log-in" })).not.toBeInTheDocument();
 });

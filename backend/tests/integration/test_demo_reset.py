@@ -1,14 +1,18 @@
 # Story 8.2: the demo reset. It must put the demo back to its seeded state, and it must NEVER
 # touch a real Business. No test commits: closing the session rolls everything back.
 import logging
+from dataclasses import replace
 
 from sqlalchemy.orm import Session
 from tests.integration.conftest import GOOD_PASSWORD, tenant_row_counts
 
 from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
+from app.modules.accounts import team
+from app.modules.accounts.schemas import InviteRequest, Role
 from app.modules.business import service as business_service
 from app.modules.business.schemas import ServiceIn
+from app.modules.demo.chats import seed_activity
 from app.modules.demo.data import SEED_BUSINESSES
 from app.modules.demo.reset import reset_demo
 from app.modules.demo.seed import seed_business
@@ -48,19 +52,29 @@ def test_reset_returns_demo_to_seeded_state(migrated_db):
         assert names == {service.name for service in SEED_BUSINESSES["solo"].services}
 
 
-def test_reset_leaves_real_businesses_alone(migrated_db, sign_up_owner):
-    # A real Business, made through the API (committed), with a Service.
-    owner, business_id = sign_up_owner()
-    response = owner.post(
-        "/api/v1/services", json={"name": "Real job", "duration_minutes": 60, "price_paise": 50000, "is_active": True}
+def test_reset_leaves_real_businesses_alone(migrated_db):
+    # A real Business with every kind of row: chats, Bookings, a Booking Request, log-ins, and a
+    # pending invite. Built with the seed code, but with real-looking emails, not the demo ones.
+    real_spec = replace(
+        SEED_BUSINESSES["team"],
+        owner_email="owner@real-shop.example.org",
+        technician_emails=("tech@real-shop.example.org",),
     )
-    assert response.status_code == 201, response.text
     with Session(get_engine()) as session:
-        before = tenant_row_counts(session, business_id)
+        real = seed_business(session, real_spec, GOOD_PASSWORD)
+        seed_activity(session, real)
+        with tenant_scope(real.business_id):
+            team.create_invite(
+                session, real.owner, InviteRequest(email="new@real-shop.example.org", roles=[Role.STAFF])
+            )
+        session.flush()
+        before = tenant_row_counts(session, real.business_id)
+        assert before["sessions"] > 0 and before["bookings"] > 0 and before["invites"] == 2
+
         reset_demo(session)
         reset_demo(session)
         session.flush()
-        assert tenant_row_counts(session, business_id) == before
+        assert tenant_row_counts(session, real.business_id) == before
 
 
 def test_reset_with_only_one_demo_business(migrated_db):

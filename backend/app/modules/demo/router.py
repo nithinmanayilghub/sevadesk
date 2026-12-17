@@ -5,6 +5,7 @@
 # would be a back door), it logs in ONLY as the fixed demo Owner email, and the demo holds only
 # fake data. Each try counts against the log-in limit per IP.
 from fastapi import APIRouter, Request, Response
+from pydantic import BaseModel
 
 from app.core.client_ip import client_ip
 from app.core.db import SessionDep
@@ -34,7 +35,7 @@ class DemoOff(AppError):
 def demo_log_in(
     request: Request, response: Response, session: SessionDep, old_token: SessionTokenCookie = None
 ) -> MeResponse:
-    if get_settings().app_env not in DEMO_ENVS:
+    if not _demo_on():
         raise DemoOff()
     accounts_service.count_login_try(client_ip(request))
     # A shared phone: end the previous person's session first, like /login (D11).
@@ -42,3 +43,18 @@ def demo_log_in(
     token, actor = accounts_service.start_session_for_email(session, SEED_BUSINESSES["solo"].owner_email)
     set_session_cookie(response, token)
     return accounts_service.me_response(session, actor)
+
+
+class DemoStatus(BaseModel):
+    enabled: bool  # True: the login page shows the "Demo log-in" button
+
+
+@router.get("/demo", operation_id="get_demo_status")
+def demo_status() -> DemoStatus:
+    """Is the demo log-in on here? One frontend image serves every site (demo, AWS), so the
+    login page asks at run time and shows the button only where it works."""
+    return DemoStatus(enabled=_demo_on())
+
+
+def _demo_on() -> bool:
+    return get_settings().app_env in DEMO_ENVS

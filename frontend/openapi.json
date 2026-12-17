@@ -3612,6 +3612,25 @@
           }
         }
       }
+    },
+    "/api/v1/demo": {
+      "get": {
+        "summary": "Demo Status",
+        "description": "Is the demo log-in on here? One frontend image serves every site (demo, AWS), so the\nlogin page asks at run time and shows the button only where it works.",
+        "operationId": "get_demo_status",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoStatus"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4513,6 +4532,19 @@
         "type": "object",
         "title": "DayIn",
         "description": "One OPEN day, as the form sends it. A closed day is sent as null instead.\n\nmode=\"before\": our validator sees the raw JSON value first, so every bad input (text,\na number, null) gets our own message, and the field then really holds a `time`.\ndefault=None + validate_default=True: an empty box (or a missing key) reaches it too."
+      },
+      "DemoStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "DemoStatus"
       },
       "ErrorBody": {
         "properties": {
