@@ -180,15 +180,26 @@ function Hero() {
             <p className="mt-2 text-sm font-semibold">Never miss a chat</p>
             <p className="text-xs text-muted-foreground">*Your front desk replies while you are on a job.</p>
           </div>
-          <Photo
-            src="tool-rack.jpg"
-            alt="A workshop wall with saws, chisels and pliers hung in neat rows"
-            sizes="(min-width: 1024px) 20vw, 45vw"
-            className="aspect-[4/3]"
-          />
+          <HeroChatPreview />
         </div>
       </div>
     </section>
+  );
+}
+
+/** The product in three lines, built in HTML (no photo). Conceptual model (Don Norman): the
+ * hero shows the whole idea at a glance: a customer asks, gets a price, and is booked. */
+function HeroChatPreview() {
+  return (
+    <figure aria-label="Chat preview" className="flex flex-col justify-center gap-2 rounded-lg bg-card p-3 text-xs">
+      <p className="max-w-[90%] self-end rounded-xl rounded-br-sm bg-primary px-2.5 py-1.5 text-primary-foreground">
+        AC not cooling
+      </p>
+      <p className="max-w-[90%] rounded-xl rounded-bl-sm bg-muted px-2.5 py-1.5">₹499 · Today 4:30 pm</p>
+      <p className="flex items-center gap-1.5 font-semibold text-brand">
+        <Check aria-hidden className="size-4" /> Booked
+      </p>
+    </figure>
   );
 }
 

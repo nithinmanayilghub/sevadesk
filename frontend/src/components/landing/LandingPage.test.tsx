@@ -74,3 +74,20 @@ test("the page shows no pricing plans", () => {
   render(<LandingPage />);
   expect(document.body).not.toHaveTextContent(/pricing|per month|\/mo\b/i);
 });
+
+// Story 8.3: the hero shows what SevaDesk does at a glance (Don Norman: conceptual model).
+test("the hero shows a small chat preview that ends in a booking", () => {
+  render(<LandingPage />);
+  const hero = screen.getByRole("region", { name: /every enquiry answered/i });
+  const preview = within(hero).getByRole("figure", { name: /chat preview/i });
+  expect(preview).toHaveTextContent("AC not cooling");
+  expect(preview).toHaveTextContent("₹499");
+  expect(preview).toHaveTextContent("Booked");
+});
+
+test("the vague tool-rack photo is gone", () => {
+  render(<LandingPage />);
+  for (const photo of screen.getAllByRole("img")) {
+    expect(photo.getAttribute("src") ?? "").not.toMatch(/tool-rack/);
+  }
+});
