@@ -99,7 +99,7 @@ test("the hero headline, text and pictures enter one after another", () => {
   expect(screen.getByRole("heading", { level: 1 })).toHaveClass("landing-rise");
   const startRow = within(hero).getByRole("link", { name: /start free/i }).parentElement!;
   expect(startRow).toHaveClass("landing-rise", "landing-rise-2");
-  const pictures = within(hero).getByRole("figure", { name: /chat preview/i }).parentElement!;
+  const pictures = within(hero).getByRole("figure", { name: /chat preview/i }).closest(".landing-rise-3");
   expect(pictures).toHaveClass("landing-rise", "landing-rise-3");
   expect(screen.getByRole("navigation", { name: "Main" })).not.toHaveClass("landing-rise");
 });
@@ -112,12 +112,13 @@ test("every main pill gives press feedback", () => {
   expect(screen.getByRole("link", { name: /set up in 5 minutes/i })).toHaveClass("landing-pill");
 });
 
-// Story 8.3: no free photo showed an Indian technician at a home, so the hero shows the product
-// itself (the chat preview) and no photo. The old misleading photos must not come back.
-test("the hero shows the product, not a misleading photo", () => {
+// Story 8.3: the hero photos show home services (a split AC in a living room, a technician at
+// work indoors), next to the chat preview. The old misleading photos must not come back.
+test("the hero photos show home services next to the chat preview", () => {
   render(<LandingPage />);
   const hero = screen.getByRole("region", { name: /every enquiry answered/i });
-  expect(within(hero).queryByRole("img")).not.toBeInTheDocument();
+  expect(within(hero).getByAltText(/living room.*air conditioner/i)).toBeInTheDocument();
+  expect(within(hero).getByAltText(/technician.*wall/i)).toBeInTheDocument();
   expect(within(hero).getByRole("figure", { name: /chat preview/i })).toBeInTheDocument();
   for (const photo of screen.getAllByRole("img")) {
     expect(photo.getAttribute("src") ?? "").not.toMatch(/electricians|tool-rack|ac-technician/);
