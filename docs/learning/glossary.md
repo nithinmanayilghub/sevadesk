@@ -348,3 +348,11 @@ Plain-word meanings. Newest terms at the bottom.
 - **Global table** - A table with no `business_id` column (`users`, `sessions`, `businesses`). The tenant filter cannot guard it, so code must delete only ids it read from its own Business.
 - **Delete order (foreign keys)** - A row that other rows point at can only be deleted after those rows are gone. So children go first, the parent last.
 - **Passwordless demo log-in** - A route that starts a session for one fixed fake user. Safe only behind a site check (demo only) and a rate limit.
+- **Conceptual model (Don Norman)** - The picture in a user's head of how a product works. A good design shows it at a glance.
+- **Signifier** - A visible sign that says "you can do something here", like a pill shape or an arrow.
+- **Constraint (design)** - A rule that stops a wrong action, for example hiding a button that cannot work.
+- **Easing curve** - How fast a movement goes at each moment. Ease-out starts fast and settles, so it feels quick.
+- **Scroll reveal** - A section fades in when it first scrolls into view. Ours plays once per page load.
+- **Reduced motion** - A device setting (`prefers-reduced-motion`) for people who get sick or distracted by movement. Then nothing on our landing page moves.
+- **Client island** - A small part of a server-rendered page that runs JavaScript in the browser (`DemoLinks`, `Reveal`). The rest of the page sends no JavaScript.
+- **Size budget** - A fixed limit on how many bytes a page may download. CI fails when a page goes over.
