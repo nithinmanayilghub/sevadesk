@@ -1566,11 +1566,11 @@ So that I understand the project in a minute.
 
 **Acceptance Criteria:**
 
-**Given** the hero picture group (today: `electricians.jpg` and `tool-rack.jpg`)
+**Given** the hero picture group (was: `electricians.jpg` and `tool-rack.jpg`)
 **When** a visitor looks at the hero
-**Then** the tall photo shows a technician doing home-service work inside an Indian home (for example, servicing a split AC or fixing a kitchen pipe), not a utility site or a bare tool wall (FR-31)
-**And** the small card next to it shows a tiny chat preview built in HTML (not a photo): a customer message such as "AC not cooling", the reply with a price, and a green "Booked" line. This shows the product itself (conceptual model)
-**And** the new photo is free under the Unsplash License, is used once on the page, has alt text that says what it shows, and lives in `frontend/public/images/landing/`. The two old files are deleted
+**Then** the two photos show home services: a living room with a split AC (tall), and a technician at work on a room wall (small), not a utility site or a bare tool wall (FR-31)
+**And** each new photo is free under the Unsplash License, is used once on the page, has alt text that says what it shows, and lives in `frontend/public/images/landing/`. The two old files are deleted
+**And** no chat card sits on the photos (updated 2026-12-17 by the user: it looked cluttered); the example chat in "How a booking happens" shows the product
 **And** no other section, photo, or text on the page changes
 
 **Given** the call-to-action links

@@ -176,23 +176,18 @@ function Hero() {
           </div>
         </div>
 
-        {/* Proximity: the two photos, the chat preview and the 24/7 card form one group.
+        {/* Proximity: the two photos and the 24/7 card form one group.
             The hero entrance: headline, then the text row, then this group (landing.css). */}
         <div className="landing-rise landing-rise-3 grid grid-cols-[1.1fr_1fr] gap-3">
-          {/* Conceptual model (Don Norman): a home's AC, the chat about it, and the booking,
-              in one picture. The chat preview sits on the photo's bottom edge. */}
-          <div className="relative row-span-2">
-            <Photo
-              src="living-room-split-ac.jpg"
-              alt="A bright living room with a split air conditioner on the wall above a TV unit"
-              sizes="(min-width: 1024px) 26vw, 50vw"
-              className="h-full min-h-72 aspect-[3/4]"
-              eager
-            />
-            <div className="absolute inset-x-2 bottom-2">
-              <HeroChatPreview />
-            </div>
-          </div>
+          {/* Conceptual model (Don Norman): the photos say "home services" at a glance: a home's
+              AC, and a technician at work in a room. */}
+          <Photo
+            src="living-room-split-ac.jpg"
+            alt="A bright living room with a split air conditioner on the wall above a TV unit"
+            sizes="(min-width: 1024px) 26vw, 50vw"
+            className="row-span-2 aspect-[3/4]"
+            eager
+          />
           <div className="flex flex-col justify-center gap-1 rounded-lg bg-muted p-4">
             <p className="font-heading text-5xl leading-none">
               24/7<span className="align-super text-2xl text-ember">*</span>
@@ -209,22 +204,6 @@ function Hero() {
         </div>
       </div>
     </section>
-  );
-}
-
-/** The product in three lines, built in HTML (Story 8.3). It sits on the hero's living-room
- * photo. Conceptual model (Don Norman): a customer asks, gets a price, and is booked, at a glance. */
-function HeroChatPreview() {
-  return (
-    <figure aria-label="Chat preview" className="flex flex-col gap-2 rounded-lg bg-card/95 p-3 text-xs shadow-lg">
-      <p className="max-w-[90%] self-end rounded-xl rounded-br-sm bg-primary px-2.5 py-1.5 text-primary-foreground">
-        AC not cooling
-      </p>
-      <p className="max-w-[90%] rounded-xl rounded-bl-sm bg-muted px-2.5 py-1.5">₹499 · Today 4:30 pm</p>
-      <p className="flex items-center gap-1.5 font-semibold text-brand">
-        <Check aria-hidden className="size-4" /> Booked
-      </p>
-    </figure>
   );
 }
 

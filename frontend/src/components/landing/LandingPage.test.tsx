@@ -75,16 +75,6 @@ test("the page shows no pricing plans", () => {
   expect(document.body).not.toHaveTextContent(/pricing|per month|\/mo\b/i);
 });
 
-// Story 8.3: the hero shows what SevaDesk does at a glance (Don Norman: conceptual model).
-test("the hero shows a small chat preview that ends in a booking", () => {
-  render(<LandingPage />);
-  const hero = screen.getByRole("region", { name: /every enquiry answered/i });
-  const preview = within(hero).getByRole("figure", { name: /chat preview/i });
-  expect(preview).toHaveTextContent("AC not cooling");
-  expect(preview).toHaveTextContent("₹499");
-  expect(preview).toHaveTextContent("Booked");
-});
-
 test("the vague tool-rack photo is gone", () => {
   render(<LandingPage />);
   for (const photo of screen.getAllByRole("img")) {
@@ -99,7 +89,7 @@ test("the hero headline, text and pictures enter one after another", () => {
   expect(screen.getByRole("heading", { level: 1 })).toHaveClass("landing-rise");
   const startRow = within(hero).getByRole("link", { name: /start free/i }).parentElement!;
   expect(startRow).toHaveClass("landing-rise", "landing-rise-2");
-  const pictures = within(hero).getByRole("figure", { name: /chat preview/i }).closest(".landing-rise-3");
+  const pictures = within(hero).getByAltText(/living room/i).closest(".landing-rise-3");
   expect(pictures).toHaveClass("landing-rise", "landing-rise-3");
   expect(screen.getByRole("navigation", { name: "Main" })).not.toHaveClass("landing-rise");
 });
@@ -113,13 +103,14 @@ test("every main pill gives press feedback", () => {
 });
 
 // Story 8.3: the hero photos show home services (a split AC in a living room, a technician at
-// work indoors), next to the chat preview. The old misleading photos must not come back.
-test("the hero photos show home services next to the chat preview", () => {
+// work indoors). The old misleading photos must not come back. No chat card on the photo (the
+// user found it ugly); the example chat lives in "How a booking happens".
+test("the hero photos show home services, with no chat card on them", () => {
   render(<LandingPage />);
   const hero = screen.getByRole("region", { name: /every enquiry answered/i });
   expect(within(hero).getByAltText(/living room.*air conditioner/i)).toBeInTheDocument();
   expect(within(hero).getByAltText(/technician.*wall/i)).toBeInTheDocument();
-  expect(within(hero).getByRole("figure", { name: /chat preview/i })).toBeInTheDocument();
+  expect(within(hero).queryByRole("figure", { name: /chat preview/i })).not.toBeInTheDocument();
   for (const photo of screen.getAllByRole("img")) {
     expect(photo.getAttribute("src") ?? "").not.toMatch(/electricians|tool-rack|ac-technician/);
   }
