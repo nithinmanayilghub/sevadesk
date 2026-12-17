@@ -1,0 +1,18 @@
+# E2E override (Story 8.4). Use it on top of docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --wait caddy worker
+# Then the app is at https://localhost (see Caddyfile.e2e for why HTTPS).
+services:
+  caddy:
+    volumes:
+      - ./Caddyfile.e2e:/etc/caddy/Caddyfile:ro
+    ports:
+      - "443:443"
+
+  worker:
+    environment:
+      # Always the free, same-every-time FakeAI: a local .env can never turn on a paid AI here.
+      AI_PROVIDER: fake
+      AI_MODEL: fake
+      # A local Valkey may hold real-AI spend for this month. Over the budget, even FakeAI is
+      # refused and every chat hands off (agent/cap.py). A high budget keeps the tests clean.
+      AGENT_MONTHLY_BUDGET_USD: "1000"

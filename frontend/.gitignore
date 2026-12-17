@@ -39,3 +39,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# playwright (Story 8.4)
+/playwright-report
+/test-results
+/blob-report

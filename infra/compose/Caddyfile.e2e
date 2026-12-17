@@ -1,0 +1,13 @@
+# Caddy for the E2E tests (Story 8.4): the same front door as Caddyfile, but over HTTPS.
+# Why: both cookies use the "__Host-" prefix, which needs "Secure". WebKit (Safari) keeps Secure
+# cookies only over HTTPS, even on localhost. "tls internal" = Caddy makes its own local
+# certificate; Playwright trusts it with ignoreHTTPSErrors. No tracing: E2E starts no collector.
+localhost {
+	tls internal
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+	handle {
+		reverse_proxy frontend:3000
+	}
+}
