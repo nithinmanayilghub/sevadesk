@@ -175,16 +175,10 @@ function Hero() {
           </div>
         </div>
 
-        {/* Proximity: the tall photo and its two small cards form one group on the right. */}
-        {/* The hero entrance: headline, then this text row, then the pictures (landing.css). */}
-        <div className="landing-rise landing-rise-3 grid grid-cols-[1.1fr_1fr] gap-3">
-          <Photo
-            src="ac-technician-at-home.jpg"
-            alt="An AC technician kneels by a customer's home and checks the air conditioner with a pressure gauge"
-            sizes="(min-width: 1024px) 26vw, 50vw"
-            className="row-span-2 aspect-[3/4]"
-            eager
-          />
+        {/* Proximity: the chat preview and the 24/7 card form one group on the right.
+            The hero entrance: headline, then the text row, then this group (landing.css). */}
+        <div className="landing-rise landing-rise-3 grid grid-cols-[1.4fr_1fr] gap-3">
+          <HeroChatPreview />
           <div className="flex flex-col justify-center gap-1 rounded-lg bg-muted p-4">
             <p className="font-heading text-5xl leading-none">
               24/7<span className="align-super text-2xl text-ember">*</span>
@@ -192,22 +186,22 @@ function Hero() {
             <p className="mt-2 text-sm font-semibold">Never miss a chat</p>
             <p className="text-xs text-muted-foreground">*Your front desk replies while you are on a job.</p>
           </div>
-          <HeroChatPreview />
         </div>
       </div>
     </section>
   );
 }
 
-/** The product in three lines, built in HTML (no photo). Conceptual model (Don Norman): the
- * hero shows the whole idea at a glance: a customer asks, gets a price, and is booked. */
+/** The product in three lines, built in HTML: the hero's main picture (Story 8.3). No free photo
+ * showed an Indian technician at a home, and a wrong photo misleads, so the hero shows the product.
+ * Conceptual model (Don Norman): a customer asks, gets a price, and is booked, at a glance. */
 function HeroChatPreview() {
   return (
-    <figure aria-label="Chat preview" className="flex flex-col justify-center gap-2 rounded-lg bg-card p-3 text-xs">
-      <p className="max-w-[90%] self-end rounded-xl rounded-br-sm bg-primary px-2.5 py-1.5 text-primary-foreground">
+    <figure aria-label="Chat preview" className="flex flex-col justify-center gap-3 rounded-lg bg-card p-4 text-sm">
+      <p className="max-w-[90%] self-end rounded-xl rounded-br-sm bg-primary px-3 py-2 text-primary-foreground">
         AC not cooling
       </p>
-      <p className="max-w-[90%] rounded-xl rounded-bl-sm bg-muted px-2.5 py-1.5">₹499 · Today 4:30 pm</p>
+      <p className="max-w-[90%] rounded-xl rounded-bl-sm bg-muted px-3 py-2">₹499 · Today 4:30 pm</p>
       <p className="flex items-center gap-1.5 font-semibold text-brand">
         <Check aria-hidden className="size-4" /> Booked
       </p>

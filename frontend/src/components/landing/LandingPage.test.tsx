@@ -112,13 +112,14 @@ test("every main pill gives press feedback", () => {
   expect(screen.getByRole("link", { name: /set up in 5 minutes/i })).toHaveClass("landing-pill");
 });
 
-// Story 8.3: the tall hero photo shows a home service (an AC technician at a customer's home),
-// not a power-line crew at a utility site.
-test("the hero photo shows a technician at work at a home", () => {
+// Story 8.3: no free photo showed an Indian technician at a home, so the hero shows the product
+// itself (the chat preview) and no photo. The old misleading photos must not come back.
+test("the hero shows the product, not a misleading photo", () => {
   render(<LandingPage />);
   const hero = screen.getByRole("region", { name: /every enquiry answered/i });
-  expect(within(hero).getByAltText(/technician.*home|home.*technician/i)).toBeInTheDocument();
+  expect(within(hero).queryByRole("img")).not.toBeInTheDocument();
+  expect(within(hero).getByRole("figure", { name: /chat preview/i })).toBeInTheDocument();
   for (const photo of screen.getAllByRole("img")) {
-    expect(photo.getAttribute("src") ?? "").not.toMatch(/electricians/);
+    expect(photo.getAttribute("src") ?? "").not.toMatch(/electricians|tool-rack|ac-technician/);
   }
 });
