@@ -52,6 +52,7 @@ export function LandingPage() {
       <Reveal>
         <HowItsBuilt />
       </Reveal>
+      {/* The footer does not fade in: it is the page's fixed closing frame, like the nav. */}
       <Footer />
     </div>
   );
