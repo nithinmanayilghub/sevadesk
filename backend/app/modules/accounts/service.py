@@ -334,3 +334,11 @@ def delete_business_rows(session: Session) -> None:
     SessionRepository(session).delete_for_users(user_ids)
     memberships.delete_where()
     UserRepository(session).delete_ids(user_ids)
+
+
+def business_id_for_email(session: Session, email: str) -> uuid.UUID | None:
+    """The Business of the member with this email, or None. A global lookup: the caller must be
+    inside system_scope (the demo reset finds its demo Businesses by their Owner emails)."""
+    user = UserRepository(session).get_by_email(email)
+    membership = MembershipRepository(session).find_for_user(user.id) if user else None
+    return membership.business_id if membership else None
