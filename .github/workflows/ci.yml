@@ -1,7 +1,8 @@
 # CI: runs on every pull request and every push to main.
-# Six jobs: lint -> test -> (eval and e2e side by side) -> build -> deploy (deploy: main only).
-# eval and e2e both only need "test", so they run at the same time (faster).
-# build waits for BOTH, so a red eval or a red E2E journey stops the deploy.
+# Six jobs. They run side by side where they can (Story 8.4), so a run takes about half the time:
+#   lint -> e2e                    (the longest job; it needs no unit test result, so it starts early)
+#   lint -> test -> eval and build (side by side; images come only from code whose unit tests passed)
+#   deploy waits for build, eval AND e2e (main only), so nothing red ever deploys.
 # AWS staging is a separate, hand-started workflow (aws-staging.yml).
 # If one job fails, the next ones do not run, and the PR cannot be merged.
 name: CI
@@ -181,12 +182,12 @@ jobs:
         run: |
           echo "::warning::Eval smoke set not run: a fork PR gets no OpenAI key (a maintainer must re-run it from a branch in this repo), and a push to main was already checked by its PR."
 
-  # Job 3b: the E2E journeys (Story 8.4, NFR-10): UJ-1, UJ-2, UJ-3 in real browsers (Chromium,
+  # Job 3b (starts right after lint): the E2E journeys (Story 8.4, NFR-10): UJ-1, UJ-2, UJ-3 in real browsers (Chromium,
   # WebKit, Firefox; phone and desktop width) against the real stack with FakeAI. Free and the same
   # every run: no AI key is used. A failed journey uploads the report with a step-by-step trace.
   e2e:
     name: e2e
-    needs: test
+    needs: lint
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -235,7 +236,7 @@ jobs:
   # they are also pushed to ghcr.io. This is the only job allowed to write.
   build:
     name: build
-    needs: [eval, e2e]
+    needs: test
     runs-on: ubuntu-latest
     # Fork PRs always get a read-only token from GitHub. The login and push steps
     # run only on a push to main. A PR from a branch in this same repo does get a
@@ -281,7 +282,7 @@ jobs:
   # Main runs never overlap (see "concurrency" at the top), so two deploys never race.
   deploy:
     name: deploy
-    needs: build
+    needs: [build, eval, e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # The "demo" environment holds the SSH secrets; GitHub also lists each deploy there.
