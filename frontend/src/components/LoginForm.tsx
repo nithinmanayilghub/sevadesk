@@ -10,6 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { landingPath } from "@/lib/pages";
+import type { components } from "@/api/schema";
+
+// What both log-in routes answer: the "who am I" data, or the error envelope.
+type LoginReply = {
+  data?: components["schemas"]["MeResponse"];
+  error?: components["schemas"]["ErrorEnvelope"];
+};
 
 const FIELDS = ["email", "password"] as const;
 type Field = (typeof FIELDS)[number];
@@ -24,6 +31,16 @@ export function LoginForm() {
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const inputs = useRef<Partial<Record<Field, HTMLInputElement | null>>>({});
+  // Story 8.2: show "Demo log-in" only where the backend says it works. One frontend image
+  // serves every site, so we ask at run time. On any error the button stays hidden.
+  const [demoOn, setDemoOn] = useState(false);
+
+  useEffect(() => {
+    api
+      .GET("/api/v1/demo")
+      .then(({ data }) => setDemoOn(data?.enabled === true))
+      .catch(() => setDemoOn(false));
+  }, []);
 
   // After new field errors appear, move focus to the first field that has one.
   useEffect(() => {
@@ -31,13 +48,23 @@ export function LoginForm() {
     if (first) inputs.current[first]?.focus();
   }, [fieldErrors]);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    void logIn(() => api.POST("/api/v1/login", { body: values }));
+  }
+
+  // Story 8.2: the demo site logs a visitor in as the demo Owner, with no password.
+  function handleDemo() {
+    void logIn(() => api.POST("/api/v1/demo/login"));
+  }
+
+  // Both buttons: send the request, then go on, or show the backend's errors.
+  async function logIn(send: () => Promise<LoginReply>) {
     setBusy(true);
     setFieldErrors({});
     setGeneralError(null);
     try {
-      const { data, error } = await api.POST("/api/v1/login", { body: values });
+      const { data, error } = await send();
       if (data) {
         // The session cookie is set; go to the right first screen for what this User may do.
         router.replace(landingPath(data.permissions));
@@ -97,6 +124,12 @@ export function LoginForm() {
       <Button type="submit" disabled={busy}>
         {busy ? "Logging in…" : "Log in"}
       </Button>
+      {/* type="button": it does not submit the form, so email and password are not sent. */}
+      {demoOn && (
+        <Button type="button" variant="outline" disabled={busy} onClick={handleDemo}>
+          Demo log-in
+        </Button>
+      )}
       <p className="text-sm text-muted-foreground">
         New here?{" "}
         <Link href="/signup" className="font-medium text-foreground underline underline-offset-4">

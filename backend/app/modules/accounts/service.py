@@ -32,7 +32,7 @@ from app.modules.accounts.permissions import require_roles as require_roles
 from app.modules.accounts.repository import InviteRepository, MembershipRepository, SessionRepository, UserRepository
 
 # The new-password rule, re-exported: business checks sign-up passwords through this front door.
-from app.modules.accounts.schemas import Actor, InvitePreview, OwnerCreated, Role, TechnicianOut, Theme
+from app.modules.accounts.schemas import Actor, InvitePreview, MeResponse, OwnerCreated, Role, TechnicianOut, Theme
 from app.modules.accounts.schemas import check_new_password as check_new_password
 
 # A session with no request for this long is refused (D1).
@@ -317,3 +317,60 @@ def get_theme(session: Session, user_id: uuid.UUID) -> Theme:
 def set_theme(session: Session, user_id: uuid.UUID, theme: Theme) -> None:
     # No commit here: the request commits (AD-15).
     UserRepository(session).set_theme(user_id, theme)
+
+
+# ---------------------------------------------------------------- the demo reset (story 8.2)
+
+
+def delete_business_rows(session: Session) -> None:
+    """Delete ALL of the current Business's people (the demo reset). No commit here.
+
+    Call it AFTER bookings and inbox (bookings point at memberships). users and sessions are
+    global tables, so we delete them ONLY by the user ids read from this Business's memberships
+    (one Business per User, AD-4): another Business's people are never in that list."""
+    memberships = MembershipRepository(session)
+    user_ids = memberships.user_ids()
+    InviteRepository(session).delete_where()
+    SessionRepository(session).delete_for_users(user_ids)
+    memberships.delete_where()
+    UserRepository(session).delete_ids(user_ids)
+
+
+def business_id_for_email(session: Session, email: str) -> uuid.UUID | None:
+    """The Business of the member with this email, or None. A global lookup: the caller must be
+    inside system_scope (the demo reset finds its demo Businesses by their Owner emails)."""
+    user = UserRepository(session).get_by_email(email)
+    membership = MembershipRepository(session).find_for_user(user.id) if user else None
+    return membership.business_id if membership else None
+
+
+def start_session_for_email(session: Session, email: str) -> tuple[str, Actor]:
+    """Start a session for this member WITHOUT a password: the demo log-in only (Story 8.2).
+
+    The caller (demo router) allows it only on the demo site, and only for the demo Owner's
+    email. Raises InvalidCredentials when no active member has this email (demo not seeded)."""
+    # Finding a user by email searches every Business: an audited system lookup (AD-3, AR-6).
+    with system_scope("demo_login"):
+        user = UserRepository(session).get_by_email(email)
+        membership = MembershipRepository(session).find_for_user(user.id) if user else None
+    if not (membership and membership.is_active):
+        raise InvalidCredentials()
+    return start_session(session, user.id), _actor(membership)
+
+
+def count_login_try(ip: str) -> None:
+    """Count one log-in try from this IP; raise TooManyAttempts past the limit (shared limit
+    with the password log-in). The demo log-in uses it, so one IP cannot fill the sessions table."""
+    _account_limiter, ip_limiter = _login_limiters()
+    wait = ip_limiter.hit(ip)
+    if wait is not None:
+        raise TooManyAttempts(retry_after=wait)
+
+
+def me_response(session: Session, actor: Actor) -> MeResponse:
+    """The "who am I" answer, for log-in, /me, and the demo log-in."""
+    return MeResponse(
+        roles=sorted(actor.roles),
+        permissions=permissions_for(actor.roles),
+        theme=get_theme(session, actor.user_id),
+    )

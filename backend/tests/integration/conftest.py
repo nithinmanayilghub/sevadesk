@@ -9,7 +9,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.valkey import ValkeyContainer
@@ -19,7 +19,7 @@ from app.core.redis_client import get_redis
 from app.core.settings import get_settings
 from app.core.telemetry import add_span_exporter, flush_telemetry
 from app.main import app
-from app.modules.accounts.models import Membership, User
+from app.modules.accounts.models import Membership, User, UserSession
 
 # alembic.ini lives in backend/, two folders above this file's folder.
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
@@ -271,3 +271,33 @@ def chat(sign_up_owner):
     chat = Chat()
     chat.business_id = business_id
     return chat
+
+
+def tenant_row_counts(session: Session, business_id: uuid.UUID) -> dict[str, int]:
+    """How many rows this Business has in each tenant table, plus its users (Story 8.2).
+
+    The table list comes from the models (every table with a business_id column), so a new
+    tenant table is counted without anyone editing this helper.
+    """
+    from app.core.db import Base
+
+    counts = {}
+    for table in Base.metadata.sorted_tables:
+        if "business_id" in table.c:
+            counts[table.name] = session.scalar(
+                select(func.count()).select_from(table).where(table.c.business_id == business_id)
+            )
+    counts["users"] = session.scalar(
+        select(func.count())
+        .select_from(User)
+        .join(Membership, Membership.user_id == User.id)
+        .where(Membership.business_id == business_id)
+    )
+    # sessions is global too: count the log-ins of this Business's members.
+    counts["sessions"] = session.scalar(
+        select(func.count())
+        .select_from(UserSession)
+        .join(Membership, Membership.user_id == UserSession.user_id)
+        .where(Membership.business_id == business_id)
+    )
+    return counts

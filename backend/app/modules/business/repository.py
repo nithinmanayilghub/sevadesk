@@ -38,6 +38,12 @@ class BusinessRepository:
             query = query.with_for_update()
         return self.session.scalars(query).one()
 
+    def delete_current(self) -> None:
+        """Delete the Business of the current tenant scope (Story 8.2, demo reset).
+
+        Global table, so the filter is written here by hand: ONLY the current scope's id."""
+        self.session.execute(delete(Business).where(Business.id == current_business_id()))
+
 
 class ServiceRepository(TenantRepository[Service]):
     # A tenant table: the base adds "WHERE business_id = <current Business>" to every query.

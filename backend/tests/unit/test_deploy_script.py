@@ -45,9 +45,18 @@ def test_deploy_runs_migration_before_starting_new_version(tmp_path):
         "IMAGE_TAG=abc123 compose pull",
         "IMAGE_TAG=abc123 compose run --rm --no-deps backend alembic upgrade head",
         "IMAGE_TAG=abc123 compose up -d --remove-orphans --wait --wait-timeout 180",
+        "IMAGE_TAG=abc123 compose run --rm --no-deps backend python -m app.modules.demo reset",
         "IMAGE_TAG=abc123 image prune -af",
     ]
     assert "deployed abc123" in result.stdout
+
+
+# Behaviour (Story 8.2): a failed demo reset fails the deploy, and says the old demo data stays.
+def test_failed_demo_reset_fails_deploy(tmp_path):
+    result, calls = run_deploy(tmp_path, "abc123", fail_on="app.modules.demo")
+    assert result.returncode == 1
+    assert "demo reset failed" in result.stderr
+    assert "deployed abc123" not in result.stdout
 
 
 # Behaviour: a failed migration stops the deploy before "up", so the old version keeps running.

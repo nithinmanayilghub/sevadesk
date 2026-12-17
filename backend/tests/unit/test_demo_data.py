@@ -27,3 +27,25 @@ def test_service_names_unique_and_priced():
 def test_service_lookup():
     assert SEED_BUSINESSES["solo"].service("AC service").price_paise == 49900
     assert SEED_BUSINESSES["solo"].service("Tap repair") is None
+
+
+def test_demo_chats_are_fake_and_valid():
+    # Story 8.2: the demo chats use only fake people, and only Services their Business sells.
+    from app.modules.demo.data import DEMO_CHATS, DEMO_PHONE_INS
+    from app.modules.inbox.schemas import normalize_phone
+
+    assert set(DEMO_CHATS) == set(SEED_BUSINESSES)
+    for key, chats in DEMO_CHATS.items():
+        assert {chat.outcome for chat in chats} == {"open", "handoff", "booked", "requested"}
+        for chat in chats:
+            assert SEED_BUSINESSES[key].service(chat.service) is not None
+        requested = [chat for chat in chats if chat.outcome == "requested"]
+        assert all(chat.customer_name and chat.customer_phone and chat.address for chat in requested)
+        phone_ins = DEMO_PHONE_INS[key]
+        assert all(SEED_BUSINESSES[key].service(p.service) is not None for p in phone_ins)
+        names = [chat.customer_name for chat in requested] + [p.name for p in phone_ins]
+        phones = [chat.customer_phone for chat in requested] + [p.phone for p in phone_ins]
+        assert all(name.startswith("Demo") for name in names)
+        assert all(normalize_phone(phone) for phone in phones)
+        # A shared phone would merge two Customers into one and change the demo's counts.
+        assert len(set(phones)) == len(phones)

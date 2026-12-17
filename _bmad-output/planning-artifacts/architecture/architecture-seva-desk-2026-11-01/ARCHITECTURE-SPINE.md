@@ -65,7 +65,7 @@ flowchart TD
 - **Binds:** all modules
 - **Prevents:** booking or conversation rules duplicated in agent, inbox, or dashboard; ORM objects leaking across modules.
 - **Rule:** A module imports another module only through its `service.py` public functions, for reads and writes. Never import another module's `repository` or `models`, or query its tables. Front doors take and return Pydantic DTOs, never ORM objects. Calls are synchronous; no event bus in the MVP. Dependency direction (diagram below) is enforced in CI by `import-linter`.
-- **Refined 2026-12-16:** inbox has a second front door for one caller: the agent module imports `inbox/agent_chat.py` (the Agent's chat reads, saves and write gate) and `inbox/schemas.py`, never `inbox/service.py`. An import-linter contract checks it.
+- **Refined 2026-12-16:** inbox has a second front door for one caller: the agent module imports `inbox/agent_chat.py` (the Agent's chat reads, saves and write gate) and `inbox/schemas.py`, never `inbox/service.py`. An import-linter contract checks it. **Refined 2026-12-17 (Story 8.2):** the demo seed also uses `agent_chat.py`, because it plays the Agent's steps (reply, save details, Booking Request) with fixed text. It also uses `inbox/webchat.py` to play a Customer's browser.
 
 ### AD-3 — Tenant scoping is automatic and server-derived
 

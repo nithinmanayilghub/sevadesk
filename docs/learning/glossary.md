@@ -343,3 +343,8 @@ Plain-word meanings. Newest terms at the bottom.
 - **Adapter (judge)** - A small class that makes our AI port look like the model DeepEval expects (`AdapterJudge`). DeepEval calls it; it calls our port.
 - **Eval budget** - A money limit for one eval run (`EVAL_BUDGET_USD`, default $0.50). `BudgetMeter` adds the cost of each AI call and stops the run before the next step once the limit is spent.
 - **Noise (AI)** - The same input gets slightly different answers on different runs, even at temperature 0. Two runs per case make it visible.
+- **Seed** - Code that fills a database with ready-made fake data, so an app is not empty on first use.
+- **Demo reset** - Delete the demo data and seed it again, so every visitor sees the same fresh demo. Ours runs in one transaction after each deploy.
+- **Global table** - A table with no `business_id` column (`users`, `sessions`, `businesses`). The tenant filter cannot guard it, so code must delete only ids it read from its own Business.
+- **Delete order (foreign keys)** - A row that other rows point at can only be deleted after those rows are gone. So children go first, the parent last.
+- **Passwordless demo log-in** - A route that starts a session for one fixed fake user. Safe only behind a site check (demo only) and a rate limit.

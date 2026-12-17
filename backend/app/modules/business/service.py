@@ -325,3 +325,16 @@ def service_names(session: Session, ids: set[uuid.UUID]) -> dict[uuid.UUID, str]
     No Role check here: bookings calls it only after its own check. Unknown ids are left out.
     """
     return ServiceRepository(session).names_of(ids)
+
+
+# ---------------------------------------------------------------- the demo reset (story 8.2)
+
+
+def delete_business_rows(session: Session) -> None:
+    """Delete the current Business itself, with its Services and hours (the demo reset).
+
+    Call it LAST: every other tenant row points at the businesses row. No commit here."""
+    ClosedDayRepository(session).delete_where()
+    WorkingHoursRepository(session).delete_where()
+    ServiceRepository(session).delete_where()
+    BusinessRepository(session).delete_current()

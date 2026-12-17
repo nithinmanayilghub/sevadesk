@@ -840,3 +840,15 @@ def chat_request_badges(session: Session, conversation_ids: set[uuid.UUID]) -> d
         return {}
     now = business_service.business_clock(session).now
     return BookingRepository(session).chat_badges(conversation_ids, now)
+
+
+# ---------------------------------------------------------------- the demo reset (story 8.2)
+
+
+def delete_business_rows(session: Session) -> None:
+    """Delete ALL of the current Business's bookings rows (the demo reset). No commit here.
+
+    Call it FIRST of the modules: bookings point at inbox, accounts and business rows.
+    Bookings before quotes: a Booking points at the quote it came from."""
+    BookingRepository(session).delete_where()
+    QuoteRepository(session).delete_where()
