@@ -1,5 +1,7 @@
 # CI: runs on every pull request and every push to main.
-# Five jobs run one after another: lint -> test -> eval -> build -> deploy (deploy: main only).
+# Six jobs: lint -> test -> (eval and e2e side by side) -> build -> deploy (deploy: main only).
+# eval and e2e both only need "test", so they run at the same time (faster).
+# build waits for BOTH, so a red eval or a red E2E journey stops the deploy.
 # AWS staging is a separate, hand-started workflow (aws-staging.yml).
 # If one job fails, the next ones do not run, and the PR cannot be merged.
 name: CI
@@ -179,12 +181,61 @@ jobs:
         run: |
           echo "::warning::Eval smoke set not run: a fork PR gets no OpenAI key (a maintainer must re-run it from a branch in this repo), and a push to main was already checked by its PR."
 
+  # Job 3b: the E2E journeys (Story 8.4, NFR-10): UJ-1, UJ-2, UJ-3 in real browsers (Chromium,
+  # WebKit, Firefox; phone and desktop width) against the real stack with FakeAI. Free and the same
+  # every run: no AI key is used. A failed journey uploads the report with a step-by-step trace.
+  e2e:
+    name: e2e
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      # --with-deps also installs the Linux libraries the browsers need.
+      - name: Install the three browsers
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium webkit firefox
+      # The E2E override serves https://localhost and forces FakeAI (infra/compose/docker-compose.e2e.yml).
+      - name: Start the stack
+        working-directory: infra/compose
+        run: docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --wait caddy worker
+      # The frontend has no health check, so "--wait" does not cover it. Wait until a page answers.
+      - name: Wait for the first page
+        run: curl -kfsS --retry 30 --retry-delay 2 --retry-all-errors https://localhost/ -o /dev/null
+      - name: Run the E2E journeys
+        working-directory: frontend
+        env:
+          CI: "true"
+        run: npm run e2e
+      - name: Save the stack logs
+        if: failure()
+        working-directory: infra/compose
+        run: docker compose -f docker-compose.yml -f docker-compose.e2e.yml logs --no-color > compose.log
+      # To open it: download, unzip, then "npx playwright show-report <folder>"; click a test for its trace.
+      - name: Upload the report and traces
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report
+            infra/compose/compose.log
+          retention-days: 14
+
   # Job 4: build the Docker images for amd64 and arm64.
   # On a pull request the images are only built (a test). On a push to main
   # they are also pushed to ghcr.io. This is the only job allowed to write.
   build:
     name: build
-    needs: eval
+    needs: [eval, e2e]
     runs-on: ubuntu-latest
     # Fork PRs always get a read-only token from GitHub. The login and push steps
     # run only on a push to main. A PR from a branch in this same repo does get a
