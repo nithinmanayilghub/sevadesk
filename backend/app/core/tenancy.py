@@ -18,7 +18,10 @@ logger = logging.getLogger(__name__)
 # Callers allowed to enter system scope. Each new one must be added here on purpose.
 # expiry_sweep (Story 6.9): the hourly cron lists which Businesses have overdue requests.
 # seed (Story 7.1): makes the fake eval Businesses (and the Epic 8 demo ones).
-SYSTEM_SCOPE_CALLERS: frozenset[str] = frozenset({"signup", "login", "invite_accept", "expiry_sweep", "seed"})
+# demo_login (Story 8.2): the demo site's "Demo log-in" finds the demo Owner by email.
+SYSTEM_SCOPE_CALLERS: frozenset[str] = frozenset(
+    {"signup", "login", "invite_accept", "expiry_sweep", "seed", "demo_login"}
+)
 
 _business_id: ContextVar[uuid.UUID | None] = ContextVar("business_id", default=None)
 _in_system_scope: ContextVar[bool] = ContextVar("in_system_scope", default=False)

@@ -74,12 +74,8 @@ def get_me(session: SessionDep, actor: ActorDep) -> MeResponse:
 
 
 def _me(session: Session, actor: Actor) -> MeResponse:
-    # One place builds the "who am I" answer, for both log-in and /me.
-    return MeResponse(
-        roles=sorted(actor.roles),
-        permissions=service.permissions_for(actor.roles),
-        theme=service.get_theme(session, actor.user_id),
-    )
+    # One place builds the "who am I" answer (accounts.service), for log-in, /me and the demo.
+    return service.me_response(session, actor)
 
 
 @router.put("/me/theme", status_code=204, operation_id="set_theme", responses={401: _ERROR, 422: _ERROR})

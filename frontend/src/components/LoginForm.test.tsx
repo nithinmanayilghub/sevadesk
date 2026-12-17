@@ -71,3 +71,19 @@ test("disables the button while the request runs", async () => {
   fillAndSubmit();
   expect(await screen.findByRole("button", { name: "Logging in…" })).toBeDisabled();
 });
+
+test("Demo log-in logs in with no password and opens the landing page", async () => {
+  // Story 8.2: a visitor tries the demo at once, as the demo Owner.
+  POST.mockResolvedValue({ data: { roles: ["owner", "technician"], permissions: ["use_inbox_and_bookings"] } } as never);
+  render(<LoginForm />);
+  fireEvent.click(screen.getByRole("button", { name: "Demo log-in" }));
+  await vi.waitFor(() => expect(replace).toHaveBeenCalled());
+  expect(POST).toHaveBeenCalledWith("/api/v1/demo/login");
+});
+
+test("Demo log-in shows the backend message when it is off", async () => {
+  POST.mockResolvedValue(errorReply("demo_off", "The demo log-in is off on this site."));
+  render(<LoginForm />);
+  fireEvent.click(screen.getByRole("button", { name: "Demo log-in" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("The demo log-in is off on this site.");
+});
