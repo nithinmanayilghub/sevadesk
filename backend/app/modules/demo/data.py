@@ -64,3 +64,80 @@ TEAM = SeedBusiness(
 
 
 SEED_BUSINESSES: dict[str, SeedBusiness] = {"solo": SOLO, "team": TEAM}
+
+
+# ---------------------------------------------------------------- demo activity (Story 8.2)
+# The chats and Bookings the demo starts with, so the Dashboard, Inbox and Calendar are not
+# empty. Evals never read these. Fake people only: names start with "Demo", and the phones are
+# a made-up set (90000000NN). Every phone in one Business is different: a shared phone would
+# merge two Customers into one.
+
+
+@dataclass(frozen=True)
+class SeedChat:
+    """One demo chat: the Customer's first Message, the Agent's answer, and how it ends."""
+
+    customer_says: str
+    agent_says: str
+    # open: the Agent still chats. handoff: a person took over. booked: the team made a
+    # confirmed Booking from the chat. requested: a waiting Booking Request (amber card).
+    outcome: Literal["open", "handoff", "booked", "requested"]
+    service: str  # the name of a Service this Business sells
+    # Only a "requested" chat needs these: the Agent collects them before the request.
+    customer_name: str | None = None
+    customer_phone: str | None = None
+    address: str | None = None
+
+
+DEMO_CHATS: dict[str, tuple[SeedChat, ...]] = {
+    "solo": (
+        SeedChat(
+            "Hi, how much is an AC service?", "An AC service is Rs 499 and takes about 1 hour.", "open", "AC service"
+        ),
+        SeedChat(
+            "My AC is leaking water. Can someone call me?",
+            "I will ask the team to reply to you here.",
+            "handoff",
+            "AC service",
+        ),
+        SeedChat("I need a gas refill this week.", "Sure. The team will confirm a time.", "booked", "AC gas refill"),
+        SeedChat(
+            "Please book an AC service.",
+            "Thanks. I sent your request to the team.",
+            "requested",
+            "AC service",
+            customer_name="Demo Asha",
+            customer_phone="9000000001",
+            address="12 Demo Street, Kochi",
+        ),
+    ),
+    "team": (
+        SeedChat(
+            "Do you install ceiling fans?",
+            "Yes. Fan installation is Rs 349 and takes 45 minutes.",
+            "open",
+            "Fan installation",
+        ),
+        SeedChat(
+            "Water is everywhere in my bathroom!", "I will ask the team to reply to you here.", "handoff", "Tap repair"
+        ),
+        SeedChat(
+            "Can you deep clean my bathroom?", "Sure. The team will confirm a time.", "booked", "Bathroom deep cleaning"
+        ),
+        SeedChat(
+            "My kitchen tap drips. Please fix it.",
+            "Thanks. I sent your request to the team.",
+            "requested",
+            "Tap repair",
+            customer_name="Demo Ravi",
+            customer_phone="9000000011",
+            address="7 Demo Road, Kochi",
+        ),
+    ),
+}
+
+# One Customer per Business who phoned in: (name, phone). Their Booking is confirmed.
+DEMO_PHONE_INS: dict[str, tuple[tuple[str, str], ...]] = {
+    "solo": (("Demo Meera", "9000000002"),),
+    "team": (("Demo Joseph", "9000000012"),),
+}

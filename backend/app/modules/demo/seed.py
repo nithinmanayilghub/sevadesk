@@ -23,6 +23,7 @@ class SeededBusiness:
     """What the seed made: the Business id, each Service's id by its name, and the Owner
     (as the API sees them after log-in), so callers can act as the Owner."""
 
+    key: str  # "solo", "team" or "full": which SeedBusiness this is
     business_id: uuid.UUID
     service_ids: dict[str, uuid.UUID]
     owner: Actor
@@ -66,4 +67,4 @@ def seed_business(session: Session, spec: SeedBusiness, password: str) -> Seeded
             invite = team.create_invite(session, owner, InviteRequest(email=email, roles=[Role.TECHNICIAN]))
             accounts_service.accept_invite(session, invite.token, password)
 
-    return SeededBusiness(business_id=signup.business_id, service_ids=service_ids, owner=owner)
+    return SeededBusiness(key=spec.key, business_id=signup.business_id, service_ids=service_ids, owner=owner)
