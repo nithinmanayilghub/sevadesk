@@ -91,3 +91,23 @@ test("the vague tool-rack photo is gone", () => {
     expect(photo.getAttribute("src") ?? "").not.toMatch(/tool-rack/);
   }
 });
+
+// Story 8.3: one calm hero entrance. Headline first, then the text, then the pictures.
+test("the hero headline, text and pictures enter one after another", () => {
+  render(<LandingPage />);
+  const hero = screen.getByRole("region", { name: /every enquiry answered/i });
+  expect(screen.getByRole("heading", { level: 1 })).toHaveClass("landing-rise");
+  const startRow = within(hero).getByRole("link", { name: /start free/i }).parentElement!;
+  expect(startRow).toHaveClass("landing-rise", "landing-rise-2");
+  const pictures = within(hero).getByRole("figure", { name: /chat preview/i }).parentElement!;
+  expect(pictures).toHaveClass("landing-rise", "landing-rise-3");
+  expect(screen.getByRole("navigation", { name: "Main" })).not.toHaveClass("landing-rise");
+});
+
+test("every main pill gives press feedback", () => {
+  render(<LandingPage />);
+  // The two pills (the footer's plain "Start free" text link is not a pill).
+  const hero = screen.getByRole("region", { name: /every enquiry answered/i });
+  expect(within(hero).getByRole("link", { name: /start free/i })).toHaveClass("landing-pill");
+  expect(screen.getByRole("link", { name: /set up in 5 minutes/i })).toHaveClass("landing-pill");
+});

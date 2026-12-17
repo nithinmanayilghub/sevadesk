@@ -29,6 +29,8 @@ import {
 import { cn } from "@/lib/utils";
 import { DemoLinks } from "./DemoLinks";
 import { PILL, PILL_INVERTED, PILL_SOLID, PILL_TILE } from "./pill";
+import { Reveal } from "./Reveal";
+import "./landing.css"; // landing-only motion: never in the Chat Page's shared stylesheet
 
 const PHOTO = "/images/landing";
 export const GITHUB_URL = "https://github.com/nithinmanayilghub/sevadesk";
@@ -37,10 +39,19 @@ export function LandingPage() {
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-3 p-3 sm:gap-4 sm:p-4">
       <Hero />
-      <HowItWorks />
-      <Trades />
-      <YourTeam />
-      <HowItsBuilt />
+      {/* Each section below the hero fades in once, when it first scrolls into view. */}
+      <Reveal>
+        <HowItWorks />
+      </Reveal>
+      <Reveal>
+        <Trades />
+      </Reveal>
+      <Reveal>
+        <YourTeam />
+      </Reveal>
+      <Reveal>
+        <HowItsBuilt />
+      </Reveal>
       <Footer />
     </div>
   );
@@ -152,11 +163,11 @@ function Hero() {
         <div className="flex flex-col gap-8">
           <h1
             id="hero-title"
-            className="text-[clamp(3rem,7.5vw,6.5rem)] leading-[0.95] tracking-[-0.02em] text-balance"
+            className="landing-rise text-[clamp(3rem,7.5vw,6.5rem)] leading-[0.95] tracking-[-0.02em] text-balance"
           >
             Every enquiry answered. Every job booked.
           </h1>
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
+          <div className="landing-rise landing-rise-2 flex flex-wrap items-center gap-x-6 gap-y-4">
             <StartFree />
             <p className="max-w-xs text-sm text-muted-foreground">
               An AI front desk for AC, plumbing and electrical teams. It replies in seconds, even at 2 am.
@@ -165,7 +176,8 @@ function Hero() {
         </div>
 
         {/* Proximity: the tall photo and its two small cards form one group on the right. */}
-        <div className="grid grid-cols-[1.1fr_1fr] gap-3">
+        {/* The hero entrance: headline, then this text row, then the pictures (landing.css). */}
+        <div className="landing-rise landing-rise-3 grid grid-cols-[1.1fr_1fr] gap-3">
           <Photo
             src="electricians.jpg"
             alt="An electrical crew in hard hats and safety vests repairs a transformer in Odisha"
