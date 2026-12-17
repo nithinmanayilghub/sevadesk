@@ -56,3 +56,6 @@ def test_seed_activity_late_on_saturday(migrated_db, monkeypatch):
                 bookings_service.count_confirmed_starting_between(session, owner, monday, monday + timedelta(days=1))
                 == 2
             )
+            requests = bookings_service.waiting_requests(session, owner)
+            assert len(requests) == 1
+            assert requests[0].starts_at.astimezone(KOLKATA).date() == monday.date()
