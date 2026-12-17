@@ -1,7 +1,11 @@
 // Tests for the landing page: it sells SevaDesk and sends people to sign up or log in.
 import { render, screen, within } from "@testing-library/react";
-import { expect, test } from "vitest";
-import { LandingPage } from "./LandingPage";
+import { expect, test, vi } from "vitest";
+import { GITHUB_URL, LandingPage } from "./LandingPage";
+
+// The demo links ask the backend at run time; here the demo is off (DemoLinks has its own tests).
+vi.mock("@/lib/useDemoStatus", () => ({ useDemoStatus: () => ({ enabled: false, chatSlug: null }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 
 test("the hero headline names what SevaDesk does", () => {
   render(<LandingPage />);
@@ -46,4 +50,65 @@ test("the footer has no photo credit line (the Unsplash License needs none)", ()
 test("the customer photo shows someone messaging from home", () => {
   render(<LandingPage />);
   expect(screen.getByAltText(/at home.*phone/i)).toBeInTheDocument();
+});
+
+// Story 8.3: the "How it's built" strip was removed (the user's call); the code link lives in the footer.
+test("there is no How it's built strip", () => {
+  render(<LandingPage />);
+  expect(screen.queryByRole("region", { name: /built like a real product/i })).not.toBeInTheDocument();
+});
+
+test("the footer GitHub link opens the repo in a new tab", () => {
+  render(<LandingPage />);
+  const link = within(screen.getByRole("contentinfo")).getByRole("link", { name: /view the code on github/i });
+  expect(link).toHaveAttribute("href", GITHUB_URL);
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link.getAttribute("rel")).toContain("noopener");
+  expect(link).toHaveAccessibleName(/opens in a new tab/i);
+});
+
+test("the page shows no pricing plans", () => {
+  render(<LandingPage />);
+  expect(document.body).not.toHaveTextContent(/pricing|per month|\/mo\b/i);
+});
+
+test("the vague tool-rack photo is gone", () => {
+  render(<LandingPage />);
+  for (const photo of screen.getAllByRole("img")) {
+    expect(photo.getAttribute("src") ?? "").not.toMatch(/tool-rack/);
+  }
+});
+
+// Story 8.3: one calm hero entrance. Headline first, then the text, then the pictures.
+test("the hero headline, text and pictures enter one after another", () => {
+  render(<LandingPage />);
+  const hero = screen.getByRole("region", { name: /every enquiry answered/i });
+  expect(screen.getByRole("heading", { level: 1 })).toHaveClass("landing-rise");
+  const startRow = within(hero).getByRole("link", { name: /start free/i }).parentElement!;
+  expect(startRow).toHaveClass("landing-rise", "landing-rise-2");
+  const pictures = within(hero).getByAltText(/living room/i).closest(".landing-rise-3");
+  expect(pictures).toHaveClass("landing-rise", "landing-rise-3");
+  expect(screen.getByRole("navigation", { name: "Main" })).not.toHaveClass("landing-rise");
+});
+
+test("every main pill gives press feedback", () => {
+  render(<LandingPage />);
+  // The two pills (the footer's plain "Start free" text link is not a pill).
+  const hero = screen.getByRole("region", { name: /every enquiry answered/i });
+  expect(within(hero).getByRole("link", { name: /start free/i })).toHaveClass("landing-pill");
+  expect(screen.getByRole("link", { name: /set up in 5 minutes/i })).toHaveClass("landing-pill");
+});
+
+// Story 8.3: the hero photos show home services (a split AC in a living room, a technician at
+// work indoors). The old misleading photos must not come back. No chat card on the photo (the
+// user found it ugly); the example chat lives in "How a booking happens".
+test("the hero photos show home services, with no chat card on them", () => {
+  render(<LandingPage />);
+  const hero = screen.getByRole("region", { name: /every enquiry answered/i });
+  expect(within(hero).getByAltText(/living room.*air conditioner/i)).toBeInTheDocument();
+  expect(within(hero).getByAltText(/technician.*wall/i)).toBeInTheDocument();
+  expect(within(hero).queryByRole("figure", { name: /chat preview/i })).not.toBeInTheDocument();
+  for (const photo of screen.getAllByRole("img")) {
+    expect(photo.getAttribute("src") ?? "").not.toMatch(/electricians|tool-rack|ac-technician/);
+  }
 });

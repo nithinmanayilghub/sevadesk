@@ -1,0 +1,78 @@
+/* Landing page motion (Story 8.3, UX-DR34). Rules from the Emil Kowalski skills in .claude/skills:
+   only opacity and transform move, one entrance per group, one strong deceleration curve.
+
+   Why a separate file: only the landing page imports it, so Next.js ships it with the landing
+   route alone. The Chat Page's shared stylesheet (NFR-6, 200 KB budget) never grows. */
+
+:root {
+  /* A strong deceleration curve: starts fast (the eye sees the response at once), then settles. */
+  --ease-strong: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+/* 1. Hero entrance, played once on load. The headline leads (600 ms, 12 px); the text and the
+   pictures follow with shrinking gaps, smaller moves and shorter times, so the group reads as
+   one wave. "both" keeps each part hidden until its own delay starts. */
+@keyframes landing-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--rise-distance, 12px));
+  }
+}
+
+.landing-rise {
+  animation: landing-rise var(--rise-duration, 600ms) var(--ease-strong) var(--rise-delay, 0ms) both;
+}
+
+.landing-rise-2 {
+  --rise-delay: 100ms;
+  --rise-duration: 500ms;
+  --rise-distance: 8px;
+}
+
+.landing-rise-3 {
+  --rise-delay: 180ms;
+  --rise-duration: 500ms;
+  --rise-distance: 6px;
+}
+
+/* 2. Scroll reveal (Reveal.tsx). "waiting" is set only by JavaScript, only below the fold, so
+   a page with no JavaScript never hides anything. The transition sits on "shown" only, so a
+   section never visibly fades OUT when it starts waiting. */
+[data-reveal="waiting"] {
+  opacity: 0;
+  transform: translateY(16px);
+}
+
+[data-reveal="shown"] {
+  transition:
+    opacity 600ms var(--ease-strong),
+    transform 600ms var(--ease-strong);
+}
+
+/* 3. Press feedback (Don Norman: feedback). A pill shrinks a little the moment it is pressed. */
+.landing-pill {
+  transition:
+    background-color 150ms var(--ease-strong),
+    scale 150ms var(--ease-strong);
+}
+
+.landing-pill:active {
+  scale: 0.97;
+}
+
+/* Reduced motion: nothing moves. Content appears at once. */
+@media (prefers-reduced-motion: reduce) {
+  .landing-rise {
+    animation: none;
+  }
+
+  [data-reveal] {
+    transition: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .landing-pill:active {
+    scale: none;
+  }
+}

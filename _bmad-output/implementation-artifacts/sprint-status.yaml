@@ -101,7 +101,7 @@ development_status:
   epic-8: in-progress
   8-1-owner-dashboard-shows-today-at-a-glance: done
   8-2-seeded-demo-businesses-with-a-reset-command: done
-  8-3-portfolio-landing-page: backlog
+  8-3-portfolio-landing-page: done
   8-4-end-to-end-tests-for-the-key-journeys: backlog
   8-5-the-full-app-runs-on-aws-for-an-interview: backlog
   epic-8-retrospective: optional

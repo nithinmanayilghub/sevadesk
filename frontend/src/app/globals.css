@@ -8,6 +8,12 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+/* Tailwind makes a class for every class-like word it finds in the source, even in comments.
+   Test files never style the page, so skip them: their words must not grow the stylesheet
+   that the Chat Page downloads (NFR-6, 200 KB). */
+@source not "../**/*.test.ts";
+@source not "../**/*.test.tsx";
+
 /* dark: utilities. Chosen theme wins; with no choice, follow the device. */
 @custom-variant dark {
   &:where([data-theme="dark"], [data-theme="dark"] *) { @slot; }

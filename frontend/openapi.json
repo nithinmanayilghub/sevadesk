@@ -3616,7 +3616,7 @@
     "/api/v1/demo": {
       "get": {
         "summary": "Demo Status",
-        "description": "Is the demo log-in on here? One frontend image serves every site (demo, AWS), so the\nlogin page asks at run time and shows the button only where it works.",
+        "description": "Is the demo on here, and where is its Chat Page? One frontend image serves every site\n(demo, AWS), so the login and landing pages ask at run time and show demo controls only\nwhere they work.",
         "operationId": "get_demo_status",
         "responses": {
           "200": {
@@ -4538,11 +4538,23 @@
           "enabled": {
             "type": "boolean",
             "title": "Enabled"
+          },
+          "chat_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Slug"
           }
         },
         "type": "object",
         "required": [
-          "enabled"
+          "enabled",
+          "chat_slug"
         ],
         "title": "DemoStatus"
       },

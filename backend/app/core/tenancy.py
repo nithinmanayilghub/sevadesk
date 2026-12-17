@@ -19,8 +19,9 @@ logger = logging.getLogger(__name__)
 # expiry_sweep (Story 6.9): the hourly cron lists which Businesses have overdue requests.
 # seed (Story 7.1): makes the fake eval Businesses (and the Epic 8 demo ones).
 # demo_login (Story 8.2): the demo site's "Demo log-in" finds the demo Owner by email.
+# demo_status (Story 8.3): the landing page finds the demo Business by its Owner email.
 SYSTEM_SCOPE_CALLERS: frozenset[str] = frozenset(
-    {"signup", "login", "invite_accept", "expiry_sweep", "seed", "demo_login"}
+    {"signup", "login", "invite_accept", "expiry_sweep", "seed", "demo_login", "demo_status"}
 )
 
 _business_id: ContextVar[uuid.UUID | None] = ContextVar("business_id", default=None)

@@ -14,6 +14,7 @@ from app.core.session_cookie import SessionTokenCookie, set_session_cookie
 from app.core.settings import get_settings
 from app.modules.accounts import service as accounts_service
 from app.modules.accounts.schemas import MeResponse
+from app.modules.demo import service as demo_service
 from app.modules.demo.data import SEED_BUSINESSES
 
 router = APIRouter(prefix="/api/v1")
@@ -48,13 +49,20 @@ def demo_log_in(
 
 class DemoStatus(BaseModel):
     enabled: bool  # True: the login page shows the "Demo log-in" button
+    # The solo demo Business's Chat Page slug, or None when the demo is off or not seeded yet.
+    # It changes on every reset, so the landing page asks for it here (Story 8.3).
+    chat_slug: str | None
 
 
 @router.get("/demo", operation_id="get_demo_status")
-def demo_status() -> DemoStatus:
-    """Is the demo log-in on here? One frontend image serves every site (demo, AWS), so the
-    login page asks at run time and shows the button only where it works."""
-    return DemoStatus(enabled=_demo_on())
+def demo_status(session: SessionDep) -> DemoStatus:
+    """Is the demo on here, and where is its Chat Page? One frontend image serves every site
+    (demo, AWS), so the login and landing pages ask at run time and show demo controls only
+    where they work."""
+    if not _demo_on():
+        # Production and staging answer from the setting alone: no database lookup at all.
+        return DemoStatus(enabled=False, chat_slug=None)
+    return DemoStatus(enabled=True, chat_slug=demo_service.solo_chat_slug(session))
 
 
 def _demo_on() -> bool:

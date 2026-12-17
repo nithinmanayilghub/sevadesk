@@ -260,12 +260,19 @@ def _is_set_up(session: Session) -> tuple[bool, bool]:
     return bool(ServiceRepository(session).list_active()), WorkingHoursRepository(session).has_any()
 
 
+def current_chat_slug(session: Session) -> str:
+    """The chat slug of the Business in the current tenant scope (its Chat Page is /c/{slug}).
+
+    No Role check: the slug is already a public link. Callers must be inside a tenant scope."""
+    return BusinessRepository(session).get_current().chat_slug
+
+
 def get_setup(session: Session, actor: Actor) -> SetupOut:
     """The Owner's chat slug, and which setup steps are done (the Dashboard checklist)."""
     accounts_service.require_roles(actor, Permission.MANAGE_SETUP)
     has_services, has_working_hours = _is_set_up(session)
     return SetupOut(
-        chat_slug=BusinessRepository(session).get_current().chat_slug,
+        chat_slug=current_chat_slug(session),
         has_services=has_services,
         has_working_hours=has_working_hours,
     )

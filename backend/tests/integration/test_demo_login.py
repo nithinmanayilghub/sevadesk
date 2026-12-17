@@ -5,6 +5,8 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_engine
 from app.core.settings import get_settings
+from app.modules.accounts import service as accounts_service
+from app.modules.demo.data import SEED_BUSINESSES
 from app.modules.demo.reset import delete_demo, reset_demo
 
 
@@ -51,4 +53,33 @@ def test_demo_status_says_when_the_button_shows(client, monkeypatch, app_env, en
     monkeypatch.setattr(get_settings(), "app_env", app_env)
     response = client.get("/api/v1/demo")
     assert response.status_code == 200
-    assert response.json() == {"enabled": enabled}
+    assert response.json() == {"enabled": enabled, "chat_slug": None}
+
+
+# Story 8.3: the landing page links "Try the chat" to the demo Chat Page. The slug changes on
+# every reset, so the page asks the backend for it at run time.
+def test_demo_status_gives_a_working_solo_chat_link(committed_demo, client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "app_env", "demo")
+    status = client.get("/api/v1/demo").json()
+    assert status["enabled"] is True
+    page = client.get(f"/api/v1/chat/{status['chat_slug']}")
+    assert page.status_code == 200
+    assert page.json()["business_name"] == SEED_BUSINESSES["solo"].name
+
+
+def test_demo_status_before_seed_has_no_slug(migrated_db, client, monkeypatch):
+    # Demo on, but not seeded yet: no slug, so the landing page shows no demo controls.
+    with Session(get_engine()) as session, session.begin():
+        delete_demo(session)
+    monkeypatch.setattr(get_settings(), "app_env", "demo")
+    assert client.get("/api/v1/demo").json() == {"enabled": True, "chat_slug": None}
+
+
+def test_demo_status_off_never_looks_up_the_demo(client, monkeypatch):
+    # On production the route answers from the setting alone: no global lookup at all.
+    def boom(*args, **kwargs):
+        raise AssertionError("looked up the demo on a site with no demo")
+
+    monkeypatch.setattr(get_settings(), "app_env", None)
+    monkeypatch.setattr(accounts_service, "business_id_for_email", boom)
+    assert client.get("/api/v1/demo").json() == {"enabled": False, "chat_slug": None}

@@ -8,7 +8,7 @@
 // - Similarity: one pill style for every main action; green checks only mean "done".
 // - Continuity: the three booking steps sit on one line, joined by a rule.
 // - Closure: the big footer word is cut at the bottom edge; the eye completes it.
-// A server component: no JavaScript is sent to the browser for this page.
+// A server component. Only the small client islands (DemoLinks) send JavaScript to the browser.
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -23,16 +23,29 @@ import {
   Zap,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { DemoLinks } from "./DemoLinks";
+import { PILL, PILL_INVERTED, PILL_SOLID, PILL_TILE } from "./pill";
+import { Reveal } from "./Reveal";
+import "./landing.css"; // landing-only motion: never in the Chat Page's shared stylesheet
 
 const PHOTO = "/images/landing";
+export const GITHUB_URL = "https://github.com/nithinmanayilghub/sevadesk";
 
 export function LandingPage() {
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-3 p-3 sm:gap-4 sm:p-4">
       <Hero />
-      <HowItWorks />
-      <Trades />
-      <YourTeam />
+      {/* Each section below the hero fades in once, when it first scrolls into view. */}
+      <Reveal>
+        <HowItWorks />
+      </Reveal>
+      <Reveal>
+        <Trades />
+      </Reveal>
+      <Reveal>
+        <YourTeam />
+      </Reveal>
+      {/* The footer does not fade in: it is the page's fixed closing frame, like the nav. */}
       <Footer />
     </div>
   );
@@ -49,17 +62,11 @@ function Logo({ className }: { className?: string }) {
   );
 }
 
-/** The one main-action style: an espresso pill with an ember icon tile. */
+/** The one main-action style (pill.ts): an espresso pill with an ember icon tile. */
 function StartFree({ label = "Start free", inverted = false }: { label?: string; inverted?: boolean }) {
   return (
-    <Link
-      href="/signup"
-      className={cn(
-        "group inline-flex w-fit min-h-tap items-center gap-3 rounded-md py-1 pr-5 pl-1 text-sm font-semibold tracking-wide uppercase transition-colors",
-        inverted ? "bg-section-foreground text-section" : "bg-primary text-primary-foreground hover:bg-primary/90",
-      )}
-    >
-      <span className="grid size-9 place-items-center rounded-sm bg-ember text-ember-foreground">
+    <Link href="/signup" className={cn(PILL, inverted ? PILL_INVERTED : PILL_SOLID)}>
+      <span className={PILL_TILE}>
         <Zap aria-hidden className="size-4" />
       </span>
       {label}
@@ -150,23 +157,28 @@ function Hero() {
         <div className="flex flex-col gap-8">
           <h1
             id="hero-title"
-            className="text-[clamp(3rem,7.5vw,6.5rem)] leading-[0.95] tracking-[-0.02em] text-balance"
+            className="landing-rise text-[clamp(3rem,7.5vw,6.5rem)] leading-[0.95] tracking-[-0.02em] text-balance"
           >
             Every enquiry answered. Every job booked.
           </h1>
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
+          <div className="landing-rise landing-rise-2 flex flex-wrap items-center gap-x-6 gap-y-4">
             <StartFree />
             <p className="max-w-xs text-sm text-muted-foreground">
               An AI front desk for AC, plumbing and electrical teams. It replies in seconds, even at 2 am.
             </p>
           </div>
+          {/* Story 8.3: "Try the chat" and "Demo log-in", only on the demo site (DemoLinks). */}
+          <DemoLinks />
         </div>
 
-        {/* Proximity: the tall photo and its two small cards form one group on the right. */}
-        <div className="grid grid-cols-[1.1fr_1fr] gap-3">
+        {/* Proximity: the two photos and the 24/7 card form one group.
+            The hero entrance: headline, then the text row, then this group (landing.css). */}
+        <div className="landing-rise landing-rise-3 grid grid-cols-[1.1fr_1fr] gap-3">
+          {/* Conceptual model (Don Norman): the photos say "home services" at a glance: a home's
+              AC, and a technician at work in a room. */}
           <Photo
-            src="electricians.jpg"
-            alt="An electrical crew in hard hats and safety vests repairs a transformer in Odisha"
+            src="living-room-split-ac.jpg"
+            alt="A bright living room with a split air conditioner on the wall above a TV unit"
             sizes="(min-width: 1024px) 26vw, 50vw"
             className="row-span-2 aspect-[3/4]"
             eager
@@ -179,8 +191,8 @@ function Hero() {
             <p className="text-xs text-muted-foreground">*Your front desk replies while you are on a job.</p>
           </div>
           <Photo
-            src="tool-rack.jpg"
-            alt="A workshop wall with saws, chisels and pliers hung in neat rows"
+            src="technician-at-wall.jpg"
+            alt="A technician works on a room wall with a screwdriver, fitting a device"
             sizes="(min-width: 1024px) 20vw, 45vw"
             className="aspect-[4/3]"
           />
@@ -364,6 +376,16 @@ function Footer() {
           <p className="max-w-xs text-sm text-muted-foreground">
             The AI front desk for Indian home-service businesses.
           </p>
+          {/* Story 8.3 (FR-31): recruiters can read the code. */}
+          <a
+            href={GITHUB_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-tap w-fit items-center gap-1 text-sm font-semibold hover:text-ember-text"
+          >
+            View the code on GitHub <span className="sr-only">(opens in a new tab)</span>
+            <ArrowUpRight aria-hidden className="size-4" />
+          </a>
         </div>
         <FooterLinks
           title="Product"
