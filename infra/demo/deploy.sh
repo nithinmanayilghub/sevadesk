@@ -6,6 +6,7 @@
 #   1. pull the new images      (nothing changes yet; the old version keeps running)
 #   2. migrate the database     (with the NEW image, in a throw-away container)
 #   3. start the new version    (only if the migration worked)
+#   4. reset the demo data      (fresh demo Businesses for visitors)
 # If step 2 fails, we stop before step 3, so the old version is still running.
 set -euo pipefail
 
@@ -33,6 +34,13 @@ fi
 # 3. Swap to the new version. "--wait" blocks until every container is healthy,
 #    and fails (non-zero exit) if one is not healthy within 180 seconds.
 docker compose up -d --remove-orphans --wait --wait-timeout 180
+
+# 4. Put the demo Businesses back to their seeded state (Story 8.2, AR-20). It runs in ONE
+#    transaction: if it fails, the old demo data stays, and the deploy is marked failed.
+if ! docker compose run --rm --no-deps backend python -m app.modules.demo reset; then
+  echo "demo reset failed: the new version runs with the old demo data" >&2
+  exit 1
+fi
 
 # Delete every image that no container uses (-a: also old tagged versions), so the disk does not fill up.
 docker image prune -af
