@@ -179,8 +179,8 @@ function Hero() {
         {/* The hero entrance: headline, then this text row, then the pictures (landing.css). */}
         <div className="landing-rise landing-rise-3 grid grid-cols-[1.1fr_1fr] gap-3">
           <Photo
-            src="electricians.jpg"
-            alt="An electrical crew in hard hats and safety vests repairs a transformer in Odisha"
+            src="ac-technician-at-home.jpg"
+            alt="An AC technician kneels by a customer's home and checks the air conditioner with a pressure gauge"
             sizes="(min-width: 1024px) 26vw, 50vw"
             className="row-span-2 aspect-[3/4]"
             eager
