@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { landingPath } from "@/lib/pages";
+import { useDemoStatus } from "@/lib/useDemoStatus";
 import type { components } from "@/api/schema";
 
 // What both log-in routes answer: the "who am I" data, or the error envelope.
@@ -31,16 +32,8 @@ export function LoginForm() {
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const inputs = useRef<Partial<Record<Field, HTMLInputElement | null>>>({});
-  // Story 8.2: show "Demo log-in" only where the backend says it works. One frontend image
-  // serves every site, so we ask at run time. On any error the button stays hidden.
-  const [demoOn, setDemoOn] = useState(false);
-
-  useEffect(() => {
-    api
-      .GET("/api/v1/demo")
-      .then(({ data }) => setDemoOn(data?.enabled === true))
-      .catch(() => setDemoOn(false));
-  }, []);
+  // Story 8.2: show "Demo log-in" only where the backend says it works (useDemoStatus).
+  const { enabled: demoOn } = useDemoStatus();
 
   // After new field errors appear, move focus to the first field that has one.
   useEffect(() => {
