@@ -3,7 +3,6 @@
 // Instrument Serif headline per section, real photos of Indian trade work (Unsplash License).
 // Gestalt rules it follows:
 // - Figure/ground: cream panels and dark espresso bands take turns, so each section stands apart.
-//   "How it's built" sits on the darker muted paper, so it stands apart from the cream footer.
 // - Common region: each group sits inside one rounded panel.
 // - Proximity: small gaps inside a group, large gaps between groups.
 // - Similarity: one pill style for every main action; green checks only mean "done".
@@ -13,14 +12,11 @@
 import Image from "next/image";
 import Link from "next/link";
 import {
-  Activity,
   ArrowUpRight,
   CalendarCheck,
   Check,
-  FlaskConical,
   Flame,
   IndianRupee,
-  ListChecks,
   MessageCircle,
   Snowflake,
   Wrench,
@@ -48,9 +44,6 @@ export function LandingPage() {
       </Reveal>
       <Reveal>
         <YourTeam />
-      </Reveal>
-      <Reveal>
-        <HowItsBuilt />
       </Reveal>
       {/* The footer does not fade in: it is the page's fixed closing frame, like the nav. */}
       <Footer />
@@ -174,6 +167,8 @@ function Hero() {
               An AI front desk for AC, plumbing and electrical teams. It replies in seconds, even at 2 am.
             </p>
           </div>
+          {/* Story 8.3: "Try the chat" and "Demo log-in", only on the demo site (DemoLinks). */}
+          <DemoLinks />
         </div>
 
         {/* Proximity: the two photos and the 24/7 card form one group.
@@ -370,56 +365,7 @@ function YourTeam() {
   );
 }
 
-// ---------------------------------------------------------------- 5. how it's built (muted panel)
-
-// Story 8.3 (FR-31): for recruiters. How the project is built, a live demo, and the code.
-const BUILT = [
-  { icon: ListChecks, title: "Tests", body: "Strict TDD. pytest and vitest run on every pull request." },
-  { icon: FlaskConical, title: "Evals", body: "AI replies are graded by evals before they can merge." },
-  { icon: Activity, title: "Tracing and AWS deploy", body: "Every request is traced with OpenTelemetry. Built to deploy on AWS." },
-];
-
-function HowItsBuilt() {
-  return (
-    <section id="built" aria-labelledby="built-title" className="rounded-section bg-muted px-5 py-12 sm:px-10 lg:py-16">
-      <div className="grid gap-8 lg:grid-cols-[1fr_1.4fr] lg:items-end">
-        <div className="flex flex-col gap-4">
-          <Eyebrow>How it&apos;s built</Eyebrow>
-          <h2 id="built-title" className="text-[clamp(2.5rem,5vw,4.5rem)] leading-[1] text-balance">
-            Built like a real product.
-          </h2>
-        </div>
-        {/* Mapping: each control says exactly where it goes. */}
-        <div className="flex flex-col gap-4 lg:justify-self-end">
-          <DemoLinks />
-          <a
-            href={GITHUB_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-tap w-fit items-center gap-1 text-sm font-semibold hover:text-ember-text"
-          >
-            View the code on GitHub <span className="sr-only">(opens in a new tab)</span>
-            <ArrowUpRight aria-hidden className="size-4" />
-          </a>
-        </div>
-      </div>
-
-      <ul className="mt-10 grid gap-3 sm:grid-cols-3">
-        {BUILT.map(({ icon: Icon, title, body }) => (
-          <li key={title} className="flex flex-col gap-2 rounded-lg bg-card p-5">
-            <span className="grid size-8 place-items-center rounded-sm bg-ember text-ember-foreground">
-              <Icon aria-hidden className="size-4" />
-            </span>
-            <p className="font-heading text-2xl">{title}</p>
-            <p className="text-sm text-muted-foreground">{body}</p>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------- 6. footer (cream panel)
+// ---------------------------------------------------------------- 5. footer (cream panel)
 
 function Footer() {
   return (
@@ -430,6 +376,16 @@ function Footer() {
           <p className="max-w-xs text-sm text-muted-foreground">
             The AI front desk for Indian home-service businesses.
           </p>
+          {/* Story 8.3 (FR-31): recruiters can read the code. */}
+          <a
+            href={GITHUB_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-tap w-fit items-center gap-1 text-sm font-semibold hover:text-ember-text"
+          >
+            View the code on GitHub <span className="sr-only">(opens in a new tab)</span>
+            <ArrowUpRight aria-hidden className="size-4" />
+          </a>
         </div>
         <FooterLinks
           title="Product"

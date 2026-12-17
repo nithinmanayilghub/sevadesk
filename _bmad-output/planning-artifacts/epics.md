@@ -1558,7 +1558,7 @@ As a recruiter or visitor,
 I want one page that shows what SevaDesk does and lets me try it,
 So that I understand the project in a minute.
 
-**Scope (updated 2026-12-17):** the landing page already exists (`frontend/src/components/landing/LandingPage.tsx`, DESIGN.md "Redesign (2026-12-08)"). Keep its layout, copy, colours, type and sections. This story adds only: (1) a clearer hero picture, (2) the demo and GitHub links, (3) a small "How it's built" strip, (4) entry and press motion. The old glass, grain, "SEVA" word and "no photos" rules (UX-DR30) are retired by the redesign and do not apply.
+**Scope (updated 2026-12-17):** the landing page already exists (`frontend/src/components/landing/LandingPage.tsx`, DESIGN.md "Redesign (2026-12-08)"). Keep its layout, copy, colours, type and sections. This story adds only: (1) clearer hero pictures, (2) the demo and GitHub links, (3) entry and press motion. (A "How it's built" strip was built, then removed by the user on 2026-12-17.) The old glass, grain, "SEVA" word and "no photos" rules (UX-DR30) are retired by the redesign and do not apply.
 
 **Design rules for this story:**
 - **Don Norman's principles:** *conceptual model* (the hero shows the whole idea at a glance: a customer messages, a technician comes to the home), *signifiers* (every action looks tappable: a pill or an arrow), *feedback* (every tap shows a press state at once), *mapping* (each link says where it goes, for example "Try the chat"), *constraints* (a link that cannot work, such as Demo log-in off the demo site, is not shown).
@@ -1579,9 +1579,9 @@ So that I understand the project in a minute.
 **And** "Try the chat" gets the Chat Page slug from the backend (`GET /api/v1/demo` also returns the demo chat slug), because the slug changes on every demo reset (Story 8.2)
 **And** "Try the chat" and "Demo log-in" show only when the backend says the demo is on; "Start free" and "Log in" stay as they are
 
-**Given** the page below "Your team stays in charge"
+**Given** the page
 **When** it renders
-**Then** it shows a short "How it's built" strip in the page's existing style, with three items: Tests · Evals · Tracing and AWS deploy, and the GitHub link (FR-31)
+**Then** there is no "How it's built" strip (removed 2026-12-17 by the user); "Try the chat" and "Demo log-in" sit in the hero under "Start free", and the GitHub link sits in the footer (FR-31)
 **And** it shows no pricing (FR-31)
 
 **Given** a visitor opens `/`

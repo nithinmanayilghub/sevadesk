@@ -52,18 +52,15 @@ test("the customer photo shows someone messaging from home", () => {
   expect(screen.getByAltText(/at home.*phone/i)).toBeInTheDocument();
 });
 
-// Story 8.3: recruiters see how SevaDesk is built, and can read the code.
-test("the How it's built strip names tests, evals and tracing", () => {
+// Story 8.3: the "How it's built" strip was removed (the user's call); the code link lives in the footer.
+test("there is no How it's built strip", () => {
   render(<LandingPage />);
-  const strip = screen.getByRole("region", { name: /built like a real product/i });
-  for (const item of ["Tests", "Evals", "Tracing and AWS deploy"]) {
-    expect(within(strip).getByText(item)).toBeInTheDocument();
-  }
+  expect(screen.queryByRole("region", { name: /built like a real product/i })).not.toBeInTheDocument();
 });
 
-test("the GitHub link opens the repo in a new tab", () => {
+test("the footer GitHub link opens the repo in a new tab", () => {
   render(<LandingPage />);
-  const link = screen.getByRole("link", { name: /view the code on github/i });
+  const link = within(screen.getByRole("contentinfo")).getByRole("link", { name: /view the code on github/i });
   expect(link).toHaveAttribute("href", GITHUB_URL);
   expect(link).toHaveAttribute("target", "_blank");
   expect(link.getAttribute("rel")).toContain("noopener");
