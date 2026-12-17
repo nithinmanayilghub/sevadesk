@@ -41,8 +41,10 @@ def test_demo_chats_are_fake_and_valid():
             assert SEED_BUSINESSES[key].service(chat.service) is not None
         requested = [chat for chat in chats if chat.outcome == "requested"]
         assert all(chat.customer_name and chat.customer_phone and chat.address for chat in requested)
-        names = [chat.customer_name for chat in requested] + [name for name, _ in DEMO_PHONE_INS[key]]
-        phones = [chat.customer_phone for chat in requested] + [phone for _, phone in DEMO_PHONE_INS[key]]
+        phone_ins = DEMO_PHONE_INS[key]
+        assert all(SEED_BUSINESSES[key].service(p.service) is not None for p in phone_ins)
+        names = [chat.customer_name for chat in requested] + [p.name for p in phone_ins]
+        phones = [chat.customer_phone for chat in requested] + [p.phone for p in phone_ins]
         assert all(name.startswith("Demo") for name in names)
         assert all(normalize_phone(phone) for phone in phones)
         # A shared phone would merge two Customers into one and change the demo's counts.

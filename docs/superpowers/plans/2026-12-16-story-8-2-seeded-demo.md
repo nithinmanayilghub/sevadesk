@@ -34,6 +34,8 @@
 - The demo goes stale between deploys: the seeded Booking Request expires after 12 h (`REQUEST_TTL`), confirmed slots slide into the past, and a visitor (as Owner) can change Services or Hours for everyone. The next deploy resets it. A daily reset cron is a later choice.
 - The chat slug changes on every reset, so Story 8.3 must link to Demo log-in, not a fixed `/c/<slug>`. The CLI prints the new slugs.
 - The team Business has no visitor log-in (the spec asks only for the solo Owner).
+- AWS (`APP_ENV=staging`) has no demo log-in yet, though FR-29 wants "demo logins" on AWS too. Story 8.5 (AWS) decides it: set `APP_ENV=demo` there or add a flag, and run the reset after the AWS deploy.
+- Added after review: `GET /api/v1/demo` → `{enabled}`. One frontend image serves every site, so the login page asks at run time and shows "Demo log-in" only where it works.
 
 ## Learning tags
 

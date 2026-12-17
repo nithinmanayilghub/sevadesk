@@ -5,6 +5,8 @@
 # book). So the demo data passes every rule real data passes (AD-2). It never commits (AD-15)
 # and never asks the AI: the reply job that receive_message returns is dropped.
 import uuid
+from collections.abc import Iterator
+from datetime import datetime
 
 from sqlalchemy.orm import Session
 
@@ -36,8 +38,8 @@ def seed_activity(session: Session, seeded: SeededBusiness) -> None:
         for chat in DEMO_CHATS[seeded.key]:
             _seed_chat(session, seeded, chat, picks)
 
-        for name, phone in DEMO_PHONE_INS[seeded.key]:
-            service_id = seeded.service_ids[DEMO_CHATS[seeded.key][0].service]
+        for phone_in in DEMO_PHONE_INS[seeded.key]:
+            service_id = seeded.service_ids[phone_in.service]
             inbox_service.create_phone_booking(
                 session,
                 seeded.owner,
@@ -45,13 +47,13 @@ def seed_activity(session: Session, seeded: SeededBusiness) -> None:
                     service_id=service_id,
                     starts_at=_first_free_slot(session, service_id),
                     technician_membership_id=next(picks, None),
-                    customer_name=name,
-                    customer_phone=phone,
+                    customer_name=phone_in.name,
+                    customer_phone=phone_in.phone,
                 ),
             )
 
 
-def _seed_chat(session: Session, seeded: SeededBusiness, chat: SeedChat, picks) -> None:
+def _seed_chat(session: Session, seeded: SeededBusiness, chat: SeedChat, picks: Iterator[uuid.UUID]) -> None:
     # 1. The Customer writes, from a new browser (a fresh visitor token).
     channel = WebchatChannel(new_token())
     sent, _job = inbox_service.receive_message(
@@ -100,6 +102,6 @@ def _request(session: Session, conversation_id: uuid.UUID, service_id: uuid.UUID
     )
 
 
-def _first_free_slot(session: Session, service_id: uuid.UUID):
+def _first_free_slot(session: Session, service_id: uuid.UUID) -> datetime:
     # Read again before each Booking: the one before took a Slot.
     return bookings_service.free_slots_for_chat(session, service_id)[0].start

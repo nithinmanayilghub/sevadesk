@@ -361,7 +361,8 @@ def start_session_for_email(session: Session, email: str) -> tuple[str, Actor]:
 def count_login_try(ip: str) -> None:
     """Count one log-in try from this IP; raise TooManyAttempts past the limit (shared limit
     with the password log-in). The demo log-in uses it, so one IP cannot fill the sessions table."""
-    wait = _login_limiters()[1].hit(ip)
+    _account_limiter, ip_limiter = _login_limiters()
+    wait = ip_limiter.hit(ip)
     if wait is not None:
         raise TooManyAttempts(retry_after=wait)
 

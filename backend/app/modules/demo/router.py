@@ -23,6 +23,7 @@ DEMO_ENVS = frozenset({"local", "dev", "demo"})
 
 
 class DemoOff(AppError):
+    # 404, not 403: on a site with no demo, the route acts as if it does not exist.
     def __init__(self):
         super().__init__(code="demo_off", message="The demo log-in is off on this site.", status_code=404)
 

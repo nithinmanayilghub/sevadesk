@@ -136,8 +136,17 @@ DEMO_CHATS: dict[str, tuple[SeedChat, ...]] = {
     ),
 }
 
-# One Customer per Business who phoned in: (name, phone). Their Booking is confirmed.
-DEMO_PHONE_INS: dict[str, tuple[tuple[str, str], ...]] = {
-    "solo": (("Demo Meera", "9000000002"),),
-    "team": (("Demo Joseph", "9000000012"),),
+
+@dataclass(frozen=True)
+class SeedPhoneIn:
+    """A Customer who phoned in. The team booked them: their Booking is confirmed."""
+
+    name: str
+    phone: str
+    service: str  # the name of a Service this Business sells
+
+
+DEMO_PHONE_INS: dict[str, tuple[SeedPhoneIn, ...]] = {
+    "solo": (SeedPhoneIn(name="Demo Meera", phone="9000000002", service="AC service"),),
+    "team": (SeedPhoneIn(name="Demo Joseph", phone="9000000012", service="Tap repair"),),
 }
