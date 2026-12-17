@@ -1,7 +1,11 @@
 // Tests for the landing page: it sells SevaDesk and sends people to sign up or log in.
 import { render, screen, within } from "@testing-library/react";
-import { expect, test } from "vitest";
-import { LandingPage } from "./LandingPage";
+import { expect, test, vi } from "vitest";
+import { GITHUB_URL, LandingPage } from "./LandingPage";
+
+// The demo links ask the backend at run time; here the demo is off (DemoLinks has its own tests).
+vi.mock("@/lib/useDemoStatus", () => ({ useDemoStatus: () => ({ enabled: false, chatSlug: null }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 
 test("the hero headline names what SevaDesk does", () => {
   render(<LandingPage />);
@@ -46,4 +50,27 @@ test("the footer has no photo credit line (the Unsplash License needs none)", ()
 test("the customer photo shows someone messaging from home", () => {
   render(<LandingPage />);
   expect(screen.getByAltText(/at home.*phone/i)).toBeInTheDocument();
+});
+
+// Story 8.3: recruiters see how SevaDesk is built, and can read the code.
+test("the How it's built strip names tests, evals and tracing", () => {
+  render(<LandingPage />);
+  const strip = screen.getByRole("region", { name: /built like a real product/i });
+  for (const item of ["Tests", "Evals", "Tracing and AWS deploy"]) {
+    expect(within(strip).getByText(item)).toBeInTheDocument();
+  }
+});
+
+test("the GitHub link opens the repo in a new tab", () => {
+  render(<LandingPage />);
+  const link = screen.getByRole("link", { name: /view the code on github/i });
+  expect(link).toHaveAttribute("href", GITHUB_URL);
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link.getAttribute("rel")).toContain("noopener");
+  expect(link).toHaveAccessibleName(/opens in a new tab/i);
+});
+
+test("the page shows no pricing plans", () => {
+  render(<LandingPage />);
+  expect(document.body).not.toHaveTextContent(/pricing|per month|\/mo\b/i);
 });
