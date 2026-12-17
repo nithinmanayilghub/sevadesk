@@ -715,8 +715,9 @@ export interface paths {
         };
         /**
          * Demo Status
-         * @description Is the demo log-in on here? One frontend image serves every site (demo, AWS), so the
-         *     login page asks at run time and shows the button only where it works.
+         * @description Is the demo on here, and where is its Chat Page? One frontend image serves every site
+         *     (demo, AWS), so the login and landing pages ask at run time and show demo controls only
+         *     where they work.
          */
         get: operations["get_demo_status"];
         put?: never;
@@ -1132,6 +1133,8 @@ export interface components {
         DemoStatus: {
             /** Enabled */
             enabled: boolean;
+            /** Chat Slug */
+            chat_slug: string | null;
         };
         /** ErrorBody */
         ErrorBody: {
