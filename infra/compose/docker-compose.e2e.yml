@@ -1,0 +1,28 @@
+# E2E override (Story 8.4). Use it on top of docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --wait caddy worker
+# Then the app is at https://localhost (see Caddyfile.e2e for why HTTPS).
+
+# Its own project: own containers and own database volume. Test Businesses never land in the dev
+# database, and the dev stack (port 80) can keep running next to it (this one uses only 443).
+name: sevadesk-e2e
+
+services:
+  caddy:
+    volumes:
+      - ./Caddyfile.e2e:/etc/caddy/Caddyfile:ro
+    ports: !override
+      - "443:443"
+
+  worker:
+    environment:
+      # Always the free, same-every-time FakeAI: a local .env can never turn on a paid AI here.
+      AI_PROVIDER: fake
+      AI_MODEL: fake
+      GROQ_API_KEY: ""
+      ANTHROPIC_API_KEY: ""
+      OPENAI_API_KEY: ""
+      # No Langfuse: test calls must not fill the real Langfuse project (empty keys = off).
+      LANGFUSE_PUBLIC_KEY: ""
+      LANGFUSE_SECRET_KEY: ""
+      # A high budget, so a spend cap can never hand a test chat off (agent/cap.py).
+      AGENT_MONTHLY_BUDGET_USD: "1000"

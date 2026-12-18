@@ -1,5 +1,7 @@
 # CI: runs on every pull request and every push to main.
-# Five jobs run one after another: lint -> test -> eval -> build -> deploy (deploy: main only).
+# Six jobs run one after another, never side by side:
+#   lint -> test -> e2e -> eval -> build -> deploy (deploy: main only).
+# The free, same-every-run checks go first; eval (paid OpenAI calls) runs only when they are green.
 # AWS staging is a separate, hand-started workflow (aws-staging.yml).
 # If one job fails, the next ones do not run, and the PR cannot be merged.
 name: CI
@@ -133,14 +135,14 @@ jobs:
           npm run gen:api
           git diff --exit-code -- openapi.json src/api/schema.d.ts
 
-  # Job 3: the eval smoke set (Story 7.4, AR-18): 10 Golden cases on the REAL Agent, each played twice,
+  # Job 4 (after e2e): the eval smoke set (Story 7.4, AR-18): 10 Golden cases on the REAL Agent, each played twice,
   # scored by the 5 code checks only (the DeepEval judge never runs in CI). It blocks the merge on a
   # hard-zero failure (an invented Price or time), an error case, or a score more than the tolerance
   # below evals/golden_smoke_baseline.json. It needs the OpenAI key; the full 30-case set runs nightly
   # (eval-full.yml), not here.
   eval:
     name: eval
-    needs: test
+    needs: e2e
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -179,7 +181,56 @@ jobs:
         run: |
           echo "::warning::Eval smoke set not run: a fork PR gets no OpenAI key (a maintainer must re-run it from a branch in this repo), and a push to main was already checked by its PR."
 
-  # Job 4: build the Docker images for amd64 and arm64.
+  # Job 3 (after test): the E2E journeys (Story 8.4, NFR-10): UJ-1, UJ-2, UJ-3 in real browsers (Chromium,
+  # WebKit, Firefox; phone and desktop width) against the real stack with FakeAI. Free and the same
+  # every run: no AI key is used. A failed journey uploads the report with a step-by-step trace.
+  e2e:
+    name: e2e
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      # --with-deps also installs the Linux libraries the browsers need.
+      - name: Install the three browsers
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium webkit firefox
+      # The E2E override serves https://localhost and forces FakeAI (infra/compose/docker-compose.e2e.yml).
+      - name: Start the stack
+        working-directory: infra/compose
+        run: docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --wait caddy worker
+      # The frontend has no health check, so "--wait" does not cover it. Wait until a page answers.
+      - name: Wait for the first page
+        run: curl -kfsS --retry 30 --retry-delay 2 --retry-all-errors https://localhost/ -o /dev/null
+      - name: Run the E2E journeys
+        working-directory: frontend
+        env:
+          CI: "true"
+        run: npm run e2e
+      - name: Save the stack logs
+        if: failure()
+        working-directory: infra/compose
+        run: docker compose -f docker-compose.yml -f docker-compose.e2e.yml logs --no-color > compose.log
+      # To open it: download, unzip, then "npx playwright show-report <folder>"; click a test for its trace.
+      - name: Upload the report and traces
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report
+            infra/compose/compose.log
+          retention-days: 14
+
+  # Job 5 (after eval): build the Docker images for amd64 and arm64.
   # On a pull request the images are only built (a test). On a push to main
   # they are also pushed to ghcr.io. This is the only job allowed to write.
   build:
@@ -225,7 +276,7 @@ jobs:
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,scope=frontend,mode=max
 
-  # Job 5: put this commit on the demo server. Only after a green build on main, never on a PR.
+  # Job 6: put this commit on the demo server. Only after a green build on main, never on a PR.
   # The server runs deploy.sh: pull -> migrate -> start. Then we check the public URL.
   # Main runs never overlap (see "concurrency" at the top), so two deploys never race.
   deploy:

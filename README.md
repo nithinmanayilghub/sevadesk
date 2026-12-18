@@ -30,6 +30,21 @@ cd frontend
 npm test
 ```
 
+### E2E tests (the three user journeys in real browsers)
+
+Playwright drives Chromium, WebKit and Firefox, at phone and desktop width, against the whole stack. The E2E stack serves `https://localhost` (WebKit keeps our `Secure` cookies only over HTTPS) and always uses FakeAI (free, same answer every time). It is its own Docker project (`sevadesk-e2e`, port 443 only), so its test data never mixes with the dev stack, and both can run at once. Remove it with `docker compose -f docker-compose.yml -f docker-compose.e2e.yml down -v`.
+
+```bash
+# 1. Start the E2E stack (from infra/compose)
+docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --wait caddy worker
+# 2. Once: download the browsers (from frontend)
+npx playwright install chromium webkit firefox
+# 3. Run the journeys (from frontend)
+npm run e2e
+# A failed test keeps a trace: open it with
+npx playwright show-report
+```
+
 ## Regenerate the API client
 
 Do this after you change the backend API. First export the API description. Then generate the TypeScript types (a typed description of what the API sends and accepts, so the frontend catches mistakes early).
@@ -63,13 +78,14 @@ Same idea with `stop valkey` and `/api/health` (503 naming `redis`).
 
 ## CI (checks on every pull request)
 
-GitHub Actions runs `.github/workflows/ci.yml` on every pull request to `main`, and again after each merge. The four jobs run in order. If one fails, the later jobs do not run, and GitHub blocks the merge.
+GitHub Actions runs `.github/workflows/ci.yml` on every pull request to `main`, and again after each merge. Jobs run one after another: `lint` → `test` → `e2e` → `eval` → `build` → `deploy` (main only). If a job fails, the jobs after it do not run, and GitHub blocks the merge (all five checks are required).
 
 | Job | What it checks | Run it yourself (WSL, repo root) |
 |---|---|---|
 | `lint` | Python style (ruff), module import rules (import-linter), frontend style and types | `uv run --project backend ruff check .` · `uv run --project backend ruff format --check .` · `cd backend && uv run lint-imports` · `cd frontend && npm run lint && npm run typecheck` |
 | `test` | All tests, coverage ≥ 80%, one Alembic head, migrations undo cleanly, API client matches the API | `cd backend && uv run pytest --cov` · `uv run --project backend pytest evals/tests --cov --cov-config=evals/.coveragerc` · `cd frontend && npm test` |
 | `eval` | The AI quality score is not below the baseline | `uv run --project backend python -m evals.runner` |
+| `e2e` | UJ-1, UJ-2, UJ-3 pass in Chromium, WebKit and Firefox, at 360 px and desktop width; on failure the report with traces is saved as the `playwright-report` artifact | see "E2E tests" above |
 | `build` | Docker images build for `amd64` and `arm64`; on `main` they are pushed to `ghcr.io/nithinmanayilghub/sevadesk-*` | `docker compose -f infra/compose/docker-compose.yml build` |
 
 Fix style problems automatically with `uv run --project backend ruff format .` and `uv run --project backend ruff check --fix .`.
