@@ -198,3 +198,17 @@ run "boundary_only_covers_staging" {
     error_message = "Logs: only the /ecs/sevadesk-staging log group in ap-south-1."
   }
 }
+
+# Behaviour (Story 8.5): the deployer may build the CloudFront front door (HTTPS for staging).
+# CloudFront is global, so its statement must NOT carry the Mumbai-only region condition.
+run "deployer_can_manage_cloudfront" {
+  command = plan
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_policy.deployer.policy).Statement :
+      contains(flatten([s.Action]), "cloudfront:*") && !can(s.Condition)
+    ])
+    error_message = "The deployer needs cloudfront:* without a region condition (CloudFront is global)."
+  }
+}

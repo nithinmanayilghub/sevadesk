@@ -1,7 +1,7 @@
 // UJ-3 (Story 8.4, NFR-10): a new Owner signs up, adds a Service and Working Hours, and copies the
 // chat link. All through the screens: here the setup IS the journey.
 import { expect, test } from "@playwright/test";
-import { newOwner } from "../support/api";
+import { BASE_URL, newOwner } from "../support/api";
 
 test("owner signs up, sets up, and copies the chat link", async ({ page }) => {
   // Real clipboards differ per browser (permissions, headless rules). We check what the page TRIED
@@ -58,7 +58,9 @@ test("owner signs up, sets up, and copies the chat link", async ({ page }) => {
 
   // 5. The copied link opens this Business's Chat Page.
   const link = await page.evaluate(() => (window as unknown as { copied: string }).copied);
-  expect(link).toMatch(/^https:\/\/localhost\/c\/[a-z0-9-]+$/);
+  // On this site (local or AWS, see BASE_URL), then "/c/<slug>".
+  expect(link.startsWith(`${BASE_URL}/c/`)).toBe(true);
+  expect(link).toMatch(/\/c\/[a-z0-9-]+$/);
   await page.goto(link);
   await expect(page.getByLabel("Message")).toBeVisible();
 });

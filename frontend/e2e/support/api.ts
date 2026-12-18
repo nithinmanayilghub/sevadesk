@@ -3,8 +3,10 @@
 // UJ-3 clicks through setup, because there the setup IS the journey.
 import type { APIRequestContext, APIResponse, Page } from "@playwright/test";
 
-// The E2E stack (infra/compose/docker-compose.e2e.yml). HTTPS: see Caddyfile.e2e for why.
-export const BASE_URL = "https://localhost";
+// Default: the local E2E stack (infra/compose/docker-compose.e2e.yml). HTTPS: see Caddyfile.e2e for why.
+// Story 8.5: E2E_BASE_URL points the same tests at AWS, e.g. https://<id>.cloudfront.net.
+// A trailing "/" is cut off: the Origin header below must equal the site exactly, or writes get 403.
+export const BASE_URL = (process.env.E2E_BASE_URL ?? "https://localhost").replace(/\/+$/, "");
 
 // The backend refuses a write without an Origin that matches the site (core/origin_guard.py).
 // A browser adds it by itself; an API call from a test must add it by hand.
