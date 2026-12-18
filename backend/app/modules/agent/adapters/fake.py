@@ -23,6 +23,23 @@ def _plain(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
+def _is_book_command(
+    turns: list[Turn], tools: Sequence[ToolSpec], steps: Sequence[ToolStep], may_call_tools: bool
+) -> bool:
+    """True when FakeAI should answer a fake-book line with the save tool. All must hold:
+    tools are allowed now, no tool ran yet this turn (so it asks once, not in a loop), the save
+    tool is offered, and the NEWEST turn is the Customer's fake-book line (an older one is done)."""
+    newest = turns[-1] if turns else None
+    return (
+        may_call_tools
+        and not steps
+        and any(tool.name == "save_booking_details" for tool in tools)
+        and newest is not None
+        and newest.role == "customer"
+        and newest.text.strip().startswith(BOOKING_PREFIX)
+    )
+
+
 def _booking_arguments(text: str, system: str) -> dict[str, str]:
     """The save tool's arguments from a fake-book line. Unknown keys are dropped: the tool refuses
     any key it does not know (extra="forbid"). An unknown Service name sends no service_id."""
@@ -81,16 +98,8 @@ class FakeAI:
         if may_call_tools and len(steps) < len(self.script):
             return AIReply("", input_words, 0, tool_call=self.script[len(steps)])
         # The fake-book command (Story 8.4): ask for the save tool once, at the start of the turn.
-        newest = turns[-1] if turns else None
-        if (
-            may_call_tools
-            and not steps
-            and any(tool.name == "save_booking_details" for tool in tools)
-            and newest is not None
-            and newest.role == "customer"
-            and newest.text.strip().startswith(BOOKING_PREFIX)
-        ):
-            arguments = _booking_arguments(newest.text, system)
+        if _is_book_command(turns, tools, steps, may_call_tools):
+            arguments = _booking_arguments(turns[-1].text, system)
             return AIReply("", input_words, 0, tool_call=ToolCall("fake-book", "save_booking_details", arguments))
         # Every Customer Message since the last Business turn: shows which Messages one reply covers.
         unanswered: list[str] = []

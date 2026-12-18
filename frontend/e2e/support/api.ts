@@ -78,14 +78,17 @@ export async function acceptInvite(request: APIRequestContext, token: string, pa
   await expectStatus(response, 200, "accept invite");
 }
 
+/** The one Service readyBusiness adds. Journeys book it by this name. */
+export const SERVICE_NAME = "AC service";
+
 /**
- * A Business ready to chat: signed up, one Service ("AC service", 60 min, ₹499), open every day.
+ * A Business ready to chat: signed up, one Service (SERVICE_NAME, 60 min, ₹499), open every day.
  * page.request shares the page's cookies, so the page is logged in as the Owner afterwards.
  */
 export async function readyBusiness(page: Page): Promise<{ owner: Owner; slug: string }> {
   const owner = newOwner();
   await signUp(page.request, owner);
-  await addService(page.request, "AC service", 60, 49_900);
+  await addService(page.request, SERVICE_NAME, 60, 49_900);
   await openEveryDay(page.request);
   return { owner, slug: await chatSlug(page.request) };
 }

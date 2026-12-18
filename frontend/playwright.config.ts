@@ -6,16 +6,21 @@ import { BASE_URL } from "./e2e/support/api";
 
 const CI = !!process.env.CI;
 
-// Two widths (NFR-6): a cheap Android phone, and a laptop. Viewport only: Firefox has no "isMobile".
-const WIDTHS = {
-  phone: { width: 360, height: 740 },
-  desktop: { width: 1280, height: 800 },
-};
-// Three engines (UX-DR35): Chrome on Android, Safari on iOS, and Firefox.
-const BROWSERS = {
-  chromium: devices["Desktop Chrome"],
-  webkit: devices["Desktop Safari"],
-  firefox: devices["Desktop Firefox"],
+// Two widths (NFR-6): a cheap Android phone (360 px), and a laptop.
+const PHONE = { width: 360, height: 740 };
+const DESKTOP = { width: 1280, height: 800 };
+
+// Three engines (UX-DR35): Chrome on Android, Safari on iOS, and Firefox. At phone width, Chromium
+// and WebKit act like a REAL phone: a phone user agent, touch, and the page's meta viewport
+// ("isMobile"). Galaxy S8 is 360 x 740 already; iPhone 12 is squeezed to 360 px. Firefox cannot
+// do "isMobile", so it gets a small desktop window.
+const PROJECTS = {
+  "chromium-phone": devices["Galaxy S8"],
+  "chromium-desktop": { ...devices["Desktop Chrome"], viewport: DESKTOP },
+  "webkit-phone": { ...devices["iPhone 12"], viewport: PHONE, screen: PHONE },
+  "webkit-desktop": { ...devices["Desktop Safari"], viewport: DESKTOP },
+  "firefox-phone": { ...devices["Desktop Firefox"], viewport: PHONE },
+  "firefox-desktop": { ...devices["Desktop Firefox"], viewport: DESKTOP },
 };
 
 export default defineConfig({
@@ -42,10 +47,5 @@ export default defineConfig({
     // A failed test keeps a trace: every step, screenshot and network call (open with show-report).
     trace: "retain-on-failure",
   },
-  projects: Object.entries(BROWSERS).flatMap(([browser, device]) =>
-    Object.entries(WIDTHS).map(([width, viewport]) => ({
-      name: `${browser}-${width}`,
-      use: { ...device, viewport },
-    })),
-  ),
+  projects: Object.entries(PROJECTS).map(([name, use]) => ({ name, use })),
 });
