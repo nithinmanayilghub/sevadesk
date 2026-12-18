@@ -12,10 +12,10 @@ import re
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[2] / "app"
-SERVICE = "app/modules/inbox/service.py"
+LIFECYCLE = "app/modules/inbox/conversation.py"
 ALLOWED = {
-    (SERVICE, "start_handoff"),
-    (SERVICE, "end_handoff"),
+    (LIFECYCLE, "start_handoff"),
+    (LIFECYCLE, "end_handoff"),
     ("app/modules/bookings/repository.py", "move_state"),
     # Story 6.9: the sweep's one guarded UPDATE (requested -> expired).
     ("app/modules/bookings/repository.py", "expire_due"),

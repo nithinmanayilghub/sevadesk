@@ -152,7 +152,7 @@ class ChatSnapshot(BaseModel):
 
     conversation_state: str  # agent | handoff | closed
     # True while the Agent still owes the Customer a reply (story 6.1). Derived on every poll,
-    # never stored: see inbox.service.reply_pending. The Chat Page then polls faster and shows "…".
+    # never stored: see inbox.conversation.reply_pending. The Chat Page then polls faster and shows "…".
     reply_pending: bool
     # The chat's newest Booking, or None (Stories 6.6, 6.9): its effective state and, while the
     # request is open, when it expires. ONE value, so the pair always travels together. Derived on

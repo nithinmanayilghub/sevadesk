@@ -32,7 +32,7 @@ from app.core.jobs import (
 )
 from app.core.tenancy import tenant_scope
 from app.modules.inbox import agent_chat
-from app.modules.inbox.service import ReplyJob
+from app.modules.inbox.conversation import ReplyJob
 
 logger = logging.getLogger(__name__)
 

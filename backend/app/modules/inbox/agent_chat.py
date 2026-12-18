@@ -21,9 +21,10 @@ from app.core.errors import NotFound
 from app.modules.bookings import service as bookings_service
 from app.modules.bookings.schemas import CustomerMove, RequestFor
 from app.modules.business import service as business_service
+from app.modules.inbox.conversation import append, message_out, owed_chat, start_handoff
 from app.modules.inbox.customer_chats import LockedChats, lock_customer
 from app.modules.inbox.models import Conversation, Message
-from app.modules.inbox.repository import ConversationRepository, CustomerRepository, MessageRepository, NewestSeqs
+from app.modules.inbox.repository import ConversationRepository, CustomerRepository, MessageRepository
 from app.modules.inbox.schemas import (
     DETAIL_FIELDS,
     BookingDetailsIn,
@@ -36,22 +37,11 @@ from app.modules.inbox.schemas import (
     normalize_phone,
 )
 
-# inbox-internal helpers: the Message append, the state change, and the "reply owed" rule stay in
-# service.py, because Customer sends and Staff replies use them too.
-from app.modules.inbox.service import _append, message_out, reply_pending, start_handoff
-
 logger = logging.getLogger(__name__)
 
 
 # How many Messages the Agent reads: enough for one booking chat, and a cap on AI cost.
 HISTORY_LIMIT = 30
-
-
-def _may_answer(conversation: Conversation | None, seqs: NewestSeqs, upto_seq: int) -> bool:
-    """Can the job for upto_seq answer now? Yes only if a reply is owed (agent state, Customer
-    waiting) AND upto_seq is still the newest Customer Message. A newer one means a newer job
-    will answer all of them (AR-12), so this job steps aside."""
-    return conversation is not None and reply_pending(conversation.state, seqs) and seqs.customer == upto_seq
 
 
 class ChatTaken(Exception):
@@ -98,11 +88,9 @@ def agent_history(session: Session, conversation_id: uuid.UUID, upto_seq: int) -
     """The chat the Agent should answer (the newest HISTORY_LIMIT Messages, oldest first), or
     None if the job for upto_seq must not answer. No lock: this is only an early check, so a
     dropped job skips the AI call. save_agent_reply checks again, under the lock."""
-    conversation = ConversationRepository(session).get(conversation_id)
-    messages = MessageRepository(session)
-    if not _may_answer(conversation, messages.newest_seqs(conversation_id), upto_seq):
+    if owed_chat(session, conversation_id, upto_seq, lock=False) is None:
         return None
-    return [message_out(row) for row in messages.last_messages(conversation_id, HISTORY_LIMIT)]
+    return [message_out(row) for row in MessageRepository(session).last_messages(conversation_id, HISTORY_LIMIT)]
 
 
 def save_agent_reply(
@@ -118,12 +106,12 @@ def save_agent_reply(
     same lock, so neither can slip in between the check and the save.
     actions: the buttons ("chips") to show under the reply, e.g. one per Service (story 6.4).
     """
-    conversation = ConversationRepository(session).lock(conversation_id)
-    if not _may_answer(conversation, MessageRepository(session).newest_seqs(conversation_id), upto_seq):
+    conversation = owed_chat(session, conversation_id, upto_seq, lock=True)
+    if conversation is None:
         return None
     saved_actions = [action.model_dump(mode="json") for action in actions or []]
     message = Message(author_type="agent", body=body, lang=detect_lang(body), actions=saved_actions)
-    return _append(session, conversation, message)
+    return append(session, conversation, message)
 
 
 def agent_replies_since(session: Session, conversation_id: uuid.UUID, since: datetime) -> int:
@@ -160,11 +148,11 @@ def save_fallback_reply(session: Session, conversation_id: uuid.UUID, upto_seq: 
     Every caller gets the
     same log line and trace event from here.
     """
-    conversation = ConversationRepository(session).lock(conversation_id)
-    if not _may_answer(conversation, MessageRepository(session).newest_seqs(conversation_id), upto_seq):
+    conversation = owed_chat(session, conversation_id, upto_seq, lock=True)
+    if conversation is None:
         return None
     body = HANDOFF_STARTED_TEXT if reason in HANDOFF_COPY_REASONS else AGENT_FALLBACK_TEXT
-    saved = _append(session, conversation, Message(author_type="system", body=body, lang="en"))
+    saved = append(session, conversation, Message(author_type="system", body=body, lang="en"))
     start_handoff(session, conversation)
     # WARNING: the Customer got no AI answer. Except hand_off: the Agent handed off on purpose, which
     # is not a failure, so INFO (Story 6.7). The seq and the reason only, never the text (AD-13).

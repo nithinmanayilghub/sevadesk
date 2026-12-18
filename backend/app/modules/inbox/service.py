@@ -1,13 +1,12 @@
 # The inbox front door (AD-2). Other modules call only these functions.
 # - message_out: one Message row as MessageOut. The poll (poll.py) and the sends both use it.
 # - receive_message: save one Customer Message, once, with the next seq (AR-12, AR-13).
-# - start_handoff / end_handoff: the ONLY code that changes a Conversation's state (AD-10,
-#   AR-15; a unit test guards this). reply / take_over / give_back call them (story 4.4).
+# - reply / take_over / give_back: a team member answers or moves the Handoff (story 4.4).
 # - customer_details / delete_customer: the Customer detail sheet and the DPDP delete (story 4.5).
 # - create_phone_booking / create_conversation_booking: a team member books a job (story 5.2).
 # - calendar: the Calendar's jobs from bookings, plus each Customer's name and phone (story 5.4).
-# - reply_pending / ReplyJob: "the Agent owes a reply", for the poll and the reply job (story 6.1).
-# The Agent's own side (its chat reads, saves, and write gate) is in agent_chat.py.
+# The Conversation lifecycle (append, Handoff state, "reply owed") is in conversation.py; the
+# Agent's own side (its chat reads, saves, and write gate) is in agent_chat.py.
 #
 # This file is channel-neutral (NFR-9): it gets a Channel (channel.py) and never sees a
 # cookie or a phone number. No commit here: the request owns the transaction (AD-15).
@@ -16,7 +15,6 @@
 # returns the Conversation row locked. Any new flow takes them in the same order.
 import logging
 import uuid
-from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
@@ -28,7 +26,6 @@ from app.core.errors import AppError, NotFound
 from app.core.rate_limit import AttemptLimiter
 from app.core.redis_client import get_redis
 from app.core.tenancy import current_business_id
-from app.core.versions import mark_conversation_changed
 from app.modules.accounts import service as accounts_service
 from app.modules.accounts.schemas import Actor, Permission
 from app.modules.bookings import service as bookings_service
@@ -44,13 +41,20 @@ from app.modules.bookings.schemas import (
 from app.modules.bookings.service import slot_text
 from app.modules.business import service as business_service
 from app.modules.inbox.channel import Channel
+from app.modules.inbox.conversation import (
+    ReplyJob,
+    append,
+    end_handoff,
+    message_out,
+    reply_job,
+    start_handoff,
+)
 from app.modules.inbox.customer_chats import lock_customer
 from app.modules.inbox.models import Conversation, Customer, Message
 from app.modules.inbox.repository import (
     ConversationRepository,
     CustomerRepository,
     MessageRepository,
-    NewestSeqs,
     VisitorTokenRepository,
 )
 from app.modules.inbox.schemas import (
@@ -108,47 +112,9 @@ def chat_send_conversation_limiter() -> AttemptLimiter:
     )
 
 
-def message_out(row: Message) -> MessageOut:
-    return MessageOut(
-        seq=row.seq,
-        author_type=row.author_type,
-        body=row.body,
-        lang=row.lang,
-        client_message_id=row.client_message_id,
-        actions=row.actions,
-        created_at=row.created_at,
-    )
-
-
 def chat_unavailable() -> AppError:
     """The 503 for a Redis failure on a chat route (fail closed, like the limiters)."""
     return AppError("dependency_unavailable", CHAT_UNAVAILABLE, 503)
-
-
-# ---------------------------------------------------------------- the Agent's side (story 6.1, AD-7)
-
-
-def reply_pending(state: str, seqs: NewestSeqs) -> bool:
-    """THE rule for "the Agent still owes a reply": the Agent has the chat, and the newest
-    Customer Message is newer than the newest Business-side Message. Derived, never stored
-    (AR-12): the poll and the reply job both ask this one function."""
-    return state == "agent" and seqs.customer > seqs.reply
-
-
-@dataclass(frozen=True)
-class ReplyJob:
-    """An Agent reply is owed: send it AFTER the commit. Made here; reply_dispatch.py turns it
-    into queue jobs. The service never touches the queue (no enqueue inside a transaction, AR-4)."""
-
-    business_id: uuid.UUID
-    conversation_id: uuid.UUID
-    seq: int  # the newest Customer Message: the job answers every Customer Message up to it
-
-
-def _reply_job(conversation: Conversation, seqs: NewestSeqs) -> ReplyJob | None:
-    if not reply_pending(conversation.state, seqs):
-        return None
-    return ReplyJob(business_id=current_business_id(), conversation_id=conversation.id, seq=seqs.customer)
 
 
 def receive_message(
@@ -171,7 +137,7 @@ def receive_message(
     #    Checked BEFORE the limit, so a retry is never refused as "too many".
     existing = messages.find_by_client_id(conversation.id, data.client_message_id)
     if existing is not None:
-        return message_out(existing), _reply_job(conversation, messages.newest_seqs(conversation.id))
+        return message_out(existing), reply_job(session, conversation)
 
     # 3. Count it (count first, like log-in: many sends at once cannot all slip past 0).
     wait = chat_send_conversation_limiter().hit(f"{current_business_id()}:{conversation.id}")
@@ -185,7 +151,7 @@ def receive_message(
     body = actions[0]["label"] if actions else data.body
 
     # 5. Save it with the next number, and tell open screens.
-    saved = _append(
+    saved = append(
         session,
         conversation,
         Message(
@@ -197,7 +163,7 @@ def receive_message(
         ),
     )
     # 6. Ask the Agent for a reply, if the Agent has this chat (AR-12).
-    return saved, _reply_job(conversation, messages.newest_seqs(conversation.id))
+    return saved, reply_job(session, conversation)
 
 
 def _tapped_chip(messages: MessageRepository, conversation_id: uuid.UUID, chip: ChipRef | None) -> list[dict[str, Any]]:
@@ -222,56 +188,6 @@ def _tapped_chip(messages: MessageRepository, conversation_id: uuid.UUID, chip: 
     return [row.actions[chip.index]]
 
 
-def _append(session: Session, conversation: Conversation, message: Message) -> MessageOut:
-    """Save one Message at the end of a Conversation. The caller holds the row lock.
-
-    Shared by the Customer send and the team reply, so both number, sort, and announce a
-    Message the same way.
-    """
-    # The next number. Safe because we hold the row lock: nobody else can take it meanwhile.
-    conversation.last_seq += 1
-    message.conversation_id = conversation.id
-    message.seq = conversation.last_seq
-    row = MessageRepository(session).add(message)
-    # add() flushed the INSERT; refresh reads back created_at and actions the database filled in.
-    session.refresh(row)
-    # The Inbox order (story 4.3). max(): now() is when the transaction STARTED, so a send that
-    # started earlier but waited for the lock can save later with an older time. Never go back.
-    conversation.last_message_at = max(conversation.last_message_at, row.created_at)
-    # Open Chat Pages and Inbox screens must see it: raise the version, after the commit (AD-7).
-    mark_conversation_changed(session, conversation.id)
-    return message_out(row)
-
-
-# ---------------------------------------------------------------- Conversation state (AD-10)
-# Two rules for both setters:
-# - The caller holds the Conversation row lock, so two members clicking at once go in line.
-# - No real change -> no version bump: open screens are told "changed" only when it did.
-
-
-def _state_changed(session: Session, conversation: Conversation, old_state: str) -> None:
-    """After a real state change: tell open screens, and note it in this request's trace."""
-    mark_conversation_changed(session, conversation.id)
-    # A timed note in the trace: only the two states, no person and no text.
-    trace.get_current_span().add_event("conversation.state_changed", {"from": old_state, "to": conversation.state})
-
-
-def start_handoff(session: Session, conversation: Conversation) -> None:
-    """A person takes the chat: the Agent stops replying (FR-21). From any state, also closed
-    (the Customer wrote again). Already handoff: nothing changes."""
-    if conversation.state != "handoff":
-        old_state = conversation.state
-        conversation.state = "handoff"
-        _state_changed(session, conversation, old_state)
-
-
-def end_handoff(session: Session, conversation: Conversation) -> None:
-    """Give the chat back to the Agent (FR-21). Only from handoff: agent or closed stay as they are."""
-    if conversation.state == "handoff":
-        conversation.state = "agent"
-        _state_changed(session, conversation, "handoff")
-
-
 def _locked_for_member(session: Session, actor: Actor, conversation_id: uuid.UUID) -> Conversation:
     """The Conversation a team member acts on, LOCKED. The Role check comes first, so a
     Technician never learns whether an id exists. Another Business's id is a 404, never a 403."""
@@ -290,7 +206,7 @@ def reply(session: Session, actor: Actor, conversation_id: uuid.UUID, data: Send
     if existing is not None:
         return message_out(existing)
     start_handoff(session, conversation)
-    return _append(
+    return append(
         session,
         conversation,
         Message(
@@ -320,7 +236,7 @@ def give_back(
     """
     conversation = _locked_for_member(session, actor, conversation_id)
     end_handoff(session, conversation)
-    job = _reply_job(conversation, MessageRepository(session).newest_seqs(conversation.id))
+    job = reply_job(session, conversation)
     return ConversationStateOut(state=conversation.state), job
 
 
@@ -634,7 +550,7 @@ def _tell_customer(session: Session, booking: BookingOut, body: str) -> None:
     conversation = ConversationRepository(session).lock(booking.conversation_id) if booking.conversation_id else None
     if conversation is None:
         raise NotFound()
-    _append(session, conversation, Message(author_type="system", body=body, lang="en"))
+    append(session, conversation, Message(author_type="system", body=body, lang="en"))
 
 
 # ---------------------------------------------------------------- the demo reset (story 8.2)
