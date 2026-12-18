@@ -137,8 +137,8 @@ def test_ci_keeps_the_eval_result_even_on_failure():
     assert "path: evals/results/golden_smoke.json" in upload
 
 
-# Behaviour (Story 8.5): CI can be started by hand on a branch. That run checks everything
-# (lint, test, e2e, eval) and then pushes the branch's images, but it never deploys the demo.
+# Behaviour (Story 8.5): CI can be started by hand on a branch. That run checks lint, test and e2e
+# (the eval smoke set runs only on PRs), then pushes the branch's images. It never deploys the demo.
 def test_ci_can_build_a_branch_by_hand():
     on_part = _text().split("\non:\n", 1)[1].split("\n\n", 1)[0]
     assert re.search(r"^  workflow_dispatch:", on_part, re.M)

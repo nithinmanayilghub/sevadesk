@@ -143,7 +143,7 @@ infra/terraform/deploy.sh "$(git rev-parse origin/main)"
 
 1. Actions → **aws-staging** → **Run workflow** → branch `main`, action `deploy`, image tag empty (= that commit).
 2. The run waits with "Review deployments". Click it → **Approve and deploy**.
-3. The log ends with `staging is live: http://...`.
+3. The log ends with `staging is live: https://<id>.cloudfront.net`.
 
 GitHub deploys always use FakeAI: the OpenAI key is not stored in the GitHub environment.
 The interview run (Part 4b) is done from the laptop.
@@ -152,12 +152,21 @@ The interview run (Part 4b) is done from the laptop.
 
 Laptop, Git Bash, same three `export` lines as Part 3. About 1 hour, about $0.15.
 
-1. **Images for the commit you want to show.** CI pushes images only from `main`. For a branch, build
-   and push them yourself (log in first: `docker login ghcr.io` with a GitHub token that has
-   `write:packages`):
+1. **Images for the commit you want to show.** A push to `main` builds them. For a branch: push it, then
+   Actions → **CI** → **Run workflow** → pick the branch. Wait until the `build` job is green (~25 min).
+   It runs lint, test and e2e first (not the eval smoke set), then pushes the images. The tag is the
+   branch's newest commit SHA:
 
    ```bash
-   SHA="$(git rev-parse HEAD)"   # this commit must be pushed
+   SHA="$(git rev-parse HEAD)"   # this commit must be pushed, and its CI run green
+   docker manifest inspect ghcr.io/nithinmanayilghub/sevadesk-backend:$SHA > /dev/null && echo ok
+   ```
+
+   Fallback only: build them on the laptop (log in first: `docker login ghcr.io` with a GitHub token
+   that has `write:packages`). An x86 laptop must emulate ARM64: slow, and with 8 GB of memory it ran
+   out of memory (2026-12-18).
+
+   ```bash
    docker buildx build --platform linux/arm64 --build-arg APP_VERSION=$SHA \
      -t ghcr.io/nithinmanayilghub/sevadesk-backend:$SHA --push backend
    docker buildx build --platform linux/arm64 \
@@ -174,7 +183,9 @@ Laptop, Git Bash, same three `export` lines as Part 3. About 1 hour, about $0.15
    $env:E2E_BASE_URL = 'https://<id>.cloudfront.net'; npx playwright test; Remove-Item Env:E2E_BASE_URL
    ```
 
-3. **Switch to the real Agent** (OpenAI `gpt-6-luna`, like the demo). Only the worker changes (~2 min).
+3. **Switch to the real Agent** (OpenAI `gpt-6-luna`, like the demo). About 3–5 minutes: the backend and
+   the worker restart (they share the AI settings), and the deploy runs the demo seed again, so the demo
+   data starts fresh. Switch BEFORE the interview, never during it.
    The key goes to Secrets Manager; it is never printed or committed:
 
    ```bash
@@ -183,8 +194,13 @@ Laptop, Git Bash, same three `export` lines as Part 3. About 1 hour, about $0.15
    infra/terraform/deploy.sh "$SHA"
    ```
 
-4. **Show the demo (UJ-4).** Tab 1: the landing page → the demo Chat Page → book. Tab 2: `/login` →
-   "Demo log-in" → confirm the booking request. Tab 1 shows "Confirmed" within 5 s.
+4. **Show the demo (UJ-4).** Use two WINDOWS side by side, not two tabs: a hidden tab does not poll, so
+   it shows "Confirmed" only when you look at it again.
+   - Left, a **private (incognito) window**: the landing page → the demo Chat Page → book. Private =
+     no visitor cookie = a new chat. (In one chat the Agent books one job; a second request in the same
+     chat goes to a person.)
+   - Right: `/login` → "Demo log-in" → open the Booking Request → **Confirm**.
+   - The left window shows "Confirmed" within 5 s (measured 2026-12-18: 3.4 s).
 
 5. **Destroy** (Part 5), then `unset TF_VAR_ai_provider TF_VAR_openai_api_key`.
 
@@ -223,8 +239,9 @@ The state bucket, budget, and roles (bootstrap) cost about $0 per month.
 
 The interview's real Agent uses OpenAI. Set a monthly budget by hand:
 platform.openai.com → **Settings → Limits** (project budget), for example $5.
-The app's own monthly AI budget ($3, `AGENT_MONTHLY_BUDGET_USD`) counts in Valkey, and staging gets a
-new, empty Valkey on every deploy. So on AWS the OpenAI dashboard budget is the only cap that lasts.
+The app's own monthly AI budget ($3, `AGENT_MONTHLY_BUDGET_USD`) counts in Valkey, and every
+destroy deletes Valkey, so each new staging starts counting from 0. So on AWS the OpenAI dashboard
+budget is the only cap that lasts.
 
 ## Safety notes
 

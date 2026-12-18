@@ -11,7 +11,8 @@ on:
     branches: [main]
   push:
     branches: [main]
-  # Story 8.5: "Run workflow" on any branch. It runs every check, then pushes that branch's images
+  # Story 8.5: "Run workflow" on any branch. It runs lint, test and e2e (the eval smoke set runs only on
+  # PRs), then pushes that branch's images
   # (tag = its commit SHA), so the branch can be tried on AWS before merge. It never deploys the demo.
   workflow_dispatch:
 
@@ -182,7 +183,7 @@ jobs:
       - name: Smoke set not run here
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
         run: |
-          echo "::warning::Eval smoke set not run: a fork PR gets no OpenAI key (a maintainer must re-run it from a branch in this repo), and a push to main was already checked by its PR."
+          echo "::warning::Eval smoke set not run: it runs only on a PR from a branch of this repo. A fork PR gets no OpenAI key (a maintainer must re-run it from a branch in this repo), a push to main was already checked by its PR, and a run started by hand only builds images."
 
   # Job 3 (after test): the E2E journeys (Story 8.4, NFR-10): UJ-1, UJ-2, UJ-3 in real browsers (Chromium,
   # WebKit, Firefox; phone and desktop width) against the real stack with FakeAI. Free and the same
