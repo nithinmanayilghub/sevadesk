@@ -4,9 +4,9 @@
 # (eval_world, play), scores the 5 code checks (golden_checks), and fails on:
 #   - a hard-zero check below 1.00 (an invented Price or time, a request without an accepted Price);
 #   - any other check more than scoring.TOLERANCE below its baseline;
-#   - any case where the Agent could not answer ("error") on every play: an error is played up to
-#     3 more times, after waits (REPLAY_WAITS).
-# A case that failed ONLY on provider errors (timeout, HTTP 5xx: PROVIDER_ERRORS) on every play is
+#   - any case where the Agent could not answer ("error") twice: an error is played once more.
+# A case that fails ONLY on provider errors (timeout, HTTP 5xx: PROVIDER_ERRORS) is played up to 3
+# more times, after waits (REPLAY_WAITS). If it fails like that on every play, it is
 # "provider_unavailable": left out of the scores, and the run exits 3 ("rerun"), not 1 (#124).
 # Exit codes: 0 = pass, 1 = a failure above, 2 = bad input (a file missing or broken, no cases, no AI env),
 # 3 = the AI provider was unavailable for some cases (and no failure above).
@@ -40,6 +40,29 @@ GOLDEN_NAME_WIDTH = 35  # column width for check names in the printed table
 # Each smoke case is played this many times (AR-18). The AI does not answer the same way every run;
 # two runs show a flaky case, and a hard-zero failure in either run fails the whole run.
 SMOKE_REPEATS = 2
+
+# AIFailed reasons that mean the PROVIDER failed (the class name of the OpenAI or Anthropic SDK
+# error), not the Agent: a timeout, a dropped connection, an HTTP 5xx (Anthropic has its own 503,
+# 504 and 529 classes), a rate limit. Other reasons ("blank reply", "bad tool arguments", "length")
+# are a bad answer: a real quality problem.
+PROVIDER_ERRORS = frozenset(
+    {
+        "APITimeoutError",
+        "APIConnectionError",
+        "InternalServerError",
+        "RateLimitError",
+        "ServiceUnavailableError",
+        "DeadlineExceededError",
+        "OverloadedError",
+    }
+)
+
+# Waits (seconds) before each replay of a failed case. An OpenAI outage often lasts a minute:
+# replaying at once (the old way) hit the same outage, and the gate failed on unchanged code (#124).
+REPLAY_WAITS = (10, 30, 60)
+# How many times a failed case is played again, by its result. A provider outage gets every wait.
+# A bad answer gets one more try only: with more tries, a flaky quality bug would pass unseen.
+MAX_REPLAYS = {"provider_unavailable": len(REPLAY_WAITS), "error": 1}
 
 
 class BadInput(Exception):
@@ -87,27 +110,16 @@ def run_golden(
             # Every play gets its own index, so its own visitor IP: the open-request limit per IP
             # never mixes two runs of the same case.
             checks[key], outcomes[key] = _play(world, case, ai, (n - 1) * len(cases) + i)
-            # An "error" (the AI call failed, e.g. an OpenAI timeout) is often a provider blip, not
-            # a worse Agent. Wait, then play it again, up to len(REPLAY_WAITS) times; only the
-            # last play counts.
+            # A failed play may be a blip, not a worse Agent. Wait, then play it again (MAX_REPLAYS
+            # says how many times); only the last play counts.
             replays = 0
-            while outcomes[key]["result"] in ("error", "provider_unavailable") and replays < len(REPLAY_WAITS):
+            while replays < MAX_REPLAYS.get(outcomes[key]["result"], 0):
                 sleep(REPLAY_WAITS[replays])
                 checks[key], outcomes[key] = _play(world, case, ai, next_replay_index)
                 next_replay_index += 1
                 replays += 1
             outcomes[key]["replays"] = replays
     return checks, outcomes
-
-
-# Waits (seconds) before each replay of an "error" case. An OpenAI outage often lasts a minute:
-# replaying at once (the old way) hit the same outage, and the gate failed on unchanged code (#124).
-REPLAY_WAITS = (10, 30, 60)
-
-# AIFailed reasons that mean the PROVIDER failed (the class name of the OpenAI or Anthropic SDK
-# error), not the Agent: a timeout, a dropped connection, an HTTP 5xx, a rate limit. Other reasons
-# ("blank reply", "bad tool arguments", "length") are a bad answer: a real quality problem.
-PROVIDER_ERRORS = frozenset({"APITimeoutError", "APIConnectionError", "InternalServerError", "RateLimitError"})
 
 
 class _FailureLog:
@@ -235,13 +247,18 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
     # baseline can excuse it.
     unavailable = [case_id for case_id, o in outcomes.items() if o["result"] == "provider_unavailable"]
     played = {case_id: result for case_id, result in checks.items() if case_id not in unavailable}
-    scores = score_checks(list(played.values())) if played else {}
     baseline_scores = baseline["scores"]
-    hard_failures = hard_zero_failures(scores, HARD_ZERO_CHECKS) if played else []
+    scores: dict[str, float] = {}
+    hard_failures: list[str] = []
+    drops: list[str] = []
+    if played:  # with zero cases played there is nothing to score (exit 3 below)
+        scores = score_checks(list(played.values()))
+        hard_failures = hard_zero_failures(scores, HARD_ZERO_CHECKS)
+        drops = compare_to_baseline(scores, baseline_scores)
     errors = [
         f"{case_id}: the Agent could not answer (error)" for case_id, o in outcomes.items() if o["result"] == "error"
     ]
-    failures = hard_failures + (compare_to_baseline(scores, baseline_scores) if played else []) + errors
+    failures = hard_failures + drops + errors
 
     version = dataset_version(cases)
     # The cases changed since the baseline was saved: its scores may not fit them any more.
@@ -257,7 +274,7 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
     )
     for case_id, o in outcomes.items():
         if o["replays"]:
-            print(f"{case_id}: the Agent could not answer (error); played again {o['replays']} time(s)")
+            print(f"{case_id}: played again {o['replays']} time(s) after an AI error")
     for name, score in scores.items():
         base = baseline_scores.get(name)
         base_text = f"(baseline {base:.2f})" if base is not None else "(no baseline)"
