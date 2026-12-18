@@ -29,13 +29,13 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 11-02-2026 11:54
-last_updated: 11-15-2026 13:30
+last_updated: 12-18-2026 16:00
 project: Seva Desk
 project_key: NOKEY
 tracking_system: file-system
 story_location: _bmad-output/implementation-artifacts
 development_status:
-  epic-1: in-progress
+  epic-1: done
   1-1-hello-path-runs-locally-with-one-command: done
   1-2-health-checks-for-the-api-and-the-worker: done
   1-3-eval-harness-with-a-placeholder-eval: done
@@ -91,14 +91,14 @@ development_status:
   6-9-booking-requests-expire-after-12-hours: done
   epic-6-retrospective: optional
 
-  epic-7: in-progress
+  epic-7: done
   7-1-golden-dataset-format-and-draft-and-review-tool: done
   7-2-code-checks-run-the-real-agent-loop: done
   7-3-the-first-30-reviewed-cases-and-the-baseline: done
   7-4-tone-judge-and-merge-gates-in-ci: done
   epic-7-retrospective: optional
 
-  epic-8: in-progress
+  epic-8: done
   8-1-owner-dashboard-shows-today-at-a-glance: done
   8-2-seeded-demo-businesses-with-a-reset-command: done
   8-3-portfolio-landing-page: done

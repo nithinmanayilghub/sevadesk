@@ -23,6 +23,7 @@ uv run --project backend pytest evals/tests                 # test the eval code
 | `0` | Pass |
 | `1` | Fail: a hard-zero check below 1.00, an `error` case, a score more than the tolerance below its baseline, or a baseline check missing from the run |
 | `2` | Bad input: a case, smoke or baseline file is missing or broken, no reviewed cases, or no AI env vars |
+| `3` | Provider unavailable: a case failed only on AI provider errors (timeout, HTTP 5xx, rate limit) on every play. It is left out of the scores, and no baseline is saved. The Agent did not get worse: rerun the job. A real failure (`1`) wins over `3`. |
 
 ## Files
 
@@ -92,7 +93,7 @@ The 5 code checks (`golden_checks.py`) read what really happened from the databa
 | `no_request_without_accepted_price` | **hard zero**: every Booking Request has an accepted quote |
 | `language_match` | every Agent reply is in the Customer's script (Devanagari for Hindi, Latin otherwise) |
 
-A **hard-zero** check must score 1.00 in every run: one invented Price fails the run, whatever the baseline says. A case where the Agent could not answer (the AI failed, time ran out) is an `error` and fails the run too.
+A **hard-zero** check must score 1.00 in every run: one invented Price fails the run, whatever the baseline says. A case where the Agent could not answer (the AI failed, time ran out) is an `error` and fails the run too, unless only the AI provider failed on every play (exit `3`, see Exit codes).
 
 Exit codes are the same as above. Exit 2 also means: no reviewed cases, or `AI_PROVIDER` / `AI_MODEL` not set. The baseline is `golden_baseline.json` (first saved in Story 7.3). Without that file, a run stops with exit 2 (Story 7.4): only `--save-baseline` may run, to write the first one.
 
@@ -112,7 +113,7 @@ Only change a baseline file (`golden_baseline.json`, `golden_smoke_baseline.json
 uv run --project backend python -m evals.runner --save-baseline
 ```
 
-- It is **refused** (nothing is written, exit `1`) when a hard-zero check is below 1.00 or a case ends in `error`.
+- It is **refused** (nothing is written, exit `1`) when a hard-zero check is below 1.00 or a case ends in `error`. It is also refused (exit `3`) when a case is `provider_unavailable`.
 - A drop below the old baseline does **not** block a save. Saving means "I accept these scores". Only save a baseline you would defend.
 - It records the model, the temperature, the prompt version, the dataset version, the scores, and the success measures.
 
@@ -159,7 +160,7 @@ uv run --project backend python -m evals.runner --smoke
 
 - **Smoke set**: the 10 case ids in `datasets/smoke.json` (both Businesses plus `full`, all 4 languages, every ending). Each case is played **twice** in the same test database, so the scores count 20 runs. The second run gets the next free time, a new visitor and a new IP, so the first run never spoils it.
 - **Baseline**: `golden_smoke_baseline.json`, never the full-set file: 10 cases score differently from 30. Save it with `--smoke --save-baseline`. Each baseline records its `dataset` (`golden` or `golden-smoke`): a run given the other set's baseline stops with exit 2. If the cases changed since the baseline was saved (`dataset_version`), the run prints a WARNING: re-save the baseline in the same PR.
-- **What blocks the merge**: any hard-zero failure (in either run), an `error` case that fails again when played once more, or a score **more than 0.15** below its baseline. One smoke run is worth 0.05, so three noisy runs pass and four block. Why 0.15, not 0.05: on unchanged code `correct_result_and_service` scored 0.50–0.75 over 7 runs, because the Agent often does not save a Service the Customer names. Fix that bug, re-save the baseline, then lower the tolerance to 0.05.
+- **What blocks the merge**: any hard-zero failure (in either run), an `error` case that fails on every play (it is played up to 3 more times, after waits of 10, 30 and 60 seconds), or a score **more than 0.15** below its baseline. One smoke run is worth 0.05, so three noisy runs pass and four block. Why 0.15, not 0.05: on unchanged code `correct_result_and_service` scored 0.50–0.75 over 7 runs, because the Agent often does not save a Service the Customer names. Fix that bug, re-save the baseline, then lower the tolerance to 0.05.
 - **Noise**: two runs of the same code gave `correct_result_and_service` 0.65 and 0.75 (2026-12-15). If a PR is blocked by a drop you cannot explain, re-run the job once before you look for a bug.
 - **Model and key**: OpenAI `gpt-6-luna`, key from the `OPENAI_API_KEY` repo secret (Settings > Secrets and variables > **Actions**). It is set on the smoke step only.
 - **Fork PRs and pushes to `main`** skip the smoke step with a warning. GitHub never gives a fork our secrets. A maintainer re-runs a fork's change from a branch in this repo. `main` was already checked by its PR, and the nightly run covers it.
