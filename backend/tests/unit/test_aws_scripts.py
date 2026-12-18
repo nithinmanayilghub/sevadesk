@@ -296,3 +296,12 @@ def test_check_clean_reports_cloudfront(tmp_path):
     result, _ = run_script(tmp_path, "check-clean.sh", FAKE_AWS_CLOUDFRONT="E123")
     assert result.returncode == 1
     assert "LEFTOVER: cloudfront E123" in result.stdout
+
+
+# Behaviour (Story 8.5 review): the seed container never ran (e.g. the image pull failed), so AWS
+# reports the exit code as "None". The deploy must fail, not treat it as success.
+def test_seed_that_never_ran_fails_the_deploy(tmp_path):
+    result, _ = run_script(tmp_path, "deploy.sh", SHA, FAKE_SEED_EXIT="None")
+    assert result.returncode == 1
+    assert "exit code None" in result.stderr
+    assert "staging is live" not in result.stdout
