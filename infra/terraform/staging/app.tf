@@ -1,7 +1,7 @@
 # The app: one load balancer (ALB) in front, three ECS Fargate services behind it, and their logs.
 # Fargate = AWS runs our containers; we never manage a server.
 #
-#   browser --> ALB :80 --/api/*--> backend (FastAPI :8000)
+#   browser --HTTPS--> CloudFront --> ALB :80 --/api/*--> backend (FastAPI :8000)
 #                        --else---> frontend (Next.js :3000)
 #   worker (SAQ): no traffic in; it reads jobs from Valkey.
 
@@ -112,7 +112,7 @@ resource "aws_lb_target_group" "backend" {
   }
 }
 
-# Port 80 (HTTP only: no domain name, so no TLS certificate). Default: send to the frontend.
+# Port 80, HTTP: only CloudFront calls it (cdn.tf adds HTTPS in front). Default: send to the frontend.
 resource "aws_lb_listener" "http" {
   load_balancer_arn = aws_lb.main.arn
   port              = 80

@@ -139,3 +139,25 @@ run "valkey_is_one_small_node" {
     error_message = "The cache must be one node with no failover."
   }
 }
+
+# Behaviour (Story 8.5): only CloudFront may reach the ALB. A direct http://<alb> call would skip
+# HTTPS and could fake X-Forwarded-For. The AWS-managed prefix list = CloudFront's own addresses.
+run "alb_only_from_cloudfront" {
+  command = plan
+
+  override_data {
+    target = data.aws_ec2_managed_prefix_list.cloudfront
+    values = {
+      id = "pl-cloudfront"
+    }
+  }
+
+  assert {
+    condition = (
+      aws_vpc_security_group_ingress_rule.alb_http_from_cloudfront.prefix_list_id == "pl-cloudfront"
+      && aws_vpc_security_group_ingress_rule.alb_http_from_cloudfront.cidr_ipv4 == null
+      && aws_vpc_security_group_ingress_rule.alb_http_from_cloudfront.from_port == 80
+    )
+    error_message = "The ALB must accept port 80 only from CloudFront's prefix list, never 0.0.0.0/0."
+  }
+}

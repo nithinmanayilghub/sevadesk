@@ -164,3 +164,69 @@ run "logs_expire_fast" {
     error_message = "The ALB must be deletable."
   }
 }
+
+# --- Story 8.5: CloudFront is the HTTPS front door ---
+# Browsers keep our "__Host-" cookies only over HTTPS. CloudFront's default certificate gives
+# https://<id>.cloudfront.net for free, with no domain name.
+run "url_is_https_cloudfront" {
+  command = plan
+
+  override_resource {
+    target          = aws_cloudfront_distribution.main
+    override_during = plan
+    values = {
+      domain_name = "d111111abcdef8.cloudfront.net"
+    }
+  }
+
+  assert {
+    condition     = output.url == "https://d111111abcdef8.cloudfront.net"
+    error_message = "The public URL must be the CloudFront HTTPS address."
+  }
+  assert {
+    condition     = one(aws_cloudfront_distribution.main.viewer_certificate).cloudfront_default_certificate
+    error_message = "Use CloudFront's free default certificate (no domain)."
+  }
+}
+
+# The visitor's Host must reach the backend unchanged, or core/origin_guard.py refuses every write
+# (Origin https://<id>.cloudfront.net vs Host <alb-name>). Managed-AllViewer forwards Host, cookies,
+# headers and query strings. Nothing is cached: every page is per user.
+run "cloudfront_forwards_viewer_host" {
+  command = plan
+
+  assert {
+    condition     = one(aws_cloudfront_distribution.main.default_cache_behavior).origin_request_policy_id == "216adef6-5c7f-47e4-b989-5492eafa07d3"
+    error_message = "CloudFront must forward everything from the viewer, Host included (Managed-AllViewer)."
+  }
+  assert {
+    condition     = one(aws_cloudfront_distribution.main.default_cache_behavior).cache_policy_id == "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
+    error_message = "CloudFront must not cache (Managed-CachingDisabled)."
+  }
+  assert {
+    condition     = one(aws_cloudfront_distribution.main.default_cache_behavior).viewer_protocol_policy == "redirect-to-https"
+    error_message = "Plain HTTP must redirect to HTTPS."
+  }
+  assert {
+    condition     = length(one(aws_cloudfront_distribution.main.default_cache_behavior).allowed_methods) == 7
+    error_message = "All 7 methods must pass (the API uses POST, PUT, PATCH, DELETE)."
+  }
+  assert {
+    condition     = one(aws_cloudfront_distribution.main.origin).custom_origin_config[0].origin_protocol_policy == "http-only"
+    error_message = "CloudFront talks to the ALB over HTTP (the ALB has no certificate)."
+  }
+}
+
+# check-clean.sh finds the distribution by this comment.
+run "cloudfront_found_by_check_clean" {
+  command = plan
+
+  assert {
+    condition     = aws_cloudfront_distribution.main.comment == "sevadesk-staging"
+    error_message = "The distribution's comment must be sevadesk-staging (check-clean.sh looks for it)."
+  }
+  assert {
+    condition     = aws_cloudfront_distribution.main.price_class == "PriceClass_200"
+    error_message = "PriceClass_200 includes India's edge locations."
+  }
+}
