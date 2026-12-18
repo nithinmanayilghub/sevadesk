@@ -2,7 +2,7 @@
 # Fargate = AWS runs our containers; we never manage a server.
 #
 #   browser --HTTPS--> CloudFront --> ALB :80 --/api/*--> backend (FastAPI :8000)
-#                        --else---> frontend (Next.js :3000)
+#                                       --else---> frontend (Next.js :3000)
 #   worker (SAQ): no traffic in; it reads jobs from Valkey.
 
 locals {
@@ -11,15 +11,22 @@ locals {
 
   # Same settings for the backend and the worker (like the x-backend block in the demo compose file).
   # No OTEL_EXPORTER_OTLP_ENDPOINT: traces are off on AWS. JSON logs go to CloudWatch.
-  # APP_ENV and the AI (story 6.1): the worker will not start without AI_PROVIDER and AI_MODEL.
-  # Fake AI on staging: no key, no cost.
+  # No Langfuse keys: Langfuse is off on AWS.
+  # APP_ENV=demo (Story 8.5): AWS is the interview demo, so "Demo log-in" and the demo Chat Page
+  # notice are on. TRUSTED_PROXY_HOPS=2: CloudFront + ALB both append to X-Forwarded-For.
+  # The AI (story 6.1): the worker will not start without AI_PROVIDER and AI_MODEL (variables.tf).
   backend_environment = [
     { name = "REDIS_URL", value = local.redis_url },
-    { name = "APP_ENV", value = "staging" },
-    { name = "AI_PROVIDER", value = "fake" },
-    { name = "AI_MODEL", value = "fake" },
+    { name = "APP_ENV", value = "demo" },
+    { name = "TRUSTED_PROXY_HOPS", value = "2" },
+    { name = "AI_PROVIDER", value = var.ai_provider },
+    { name = "AI_MODEL", value = var.ai_provider == "openai" ? "gpt-6-luna" : "fake" },
   ]
   backend_secrets = [{ name = "DATABASE_URL", valueFrom = aws_secretsmanager_secret.database_url.arn }]
+  # Only the worker calls the AI, so only the worker gets the key (none in fake mode).
+  worker_secrets = concat(local.backend_secrets, [
+    for secret in aws_secretsmanager_secret.openai_api_key : { name = "OPENAI_API_KEY", valueFrom = secret.arn }
+  ])
 }
 
 # --- Logs ---
@@ -64,14 +71,14 @@ resource "aws_iam_role_policy_attachment" "task_exec" {
 }
 
 resource "aws_iam_role_policy" "task_exec_secret" {
-  name = "read-database-url"
+  name = "read-staging-secrets"
   role = aws_iam_role.task_exec.id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect   = "Allow"
       Action   = "secretsmanager:GetSecretValue"
-      Resource = aws_secretsmanager_secret.database_url.arn
+      Resource = concat([aws_secretsmanager_secret.database_url.arn], aws_secretsmanager_secret.openai_api_key[*].arn)
     }]
   })
 }
@@ -206,7 +213,7 @@ resource "aws_ecs_task_definition" "worker" {
     essential        = true
     command          = ["saq", "app.worker.settings"]
     environment      = local.backend_environment
-    secrets          = local.backend_secrets
+    secrets          = local.worker_secrets
     logConfiguration = local.log_options.worker
   }])
 }

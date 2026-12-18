@@ -84,3 +84,17 @@ resource "aws_secretsmanager_secret_version" "database_url" {
   # sslmode=require: RDS Postgres refuses connections without TLS (rds.force_ssl).
   secret_string = "postgresql+psycopg://seva:${random_password.db.result}@${aws_db_instance.main.address}:5432/seva?sslmode=require"
 }
+
+# Story 8.5: the OpenAI key, only in openai mode ("count = 0" = this resource does not exist).
+# Only the worker reads it (app.tf).
+resource "aws_secretsmanager_secret" "openai_api_key" {
+  count                   = var.ai_provider == "openai" ? 1 : 0
+  name                    = "sevadesk-staging/openai-api-key"
+  recovery_window_in_days = 0 # delete at once on destroy
+}
+
+resource "aws_secretsmanager_secret_version" "openai_api_key" {
+  count         = var.ai_provider == "openai" ? 1 : 0
+  secret_id     = aws_secretsmanager_secret.openai_api_key[0].id
+  secret_string = var.openai_api_key
+}

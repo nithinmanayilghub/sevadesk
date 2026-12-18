@@ -230,3 +230,122 @@ run "cloudfront_found_by_check_clean" {
     error_message = "PriceClass_200 includes India's edge locations."
   }
 }
+
+# --- Story 8.5: demo mode and the two AI modes ---
+# APP_ENV=demo turns on "Demo log-in" and the demo Chat Page notice. TRUSTED_PROXY_HOPS=2: two
+# proxies (CloudFront + ALB) append to X-Forwarded-For (core/client_ip.py).
+run "demo_mode_on" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for td in [aws_ecs_task_definition.backend, aws_ecs_task_definition.worker] :
+      { for e in jsondecode(td.container_definitions)[0].environment : e.name => e.value }["APP_ENV"] == "demo"
+    ])
+    error_message = "Backend and worker must run with APP_ENV=demo."
+  }
+  assert {
+    condition = alltrue([
+      for td in [aws_ecs_task_definition.backend, aws_ecs_task_definition.worker] :
+      { for e in jsondecode(td.container_definitions)[0].environment : e.name => e.value }["TRUSTED_PROXY_HOPS"] == "2"
+    ])
+    error_message = "Backend and worker must trust 2 proxy hops (CloudFront + ALB)."
+  }
+}
+
+# Default: FakeAI. No key, no cost, no secret. The E2E run uses this mode (the "fake-book" line).
+run "fake_needs_no_key" {
+  command = plan
+
+  assert {
+    condition = (
+      { for e in jsondecode(aws_ecs_task_definition.worker.container_definitions)[0].environment : e.name => e.value }["AI_PROVIDER"] == "fake"
+      && { for e in jsondecode(aws_ecs_task_definition.worker.container_definitions)[0].environment : e.name => e.value }["AI_MODEL"] == "fake"
+    )
+    error_message = "The default AI must be FakeAI."
+  }
+  assert {
+    condition     = length(aws_secretsmanager_secret.openai_api_key) == 0
+    error_message = "Fake mode must not create the OpenAI key secret."
+  }
+}
+
+# Interview mode: the real Agent on OpenAI. The key comes from Secrets Manager, and only the worker
+# gets it (the API never calls the AI).
+run "openai_key_from_secret" {
+  command = plan
+
+  variables {
+    ai_provider    = "openai"
+    openai_api_key = "sk-test"
+  }
+
+  override_resource {
+    target          = aws_secretsmanager_secret.openai_api_key
+    override_during = plan
+    values = {
+      arn = "arn:aws:secretsmanager:ap-south-1:111122223333:secret:sevadesk-staging/openai-api-key-AbCdEf"
+    }
+  }
+
+  assert {
+    condition     = { for e in jsondecode(aws_ecs_task_definition.worker.container_definitions)[0].environment : e.name => e.value }["AI_MODEL"] == "gpt-6-luna"
+    error_message = "OpenAI mode must use gpt-6-luna (the demo's and the evals' model)."
+  }
+  assert {
+    condition     = contains([for s in jsondecode(aws_ecs_task_definition.worker.container_definitions)[0].secrets : s.name], "OPENAI_API_KEY")
+    error_message = "The worker must get OPENAI_API_KEY from Secrets Manager."
+  }
+  assert {
+    condition     = !contains([for e in jsondecode(aws_ecs_task_definition.worker.container_definitions)[0].environment : e.name], "OPENAI_API_KEY")
+    error_message = "OPENAI_API_KEY must never be a plain environment variable."
+  }
+  assert {
+    condition     = !contains([for s in jsondecode(aws_ecs_task_definition.backend.container_definitions)[0].secrets : s.name], "OPENAI_API_KEY")
+    error_message = "Only the worker may get the OpenAI key."
+  }
+}
+
+# OpenAI mode without a key: stop at plan time, before anything is built.
+run "openai_without_key_refused" {
+  command = plan
+
+  variables {
+    ai_provider = "openai"
+  }
+
+  expect_failures = [var.openai_api_key]
+}
+
+# deploy.sh runs the demo seed as a one-off ECS task (Story 8.5). It needs these three outputs.
+run "seed_outputs" {
+  command = plan
+
+  override_resource {
+    target          = aws_security_group.tasks
+    override_during = plan
+    values = {
+      id = "sg-tasks"
+    }
+  }
+  override_resource {
+    target          = aws_subnet.public
+    override_during = plan
+    values = {
+      id = "subnet-x"
+    }
+  }
+
+  assert {
+    condition     = output.cluster == "sevadesk-staging"
+    error_message = "cluster must be the staging ECS cluster name."
+  }
+  assert {
+    condition     = output.backend_task_definition == "sevadesk-staging-backend"
+    error_message = "The seed runs on the backend task definition (same image, same DATABASE_URL)."
+  }
+  assert {
+    condition     = output.seed_network == "awsvpcConfiguration={subnets=[subnet-x,subnet-x,subnet-x],securityGroups=[sg-tasks],assignPublicIp=ENABLED}"
+    error_message = "seed_network must be the AWS CLI shorthand for the tasks' network."
+  }
+}

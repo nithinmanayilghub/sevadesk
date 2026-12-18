@@ -142,7 +142,10 @@ def test_destroy_then_checks_clean(tmp_path):
     result, calls = run_script(tmp_path, "destroy.sh")
     assert result.returncode == 0, result.stderr
     assert calls[0] == "terraform -chdir=staging init -input=false -backend-config=bucket=test-bucket"
-    assert calls[1] == "terraform -chdir=staging destroy -auto-approve -input=false -var image_tag=destroy"
+    assert calls[1] == (
+        "terraform -chdir=staging destroy -auto-approve -input=false"
+        " -var image_tag=destroy -var ai_provider=fake -var openai_api_key="
+    )
     assert any(call.startswith("aws rds") for call in calls[2:])
     assert "clean: no billable staging resources" in result.stdout
 
@@ -204,3 +207,14 @@ def test_check_clean_only_looks_at_sevadesk(tmp_path):
     for call in aws_calls:
         assert "sevadesk" in call, call
         assert "--region ap-south-1" in call, call
+
+
+# Behaviour (Story 8.5): destroy never needs the OpenAI key. A "-var" beats an exported TF_VAR_*,
+# so a leftover TF_VAR_ai_provider=openai in the shell cannot block the destroy.
+def test_destroy_ignores_exported_ai_provider(tmp_path):
+    result, calls = run_script(tmp_path, "destroy.sh", TF_VAR_ai_provider="openai")
+    assert result.returncode == 0, result.stderr
+    assert calls[1] == (
+        "terraform -chdir=staging destroy -auto-approve -input=false"
+        " -var image_tag=destroy -var ai_provider=fake -var openai_api_key="
+    )
