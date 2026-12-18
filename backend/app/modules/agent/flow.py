@@ -6,6 +6,11 @@
 #   sent    -> a Booking Request is open (or confirmed); the team owns the job (Story 6.6).
 #              Checked FIRST: a sent chat stays sent even if a detail changes later.
 #
+# A chat may hold more than one job (issue #125). Once its newest Booking is closed (confirmed,
+# declined, expired, ...), the AI may call start_new_booking: code clears the job details and
+# starts a new "booking round", and the flow goes back to collect (new_round). Bookings and quotes
+# from an older round are never read into the flow (agent/context.py read_flow).
+#
 # ONE module owns this concept. A turn builds a BookingFlow once from its facts, then ASKS it for
 # everything the step decides: the step, the tools the AI may use, the chips under the reply, and
 # the step words for the prompt. After a save, after_save() gives the flow that follows. So a new
@@ -32,6 +37,10 @@ SLOT_CHIPS = 4
 # A Booking in these states means the team owns the job now: the chat is at "sent".
 # An expired, declined or cancelled one does not: the Customer may pick a time again.
 _SENT_STATES: frozenset[BookingState] = frozenset({"requested", "confirmed"})
+
+# A Booking in these states is CLOSED: that job is settled, so the Customer may start another one
+# in this chat (issue #125). An open request ("requested") is not: the team decides it first.
+_NEW_ROUND_STATES: frozenset[BookingState] = frozenset({"confirmed", "completed", "declined", "expired", "cancelled"})
 
 # Which tools the AI may ask for at each step (AR-13). The turn offers only these, and run_tool
 # refuses any other. hand_off is always allowed: the Customer may ask for a person at any time.
@@ -90,7 +99,10 @@ class BookingFlow:
 
     @property
     def allowed_tools(self) -> frozenset[str]:
-        """The tool names the AI may ask for now."""
+        """The tool names the AI may ask for now: the step's tools, plus start_new_booking when
+        the newest Booking is closed (at any step: a declined chat is back at price or slot)."""
+        if self.booking_state in _NEW_ROUND_STATES:
+            return ALLOWED_TOOLS[self.step] | {"start_new_booking"}
         return ALLOWED_TOOLS[self.step]
 
     def chips(self) -> list[ChatAction]:
@@ -131,6 +143,11 @@ class BookingFlow:
         Service. The turn then reads the quote again for the Service chosen now (settle.settle_tap)."""
         return self if missing is None else replace(self, missing=tuple(missing), quote=None)
 
+    def new_round(self, missing: list[str]) -> BookingFlow:
+        """The flow after start_new_booking (issue #125). missing: the details still missing now
+        (the job's problem and Service). The old Booking, quote, and times belong to the old job."""
+        return replace(self, missing=tuple(missing), quote=None, booking_state=None, slot_times=())
+
     def with_quote(self, quote: QuoteOut | None) -> BookingFlow:
         """The flow after code made or accepted a quote (Story 6.5)."""
         return replace(self, quote=quote)
@@ -153,7 +170,14 @@ class BookingFlow:
             "services": ("\n" + services) if services else "none (do not ask which Service)",
             # Only at slot are the times on screen: at price and sent there are no time buttons.
             "free_times": "shown as buttons" if self.step == "slot" and self.slot_times else "none",
+            # May the AI start a booking for another job (issue #125)? "not yet": a Request is open.
+            "new_booking": self._new_booking_word(),
         }
+
+    def _new_booking_word(self) -> str:
+        if "start_new_booking" in self.allowed_tools:
+            return "allowed"
+        return "not yet" if self.booking_state == "requested" else "not needed"
 
 
 def slot_label(starts_at: datetime, tz: ZoneInfo, today: date) -> str:

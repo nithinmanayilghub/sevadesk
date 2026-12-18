@@ -103,6 +103,7 @@ def test_prompt_blanks_list_step_missing_and_services_without_price():
         "free_times": "none",
         "missing_details": "phone, address",
         "services": f"\n- {SERVICE_ID}: Fan repair",
+        "new_booking": "not needed",
     }
 
 
@@ -111,6 +112,7 @@ def test_prompt_blanks_when_nothing_missing_and_no_services():
         "step": "price",
         "missing_details": "none",
         "services": "none (do not ask which Service)",
+        "new_booking": "not needed",
         "free_times": "none",
     }
 
@@ -275,3 +277,36 @@ def test_free_times_blank_only_at_slot():
     sent = at_slot(times).with_booking("requested")
     assert at_price.prompt_blanks()["free_times"] == "none"
     assert sent.prompt_blanks()["free_times"] == "none"
+
+
+# ---------------------------------------------------------------- a second booking (issue #125)
+CLOSED_STATES = ["confirmed", "completed", "declined", "expired", "cancelled"]
+
+
+@pytest.mark.parametrize("state", CLOSED_STATES)
+def test_closed_booking_offers_new_booking(state):
+    # Behaviour: once the last Booking is closed, the AI may start a new booking for another job.
+    assert "start_new_booking" in flow(missing=(), quote=quote(accepted=True)).with_booking(state).allowed_tools
+
+
+def test_open_request_offers_no_new_booking():
+    # Behaviour: while a Request is open, the team decides first: one booking at a time.
+    requested = flow(missing=(), quote=quote(accepted=True)).with_booking("requested")
+    assert "start_new_booking" not in requested.allowed_tools
+    assert "start_new_booking" not in flow(missing=()).allowed_tools  # no Booking at all
+
+
+def test_new_round_goes_back_to_collect():
+    # Behaviour: a new round forgets the old Booking and quote: the Agent collects the job again.
+    sent = flow(missing=(), quote=quote(accepted=True)).with_booking("confirmed")
+    fresh = sent.new_round(["problem", "service_id"])
+    assert (fresh.step, fresh.booking_state, fresh.quote) == ("collect", None, None)
+    assert fresh.missing == ("problem", "service_id")
+    assert fresh.chips() == [FAN_CHIP]
+
+
+def test_prompt_blank_new_booking():
+    # Behaviour: the prompt says whether the AI may start a new booking now.
+    assert flow(missing=()).with_booking("declined").prompt_blanks()["new_booking"] == "allowed"
+    assert flow(missing=()).with_booking("requested").prompt_blanks()["new_booking"] == "not yet"
+    assert flow(missing=()).prompt_blanks()["new_booking"] == "not needed"
