@@ -133,6 +133,16 @@ resource "aws_iam_policy" "deployer" {
         }
       },
       {
+        # Story 8.5: CloudFront is staging's HTTPS front door (a free *.cloudfront.net certificate).
+        # CloudFront is GLOBAL (AWS handles it in us-east-1), so the Mumbai-only condition above
+        # would block it. Accepted risk (shared account): the deployer could also change other
+        # projects' CloudFront distributions. Use it only through deploy.sh / destroy.sh.
+        Sid      = "CloudFrontIsGlobal"
+        Effect   = "Allow"
+        Action   = ["cloudfront:*"]
+        Resource = "*"
+      },
+      {
         # Read-only: Terraform reads roles and policies to compare them with the code.
         Sid      = "ReadIdentity"
         Effect   = "Allow"
