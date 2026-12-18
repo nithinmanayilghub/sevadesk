@@ -77,7 +77,8 @@ def test_one_hop_uses_the_last_value(settings_env):
 
 
 def test_two_hops_uses_the_value_cloudfront_added(settings_env):
-    # 9.9.9.9: faked by the visitor. 1.2.3.4: the visitor (added by CloudFront). 5.6.7.8: CloudFront's edge (added by the ALB).
+    # 9.9.9.9: faked by the visitor. 1.2.3.4: the visitor (added by CloudFront).
+    # 5.6.7.8: CloudFront's edge (added by the ALB).
     hops(settings_env, 2)
     assert client_ip(request("9.9.9.9, 1.2.3.4, 5.6.7.8")) == "1.2.3.4"
 
