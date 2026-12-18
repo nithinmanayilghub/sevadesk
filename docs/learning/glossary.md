@@ -356,3 +356,11 @@ Plain-word meanings. Newest terms at the bottom.
 - **Reduced motion** - A device setting (`prefers-reduced-motion`) for people who get sick or distracted by movement. Then nothing on our landing page moves.
 - **Client island** - A small part of a server-rendered page that runs JavaScript in the browser (`DemoLinks`, `Reveal`). The rest of the page sends no JavaScript.
 - **Size budget** - A fixed limit on how many bytes a page may download. CI fails when a page goes over.
+- **E2E test (end-to-end)** - A test that uses the whole app like a real person: a real browser, the real frontend, backend, database and worker. It proves that the parts work together.
+- **Playwright** - A tool that drives real browsers (Chromium, WebKit, Firefox) from test code: it clicks, types and checks what the page shows.
+- **WebKit** - The browser engine inside Safari on iPhone and Mac. It is stricter than Chrome with some rules, for example `Secure` cookies on localhost.
+- **Device emulation** - The browser pretends to be a phone: small screen, phone user agent, touch, and the page's mobile layout rules.
+- **Trace (Playwright)** - A recording of a test run: every step, a screenshot, and every network call. It shows where and why a test failed.
+- **Hydration** - React takes over HTML that the server already sent. Before that, the page is visible but React does not see what you type.
+- **Flaky test** - A test that sometimes passes and sometimes fails with the same code, for example because a server outside our control is slow.
+- **Draft PR** - A pull request marked "not finished". GitHub never lets you merge a draft; "Ready for review" ends the draft.

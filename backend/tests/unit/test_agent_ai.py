@@ -768,3 +768,16 @@ def test_claude_listed_model_sends_temperature_zero(monkeypatch):
 
 def test_fake_ai_temperature_is_zero():
     assert FakeAI().temperature == 0.0
+
+
+def test_fake_book_with_spaces_before_it_still_asks_for_save_tool():
+    reply = _book("   " + BOOK_LINE)
+    assert reply.tool_call is not None
+    assert reply.tool_call.name == "save_booking_details"
+    assert reply.tool_call.arguments == {
+        "name": "Asha",
+        "phone": "9876543210",
+        "address": "12 MG Road",
+        "problem": "AC not cooling",
+        "service_id": AC_ID,
+    }
