@@ -72,10 +72,10 @@ as Part 1 (same folder, same `export` lines). The plan must show only `aws_iam_p
 changing. Then check CloudFront works for the deployer:
 
 ```bash
-aws cloudfront list-distributions --profile sevadesk-staging --query "DistributionList.Quantity"
+aws cloudfront list-distributions --profile sevadesk-staging --query "length(DistributionList.Items || `[]`)"
 ```
 
-It must print a number. AccessDenied = the re-apply did not happen. "Your account must be verified"
+It must print a number (other projects' distributions count too). AccessDenied = the re-apply did not happen. "Your account must be verified"
 = a new or shared account that AWS has not cleared for CloudFront yet: open a case with AWS Support.
 
 ### Check the engine versions (once)
