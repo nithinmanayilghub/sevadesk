@@ -110,50 +110,125 @@ def test_golden_hard_fail_exits_1(tmp_path, world, monkeypatch, capsys):
     assert "runner-hard" in output  # the failing case is named
 
 
+@pytest.fixture(autouse=True)
+def waits(monkeypatch):
+    """A replay waits for real in CI (an outage needs time to pass). Tests record the waits instead."""
+    waited: list[float] = []
+    monkeypatch.setattr(runner, "sleep", waited.append)
+    return waited
+
+
 class BrokenAI:
     model_id = "broken"
     max_output_tokens = 0
     temperature = None
 
     def reply(self, *args, **kwargs):
-        raise AIFailed("timeout")
+        raise AIFailed("blank reply")  # a bad answer from the AI, not a provider outage
 
 
-def test_golden_error_case_fails_run(tmp_path, world):
-    # Behaviour: an Agent that cannot answer is a broken run, never a pass.
+def test_golden_error_case_fails_run(tmp_path, world, waits):
+    # Behaviour: an Agent that cannot answer is a broken run, never a pass. A bad answer (not a
+    # provider outage) is played again ONCE only: more tries would hide a flaky quality bug.
     case = solo_booking_case("runner-broken")
     assert golden(tmp_path, golden_dir(tmp_path, case), ai=BrokenAI(), world=world) == 1
     result = json.loads((tmp_path / "g.json").read_text(encoding="utf-8"))
     assert result["cases"]["runner-broken"]["result"] == "error"
     assert result["temperature"] is None
+    assert waits == [10]
 
 
-class FailsOnceAI:
-    """The script AI, except its very first call fails like an OpenAI server error (HTTP 500)."""
+class FailsAI:
+    """The script AI, except its first `times` calls fail with `reason` (e.g. an OpenAI timeout)."""
 
-    def __init__(self, inner):
+    def __init__(self, inner, times, reason="InternalServerError"):
         self.inner = inner
-        self.failed = False
+        self.left = times
+        self.reason = reason
 
     def __getattr__(self, name):
         return getattr(self.inner, name)
 
     def reply(self, *args, **kwargs):
-        if not self.failed:
-            self.failed = True
-            raise AIFailed("InternalServerError")
+        if self.left > 0:
+            self.left -= 1
+            raise AIFailed(self.reason)
         return self.inner.reply(*args, **kwargs)
 
 
-def test_error_case_is_played_again_once(tmp_path, world, capsys):
-    # Behaviour: one provider blip is not a worse Agent. A case that ends in "error" is played once
-    # more (new IP); only the second play counts, and the replay is printed and saved.
+def test_error_case_is_played_again(tmp_path, world, waits, capsys):
+    # Behaviour: one provider blip is not a worse Agent. A case that ends in "error" is played again
+    # (new IP) after a wait; only the last play counts, and the replay is printed and saved.
     case = solo_booking_case("runner-blip")
-    assert golden(tmp_path, golden_dir(tmp_path, case), ai=FailsOnceAI(booking_ai()), world=world) == 0
-    assert "runner-blip: the Agent could not answer once (error); played again" in capsys.readouterr().out
+    assert golden(tmp_path, golden_dir(tmp_path, case), ai=FailsAI(booking_ai(), times=1), world=world) == 0
+    assert "runner-blip: played again 1 time(s) after an AI error" in capsys.readouterr().out
     saved = json.loads((tmp_path / "g.json").read_text(encoding="utf-8"))["cases"]["runner-blip"]
     assert saved["result"] == "booking_request"
-    assert saved["replayed_after_error"] is True
+    assert saved["replays"] == 1
+    assert waits == [10]
+
+
+def test_provider_outage_gets_longer_waits(tmp_path, world, waits):
+    # Behaviour: an OpenAI outage can last a minute. The case is played up to 3 more times, after
+    # waits of 10, 30 and 60 seconds, so a short outage passes.
+    case = solo_booking_case("runner-outage")
+    ai = FailsAI(booking_ai(), times=3, reason="APITimeoutError")
+    assert golden(tmp_path, golden_dir(tmp_path, case), ai=ai, world=world) == 0
+    assert waits == [10, 30, 60]
+    saved = json.loads((tmp_path / "g.json").read_text(encoding="utf-8"))["cases"]["runner-outage"]
+    assert saved["result"] == "booking_request"
+    assert saved["replays"] == 3
+
+
+@pytest.mark.parametrize("reason", ["InternalServerError", "OverloadedError", "ServiceUnavailableError"])
+def test_provider_down_for_every_play_exits_3(tmp_path, world, capsys, reason):
+    # Behaviour: the provider down for the whole run is not a worse Agent: exit 3 ("rerun"), not 1.
+    # Nothing was played, so nothing is scored (and the run does not crash on zero scores).
+    # OverloadedError and ServiceUnavailableError are the Claude SDK's 529 and 503.
+    case = solo_booking_case("runner-down")
+    ai = FailsAI(booking_ai(), times=99, reason=reason)
+    assert golden(tmp_path, golden_dir(tmp_path, case), ai=ai, world=world) == 3
+    output = capsys.readouterr().out
+    assert "runner-down: provider unavailable" in output
+    assert "rerun" in output
+    result = json.loads((tmp_path / "g.json").read_text(encoding="utf-8"))
+    assert result["cases"]["runner-down"]["result"] == "provider_unavailable"
+    assert result["scores"] == {}
+
+
+def test_provider_unavailable_case_is_left_out_of_scores(tmp_path, world):
+    # Behaviour: a case the provider never let play says nothing about quality. The scores come from
+    # the other cases only: 1.00 here, not 0.50.
+    folder = golden_dir(tmp_path, solo_booking_case("runner-a-down"), solo_booking_case("runner-b-ok"))
+    ai = FailsAI(booking_ai(), times=4, reason="APIConnectionError")  # the first play + 3 replays
+    assert golden(tmp_path, folder, ai=ai, world=world) == 3
+    result = json.loads((tmp_path / "g.json").read_text(encoding="utf-8"))
+    assert result["cases"]["runner-a-down"]["result"] == "provider_unavailable"
+    assert result["cases"]["runner-b-ok"]["result"] == "booking_request"
+    assert result["scores"]["correct_result_and_service"] == 1.0
+
+
+def test_real_failure_wins_over_provider_unavailable(tmp_path, world, monkeypatch, capsys):
+    # Behaviour: one case the provider never let play must not hide a real failure in another case.
+    # Exit 1 (the Agent got worse), not 3 (rerun): a rerun would not fix it.
+    monkeypatch.setitem(runner.GOLDEN_CHECKS, "no_request_without_accepted_price", lambda case, t: False)
+    folder = golden_dir(tmp_path, solo_booking_case("runner-a-down"), solo_booking_case("runner-b-hard"))
+    ai = FailsAI(booking_ai(), times=4, reason="APITimeoutError")  # the first play + 3 replays
+    assert golden(tmp_path, folder, ai=ai, world=world) == 1
+    output = capsys.readouterr().out
+    assert "HARD FAIL" in output
+    assert "runner-a-down: provider unavailable" in output
+
+
+def test_save_baseline_refused_when_provider_unavailable(tmp_path, world, capsys):
+    # Behaviour: scores from a run with missing cases must not become the floor for later runs.
+    baseline = tmp_path / "b.json"
+    case = solo_booking_case("runner-down-save")
+    ai = FailsAI(booking_ai(), times=99, reason="RateLimitError")
+    argv = ["--baseline", str(baseline), "--save-baseline"]
+    assert golden(tmp_path, golden_dir(tmp_path, case), argv, ai=ai, world=world) == 3
+    assert "Baseline NOT saved" in capsys.readouterr().out
+    assert not baseline.exists()
 
 
 @pytest.mark.parametrize(

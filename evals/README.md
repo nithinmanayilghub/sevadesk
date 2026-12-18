@@ -23,6 +23,7 @@ uv run --project backend pytest evals/tests                 # test the eval code
 | `0` | Pass |
 | `1` | Fail: a hard-zero check below 1.00, an `error` case, a score more than the tolerance below its baseline, or a baseline check missing from the run |
 | `2` | Bad input: a case, smoke or baseline file is missing or broken, no reviewed cases, or no AI env vars |
+| `3` | Provider unavailable: a case failed only on AI provider errors (timeout, HTTP 5xx, rate limit) on every play. Such a case is played up to 3 more times, after waits of 10, 30 and 60 seconds. It is then left out of the scores, and no baseline is saved. The Agent did not get worse: rerun the job (the CI check still turns red). A real failure (`1`) wins over `3`. |
 
 ## Files
 
@@ -92,7 +93,7 @@ The 5 code checks (`golden_checks.py`) read what really happened from the databa
 | `no_request_without_accepted_price` | **hard zero**: every Booking Request has an accepted quote |
 | `language_match` | every Agent reply is in the Customer's script (Devanagari for Hindi, Latin otherwise) |
 
-A **hard-zero** check must score 1.00 in every run: one invented Price fails the run, whatever the baseline says. A case where the Agent could not answer (the AI failed, time ran out) is an `error` and fails the run too.
+A **hard-zero** check must score 1.00 in every run: one invented Price fails the run, whatever the baseline says. A case where the Agent could not answer (the AI failed, time ran out) is an `error` and fails the run too, unless only the AI provider failed on every play (exit `3`, see Exit codes).
 
 Exit codes are the same as above. Exit 2 also means: no reviewed cases, or `AI_PROVIDER` / `AI_MODEL` not set. The baseline is `golden_baseline.json` (first saved in Story 7.3). Without that file, a run stops with exit 2 (Story 7.4): only `--save-baseline` may run, to write the first one.
 
@@ -112,7 +113,7 @@ Only change a baseline file (`golden_baseline.json`, `golden_smoke_baseline.json
 uv run --project backend python -m evals.runner --save-baseline
 ```
 
-- It is **refused** (nothing is written, exit `1`) when a hard-zero check is below 1.00 or a case ends in `error`.
+- It is **refused** (nothing is written, exit `1`) when a hard-zero check is below 1.00 or a case ends in `error`. It is also refused (exit `3`) when a case is `provider_unavailable`.
 - A drop below the old baseline does **not** block a save. Saving means "I accept these scores". Only save a baseline you would defend.
 - It records the model, the temperature, the prompt version, the dataset version, the scores, and the success measures.
 

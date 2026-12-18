@@ -375,7 +375,7 @@ flowchart LR
     subgraph Run["runner.py"]
         PLAY["play_case<br/>receive_message → reply.answer (real Agent loop)"] --> TR[Transcript from the DB]
         TR --> CHK["5 code checks<br/>2 hard zero"]
-        CHK --> CMP["compare to baseline<br/>hard zero: 1.00 every run<br/>others: drop ≤ 0.15<br/>error: played once more"]
+        CHK --> CMP["compare to baseline<br/>hard zero: 1.00 every run<br/>others: drop ≤ 0.15<br/>error: played once more<br/>provider down: 3 more plays (waits), then exit 3"]
     end
     GOLD -->|nightly / on demand: eval-full.yml| PLAY
     SMOKE -->|every same-repo PR: ci.yml, x2| PLAY
@@ -399,7 +399,7 @@ flowchart LR
 | Play | `evals/play.py` | each case runs the same Agent code production runs, not a copy |
 | 5 code checks | `evals/golden_checks.py` | an invented Price or Slot, or a request without an accepted Price, is a hard zero |
 | Baselines | `golden_baseline.json`, `golden_smoke_baseline.json` | each names its case set and version; a hard-zero failure can never be saved |
-| Merge gate | `.github/workflows/ci.yml`, `evals/scoring.py` | a same-repo PR that makes the Agent worse cannot merge: a hard-zero failure, a drop of more than 0.15, or an `error` that repeats when the case is played once more; the key reaches only one step |
+| Merge gate | `.github/workflows/ci.yml`, `evals/scoring.py` | a same-repo PR that makes the Agent worse cannot merge: a hard-zero failure, a drop of more than 0.15, or an `error` that repeats when the case is played once more (a provider outage gets 3 more plays, then exit 3: rerun); the key reaches only one step |
 | Failed-case chats | `evals/runner.py`, CI artifact `eval-smoke-result` (`eval-full-result` nightly) | every case's real chat is kept 14 days, pass or fail, so a red gate can be read line by line |
 | Nightly full set | `.github/workflows/eval-full.yml` | all 30 cases run every night or on demand |
 | Local judge + budget | `evals/judge.py`, `evals/budget.py` | tone and other soft qualities are graded through our own AI port, and the run stops at the budget |

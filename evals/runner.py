@@ -5,7 +5,11 @@
 #   - a hard-zero check below 1.00 (an invented Price or time, a request without an accepted Price);
 #   - any other check more than scoring.TOLERANCE below its baseline;
 #   - any case where the Agent could not answer ("error") twice: an error is played once more.
-# Exit codes: 0 = pass, 1 = a failure above, 2 = bad input (a file missing or broken, no cases, no AI env).
+# A case that fails ONLY on provider errors (timeout, HTTP 5xx: PROVIDER_ERRORS) is played up to 3
+# more times, after waits (REPLAY_WAITS). If it fails like that on every play, it is
+# "provider_unavailable": left out of the scores, and the run exits 3 ("rerun"), not 1 (#124).
+# Exit codes: 0 = pass, 1 = a failure above, 2 = bad input (a file missing or broken, no cases, no AI env),
+# 3 = the AI provider was unavailable for some cases (and no failure above).
 # It needs Docker and AI_PROVIDER / AI_MODEL (and the provider's key) in the env.
 import argparse
 import json
@@ -13,9 +17,10 @@ import logging
 import os
 from contextlib import nullcontext
 from pathlib import Path
+from time import sleep
 
 from app.core.telemetry import setup_logging
-from app.modules.agent.ai import AIConfigError, AIModel, get_ai
+from app.modules.agent.ai import AIConfigError, AIFailed, AIModel, get_ai
 from app.modules.agent.prompts import REPLY_PROMPT
 from evals.eval_world import World, eval_world
 from evals.golden import GOLDEN_DIR, SMOKE_FILE, BadCase, GoldenCase, dataset_version, reviewed_cases, smoke_cases
@@ -35,6 +40,29 @@ GOLDEN_NAME_WIDTH = 35  # column width for check names in the printed table
 # Each smoke case is played this many times (AR-18). The AI does not answer the same way every run;
 # two runs show a flaky case, and a hard-zero failure in either run fails the whole run.
 SMOKE_REPEATS = 2
+
+# AIFailed reasons that mean the PROVIDER failed (the class name of the OpenAI or Anthropic SDK
+# error), not the Agent: a timeout, a dropped connection, an HTTP 5xx (Anthropic has its own 503,
+# 504 and 529 classes), a rate limit. Other reasons ("blank reply", "bad tool arguments", "length")
+# are a bad answer: a real quality problem.
+PROVIDER_ERRORS = frozenset(
+    {
+        "APITimeoutError",
+        "APIConnectionError",
+        "InternalServerError",
+        "RateLimitError",
+        "ServiceUnavailableError",
+        "DeadlineExceededError",
+        "OverloadedError",
+    }
+)
+
+# Waits (seconds) before each replay of a failed case. An OpenAI outage often lasts a minute:
+# replaying at once (the old way) hit the same outage, and the gate failed on unchanged code (#124).
+REPLAY_WAITS = (10, 30, 60)
+# How many times a failed case is played again, by its result. A provider outage gets every wait.
+# A bad answer gets one more try only: with more tries, a flaky quality bug would pass unseen.
+MAX_REPLAYS = {"provider_unavailable": len(REPLAY_WAITS), "error": 1}
 
 
 class BadInput(Exception):
@@ -81,17 +109,46 @@ def run_golden(
             key = case.id if repeats == 1 else f"{case.id}#{n}"
             # Every play gets its own index, so its own visitor IP: the open-request limit per IP
             # never mixes two runs of the same case.
-            transcript = play_case(world, case, ai, (n - 1) * len(cases) + i)
-            checks[key], outcomes[key] = _check(case, transcript)
-            # An "error" (the AI call failed, e.g. an OpenAI server error) is often a provider blip,
-            # not a worse Agent. Play it ONCE more; only the second play counts. An error that
-            # repeats still fails the run.
-            if outcomes[key]["result"] == "error":
-                transcript = play_case(world, case, ai, next_replay_index)
+            checks[key], outcomes[key] = _play(world, case, ai, (n - 1) * len(cases) + i)
+            # A failed play may be a blip, not a worse Agent. Wait, then play it again (MAX_REPLAYS
+            # says how many times); only the last play counts.
+            replays = 0
+            while replays < MAX_REPLAYS.get(outcomes[key]["result"], 0):
+                sleep(REPLAY_WAITS[replays])
+                checks[key], outcomes[key] = _play(world, case, ai, next_replay_index)
                 next_replay_index += 1
-                checks[key], outcomes[key] = _check(case, transcript)
-                outcomes[key]["replayed_after_error"] = True
+                replays += 1
+            outcomes[key]["replays"] = replays
     return checks, outcomes
+
+
+class _FailureLog:
+    """The AI, passed through unchanged, but every AIFailed reason it raises is noted in `reasons`.
+    It is the innermost layer: the agent's metering and tracing wrap it, so it sees the raw error."""
+
+    def __init__(self, ai: AIModel):
+        self._ai = ai
+        self.reasons: list[str] = []
+
+    def __getattr__(self, name: str):
+        return getattr(self._ai, name)  # model_id, temperature, ...: the real AI's
+
+    def reply(self, *args, **kwargs):
+        try:
+            return self._ai.reply(*args, **kwargs)
+        except AIFailed as error:
+            self.reasons.append(str(error))
+            raise
+
+
+def _play(world: World, case: GoldenCase, ai: AIModel, index: int) -> tuple[dict[str, bool], dict]:
+    """Play the case once and check it. An "error" caused ONLY by provider errors gets the result
+    "provider_unavailable": it says nothing about the Agent's quality (#124)."""
+    log = _FailureLog(ai)
+    checks, outcome = _check(case, play_case(world, case, log, index))
+    if outcome["result"] == "error" and log.reasons and set(log.reasons) <= PROVIDER_ERRORS:
+        outcome["result"] = "provider_unavailable"
+    return checks, outcome
 
 
 def _check(case: GoldenCase, transcript: Transcript) -> tuple[dict[str, bool], dict]:
@@ -185,14 +242,23 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
             return 2
         checks, outcomes = run_golden(cases, running, ai, repeats)
 
-    # 4. Score and compare. Hard zero first: no baseline can excuse it.
-    scores = score_checks(list(checks.values()))
+    # 4. Score and compare, on the cases that really played: a case the provider never let play
+    # says nothing about quality, so it must not look like a drop (#124). Hard zero first: no
+    # baseline can excuse it.
+    unavailable = [case_id for case_id, o in outcomes.items() if o["result"] == "provider_unavailable"]
+    played = {case_id: result for case_id, result in checks.items() if case_id not in unavailable}
     baseline_scores = baseline["scores"]
-    hard_failures = hard_zero_failures(scores, HARD_ZERO_CHECKS)
+    scores: dict[str, float] = {}
+    hard_failures: list[str] = []
+    drops: list[str] = []
+    if played:  # with zero cases played there is nothing to score (exit 3 below)
+        scores = score_checks(list(played.values()))
+        hard_failures = hard_zero_failures(scores, HARD_ZERO_CHECKS)
+        drops = compare_to_baseline(scores, baseline_scores)
     errors = [
         f"{case_id}: the Agent could not answer (error)" for case_id, o in outcomes.items() if o["result"] == "error"
     ]
-    failures = hard_failures + compare_to_baseline(scores, baseline_scores) + errors
+    failures = hard_failures + drops + errors
 
     version = dataset_version(cases)
     # The cases changed since the baseline was saved: its scores may not fit them any more.
@@ -207,21 +273,21 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
         f"temperature {temperature}, prompt {REPLY_PROMPT.version}"
     )
     for case_id, o in outcomes.items():
-        if o.get("replayed_after_error"):
-            print(f"{case_id}: the Agent could not answer once (error); played again")
+        if o["replays"]:
+            print(f"{case_id}: played again {o['replays']} time(s) after an AI error")
     for name, score in scores.items():
         base = baseline_scores.get(name)
         base_text = f"(baseline {base:.2f})" if base is not None else "(no baseline)"
         print(f"  {name:<{GOLDEN_NAME_WIDTH}}{score:.2f}  {base_text}")
-        failed = [case_id for case_id, result in checks.items() if not result[name]]
+        failed = [case_id for case_id, result in played.items() if not result[name]]
         if failed:
             print(f"      failed: {', '.join(failed)}")
     # The PRD targets (Story 7.3): shown, never a gate. Only for the full set: they measure the whole
     # Golden Dataset, so a 10-case smoke score would be a misleading number.
     measures = None
     if not args.smoke:
-        counts = [(o["replies_in_language"], o["replies"]) for o in outcomes.values()]
-        measures = success_measures(cases, checks, counts)
+        counts = [(o["replies_in_language"], o["replies"]) for case_id, o in outcomes.items() if case_id in played]
+        measures = success_measures([case for case in cases if case.id in played], played, counts)
         for sm, label in (("SM-2", "correct bookings"), ("SM-5", "language match")):
             print(_measure_line(f"{sm} {label}", measures[sm]))
     for case_id, outcome in outcomes.items():
@@ -230,7 +296,15 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
             print(f"{case_id}: missed taps at messages {positions}")
     for failure in failures:
         print(failure)
-    print("FAIL" if failures else "PASS")
+    for case_id in unavailable:
+        print(f"{case_id}: provider unavailable (AI provider errors on every play; not scored)")
+    if failures:
+        print("FAIL")
+    elif unavailable:
+        # Exit 3, not 1: the Agent did not get worse, the provider was down. Rerun the job.
+        print(f"PROVIDER UNAVAILABLE for {len(unavailable)} case(s): rerun the eval")
+    else:
+        print("PASS")
 
     # 5. Save: which prompt, model, temperature and dataset made these scores (AR-17).
     result = {
@@ -245,13 +319,20 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
         "success_measures": measures,
         "cases": {case_id: {"checks": checks[case_id], **outcomes[case_id]} for case_id in checks},
         "failures": failures,
-        "passed": not failures,
+        "provider_unavailable": unavailable,
+        "passed": not failures and not unavailable,
     }
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
-    if args.save_baseline:
+    # Exit codes: 1 = the Agent got worse (wins over 3: a real drop is known); 3 = provider down.
+    if args.save_baseline and not unavailable:
         return _save_baseline(baseline_path, result, blocked_by=hard_failures + errors)
-    return 1 if failures else 0
+    if args.save_baseline:
+        # Scores with cases missing must not become the floor for later runs.
+        print("Baseline NOT saved: some cases were not played (provider unavailable)")
+    if failures:
+        return 1
+    return 3 if unavailable else 0
 
 
 def _save_baseline(path: Path, result: dict, blocked_by: list[str]) -> int:
