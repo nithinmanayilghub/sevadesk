@@ -5,18 +5,20 @@
 # agent_chat.start_new_booking clears the job details (problem, Service), keeps the person's
 # details (name, phone, address), and sets conversations.booking_round_started_at. Bookings and
 # quotes made before that marker no longer count for the chat.
+import logging
 from datetime import timedelta
 
 import pytest
 from sqlalchemy.orm import Session
 from tests.integration.booking_helpers import fixed_clock, owner_actor  # noqa: F401
-from tests.integration.test_agent_price import quotes
-from tests.integration.test_agent_reply import save_all_details
+from tests.integration.test_agent_price import newest, quotes
+from tests.integration.test_agent_reply import RecordingAI, save_all_details, turn_lines
 from tests.integration.test_agent_slots import at_slot, bookings_of, tap
 from tests.integration.test_inbox_reply import take_over
 
 from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
+from app.modules.agent.ai import ToolCall
 from app.modules.agent.context import read_flow
 from app.modules.agent.flow import BookingFlow
 from app.modules.bookings import service as bookings_service
@@ -148,3 +150,55 @@ def test_old_round_accepted_quote_is_ignored(chat):
         assert bookings_service.current_quote(session, chat.conversation_id, old.service_id, since=since) is None
         fresh = bookings_service.quote_price(session, chat.conversation_id, old.service_id, since=since)
     assert fresh.quote_id != old.id and not fresh.accepted
+
+
+# ---------------------------------------------------------------- Task 4: the tool in a turn
+NEW_BOOKING = ToolCall("c1", "start_new_booking", {})
+
+
+def test_turn_starts_a_second_booking(chat, caplog):
+    # Behaviour (the bug in #125): after a confirmed Booking, a new job no longer hands off.
+    # The AI calls start_new_booking; the reply asks for the Service again, with its chips.
+    booked(chat)
+    chat.send("I also need my AC fixed")
+    ai = RecordingAI(script=[NEW_BOOKING])
+    with caplog.at_level(logging.INFO):
+        chat.answer(newest(chat).seq, ai)
+    line = turn_lines(caplog)[-1]
+    assert (line.step_before, line.step_after, line.tool, line.outcome) == (
+        "sent",
+        "collect",
+        "start_new_booking",
+        "replied",
+    )
+    assert "start_new_booking" in ai.offered[0]
+    reply = newest(chat)
+    assert reply.author_type == "agent" and [chip["type"] for chip in reply.actions] == ["service"]
+    assert conversation_row(chat).state == "agent"
+
+
+def test_declined_chat_at_price_offers_new_booking(chat, caplog):
+    # Behaviour: a declined Request puts the chat back at price (a new quote for the same job);
+    # the AI may still start a booking for a different job there.
+    booked(chat, close="decline")
+    chat.send("Something else")
+    ai = RecordingAI()
+    with caplog.at_level(logging.INFO):
+        chat.answer(newest(chat).seq, ai)
+    assert turn_lines(caplog)[-1].step_before == "price"
+    assert "start_new_booking" in ai.offered[0]
+
+
+def test_new_round_same_service_gets_a_fresh_quote(chat, caplog):
+    # Behaviour: the second job may be the SAME Service. It gets a new quote and shows the Price
+    # again: the first job's quote is never reused.
+    booking = booked(chat)
+    new_round(chat)
+    chat.send("Same thing again please")
+    save = ToolCall("c1", "save_booking_details", {"problem": "Fan noise again", "service_id": str(booking.service_id)})
+    with caplog.at_level(logging.INFO):
+        chat.answer(newest(chat).seq, RecordingAI(script=[save]))
+    assert turn_lines(caplog)[-1].step_after == "price"
+    newest_quote = quotes(chat)[-1]
+    assert newest_quote.id != booking.quote_id and newest_quote.accepted_at is None
+    assert newest(chat).actions[0]["type"] == "price"

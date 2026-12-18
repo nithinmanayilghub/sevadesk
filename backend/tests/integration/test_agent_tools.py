@@ -8,6 +8,7 @@ import uuid
 import pytest
 from sqlalchemy.orm import Session
 from tests.integration.booking_helpers import fixed_clock, make_shop
+from tests.integration.test_agent_reply import save_all_details
 from tests.integration.test_inbox_list import new_chat
 
 from app.core.db import get_engine
@@ -34,8 +35,8 @@ def call(business_id: uuid.UUID, chat: uuid.UUID, tool: str, **arguments):
     return run(business_id, chat, tool, **arguments).step
 
 
-def test_two_tools_are_defined():
-    assert [tool.name for tool in TOOLS] == ["save_booking_details", "hand_off"]
+def test_three_tools_are_defined():
+    assert [tool.name for tool in TOOLS] == ["save_booking_details", "start_new_booking", "hand_off"]
 
 
 def test_hand_off_requires_a_known_reason():
@@ -129,3 +130,14 @@ def test_hand_off_is_not_run_as_a_tool(sign_up_owner):
     step = call(business_id, new_chat(business_id), "hand_off")
     assert step.is_error
     assert json.loads(step.result) == {"error": "unknown tool"}
+
+
+def test_start_new_booking_not_allowed_at_collect(chat):
+    # Behaviour (issue #125): the tool runs only when the flow offers it (a closed Booking).
+    chat.send("Hi")
+    save_all_details(chat)
+    outcome = run(chat.business_id, chat.conversation_id, "start_new_booking")
+    assert outcome.step.is_error and json.loads(outcome.step.result) == {"error": "tool not allowed now"}
+    assert not outcome.new_round
+    with Session(get_engine()) as session:
+        assert session.get_one(Conversation, chat.conversation_id).problem == "Fan noise"

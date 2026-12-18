@@ -146,9 +146,11 @@ def run_turn(
     # call, since its reply would be dropped and it costs money.
     outcome = run_tool(conversation_id, acted.tool_call, flow.allowed_tools)
 
-    # The flow again, from the save's real result (nothing saved: the flow stays as it was). A save
+    # The flow again, from the tool's real result (nothing saved: the flow stays as it was). A save
     # that completed the details reaches price: code makes the quote now, so this reply has the chips.
-    flow = settle_tap(conversation_id, flow.after_save(outcome.missing), None).flow
+    # A new booking round (issue #125) forgets the old Booking and quote: back to collect.
+    after = flow.new_round(outcome.missing or []) if outcome.new_round else flow.after_save(outcome.missing)
+    flow = settle_tap(conversation_id, after, None).flow
     record.step_after = flow.step
 
     # AI call 2: speak, tools off.
