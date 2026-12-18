@@ -1,8 +1,7 @@
 # CI: runs on every pull request and every push to main.
-# Six jobs. They run side by side where they can (Story 8.4), so a run takes about half the time:
-#   lint -> e2e                    (the longest job; it needs no unit test result, so it starts early)
-#   lint -> test -> eval and build (side by side; images come only from code whose unit tests passed)
-#   deploy waits for build, eval AND e2e (main only), so nothing red ever deploys.
+# Six jobs run one after another, never side by side:
+#   lint -> test -> e2e -> eval -> build -> deploy (deploy: main only).
+# The free, same-every-run checks go first; eval (paid OpenAI calls) runs only when they are green.
 # AWS staging is a separate, hand-started workflow (aws-staging.yml).
 # If one job fails, the next ones do not run, and the PR cannot be merged.
 name: CI
@@ -136,14 +135,14 @@ jobs:
           npm run gen:api
           git diff --exit-code -- openapi.json src/api/schema.d.ts
 
-  # Job 3: the eval smoke set (Story 7.4, AR-18): 10 Golden cases on the REAL Agent, each played twice,
+  # Job 4 (after e2e): the eval smoke set (Story 7.4, AR-18): 10 Golden cases on the REAL Agent, each played twice,
   # scored by the 5 code checks only (the DeepEval judge never runs in CI). It blocks the merge on a
   # hard-zero failure (an invented Price or time), an error case, or a score more than the tolerance
   # below evals/golden_smoke_baseline.json. It needs the OpenAI key; the full 30-case set runs nightly
   # (eval-full.yml), not here.
   eval:
     name: eval
-    needs: test
+    needs: e2e
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -182,12 +181,12 @@ jobs:
         run: |
           echo "::warning::Eval smoke set not run: a fork PR gets no OpenAI key (a maintainer must re-run it from a branch in this repo), and a push to main was already checked by its PR."
 
-  # Job 3b (starts right after lint): the E2E journeys (Story 8.4, NFR-10): UJ-1, UJ-2, UJ-3 in real browsers (Chromium,
+  # Job 3 (after test): the E2E journeys (Story 8.4, NFR-10): UJ-1, UJ-2, UJ-3 in real browsers (Chromium,
   # WebKit, Firefox; phone and desktop width) against the real stack with FakeAI. Free and the same
   # every run: no AI key is used. A failed journey uploads the report with a step-by-step trace.
   e2e:
     name: e2e
-    needs: lint
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -231,12 +230,12 @@ jobs:
             infra/compose/compose.log
           retention-days: 14
 
-  # Job 4: build the Docker images for amd64 and arm64.
+  # Job 5 (after eval): build the Docker images for amd64 and arm64.
   # On a pull request the images are only built (a test). On a push to main
   # they are also pushed to ghcr.io. This is the only job allowed to write.
   build:
     name: build
-    needs: test
+    needs: eval
     runs-on: ubuntu-latest
     # Fork PRs always get a read-only token from GitHub. The login and push steps
     # run only on a push to main. A PR from a branch in this same repo does get a
@@ -277,12 +276,12 @@ jobs:
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,scope=frontend,mode=max
 
-  # Job 5: put this commit on the demo server. Only after a green build on main, never on a PR.
+  # Job 6: put this commit on the demo server. Only after a green build on main, never on a PR.
   # The server runs deploy.sh: pull -> migrate -> start. Then we check the public URL.
   # Main runs never overlap (see "concurrency" at the top), so two deploys never race.
   deploy:
     name: deploy
-    needs: [build, eval, e2e]
+    needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # The "demo" environment holds the SSH secrets; GitHub also lists each deploy there.

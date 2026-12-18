@@ -24,16 +24,16 @@ def test_ci_workflow_never_uses_pull_request_target():
     assert "pull_request_target" not in _text()
 
 
-# Behaviour (Story 8.4): jobs run side by side where they can, and deploy waits for ALL of them.
-# e2e (the longest job) starts right after lint; eval and build after test (images come only from
-# code whose unit tests passed). deploy needs build, eval and e2e, so nothing red ever deploys.
+# Behaviour (Story 8.4): the jobs run one after another, never side by side:
+# lint -> test -> e2e -> eval -> build -> deploy. A red job stops every job after it, and deploy
+# (main only) comes last, so nothing red ever deploys.
 def test_ci_jobs_run_in_order():
     assert "needs:" not in _job_block("lint")
     assert re.search(r"^    needs: lint$", _job_block("test"), re.M)
-    assert re.search(r"^    needs: lint$", _job_block("e2e"), re.M)
-    assert re.search(r"^    needs: test$", _job_block("eval"), re.M)
-    assert re.search(r"^    needs: test$", _job_block("build"), re.M)
-    assert re.search(r"^    needs: \[build, eval, e2e\]$", _job_block("deploy"), re.M)
+    assert re.search(r"^    needs: test$", _job_block("e2e"), re.M)
+    assert re.search(r"^    needs: e2e$", _job_block("eval"), re.M)
+    assert re.search(r"^    needs: eval$", _job_block("build"), re.M)
+    assert re.search(r"^    needs: build$", _job_block("deploy"), re.M)
 
 
 # Behaviour (Story 8.4): the E2E journeys run on the FakeAI stack, and a failure keeps the report

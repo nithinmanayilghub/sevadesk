@@ -78,7 +78,7 @@ Same idea with `stop valkey` and `/api/health` (503 naming `redis`).
 
 ## CI (checks on every pull request)
 
-GitHub Actions runs `.github/workflows/ci.yml` on every pull request to `main`, and again after each merge. Jobs run side by side where they can: `e2e` starts right after `lint`; `eval` and `build` start after `test`; `deploy` (main only) waits for `build`, `eval` and `e2e`. If a job fails, the jobs that wait for it do not run, and GitHub blocks the merge (all five checks are required).
+GitHub Actions runs `.github/workflows/ci.yml` on every pull request to `main`, and again after each merge. Jobs run one after another: `lint` → `test` → `e2e` → `eval` → `build` → `deploy` (main only). If a job fails, the jobs after it do not run, and GitHub blocks the merge (all five checks are required).
 
 | Job | What it checks | Run it yourself (WSL, repo root) |
 |---|---|---|
