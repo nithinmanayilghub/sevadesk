@@ -2,7 +2,7 @@
 # No NAT gateway (it costs about $1/day): the containers get public IPs and reach GHCR directly.
 #
 # Security groups are firewalls around resources. Who may talk to whom:
-#   internet --80--> ALB --3000/8000--> tasks (containers) --5432/6379--> data (RDS, Valkey)
+#   CloudFront --80--> ALB --3000/8000--> tasks (containers) --5432/6379--> data (RDS, Valkey)
 
 data "aws_availability_zones" "available" {
   state = "available"
@@ -51,17 +51,27 @@ resource "aws_route_table_association" "public" {
 # --- Security group: the load balancer ---
 resource "aws_security_group" "alb" {
   name        = "sevadesk-staging-alb"
-  description = "SevaDesk staging ALB: HTTP from the internet"
+  description = "SevaDesk staging ALB: HTTP from CloudFront only"
   vpc_id      = aws_vpc.main.id
 }
 
-resource "aws_vpc_security_group_ingress_rule" "alb_http_from_internet" {
+# CloudFront's own addresses, as a list AWS keeps up to date (Story 8.5).
+# It counts as about 55 rules toward the 60-rule limit of a security group.
+data "aws_ec2_managed_prefix_list" "cloudfront" {
+  name = "com.amazonaws.global.cloudfront.origin-facing"
+}
+
+# Only CloudFront may reach the ALB. A direct http://<alb> call would skip HTTPS, and could also
+# fake X-Forwarded-For (core/client_ip.py trusts the last two values on AWS).
+# Accepted risk: the list holds ALL CloudFront servers, so another AWS customer's distribution
+# could reach the ALB too. Browser cookies stay bound to our domain, so this gives no log-in.
+resource "aws_vpc_security_group_ingress_rule" "alb_http_from_cloudfront" {
   security_group_id = aws_security_group.alb.id
-  description       = "HTTP from anywhere"
+  description       = "HTTP from CloudFront only"
   ip_protocol       = "tcp"
   from_port         = 80
   to_port           = 80
-  cidr_ipv4         = "0.0.0.0/0"
+  prefix_list_id    = data.aws_ec2_managed_prefix_list.cloudfront.id
 }
 
 resource "aws_vpc_security_group_egress_rule" "alb_to_anywhere" {

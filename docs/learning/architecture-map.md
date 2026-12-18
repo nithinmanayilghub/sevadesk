@@ -1,4 +1,4 @@
-# SevaDesk architecture map (end of Epic 6, after Story 6.9)
+# SevaDesk architecture map (end of Epic 8, after Story 8.5)
 
 Epic 1 built the **skeleton**: every part exists and talks to the others, but the app only says
 "Namaste". Epics 2+ put real features into this skeleton.
@@ -31,10 +31,11 @@ flowchart LR
 |---|---|---|---|---|
 | Laptop | `docker compose up` (infra/compose) | container | Caddy, local | $0 |
 | Demo (DigitalOcean droplet) | CI after every merge to main (infra/demo) | Neon (cloud) | Caddy + sslip.io | $12/month |
-| AWS staging | `deploy.sh` / approved workflow (infra/terraform) | RDS | none (HTTP via ALB) | cents per hour, then `destroy.sh` |
+| AWS staging (interview) | `deploy.sh` / approved workflow (infra/terraform) | RDS | CloudFront (`*.cloudfront.net`) | cents per hour, then `destroy.sh` |
 
-On AWS the parts change names but keep their jobs: **ALB** = Caddy, **ECS Fargate** = the three
-containers, **RDS** = Postgres, **ElastiCache** = Valkey, **Secrets Manager** holds `DATABASE_URL`.
+On AWS the parts change names but keep their jobs: **CloudFront + ALB** = Caddy (CloudFront adds HTTPS,
+the ALB routes `/api/*`), **ECS Fargate** = the three containers, **RDS** = Postgres, **ElastiCache** =
+Valkey, **Secrets Manager** holds `DATABASE_URL` (and the OpenAI key in interview mode).
 
 ## 3. How code reaches the world (delivery)
 
@@ -406,3 +407,39 @@ flowchart LR
 Epic 7 in one line: a person-approved set of real conversations replays through the real Agent,
 code checks score each one against a saved baseline, CI blocks a PR that makes the Agent worse,
 and a local AI judge grades tone within a fixed budget.
+
+## 14. Epic 8 complete: a portfolio you can show (Stories 8.1–8.5)
+
+```mermaid
+flowchart LR
+    V([Visitor]) -->|landing page| L[Landing page<br/>Story 8.3]
+    L -->|demo Chat Page link| CP[Chat Page]
+    L -->|Demo log-in| APP[App: Dashboard 8.1, Inbox, Calendar]
+    SEED["demo reset<br/>Story 8.2"] -->|fresh demo Businesses| DB[(Postgres)]
+    CP --> DB
+    APP --> DB
+
+    subgraph AWS["AWS interview run (Story 8.5)"]
+        CF[CloudFront<br/>HTTPS, no cache] -->|"HTTP, CloudFront IPs only"| ALB[ALB]
+        ALB -->|"/api/*"| BE[Backend]
+        ALB -->|else| FE[Frontend]
+        TASK["one-off ECS task<br/>demo reset"] --> RDS[(RDS)]
+        BE --> RDS
+        WK["Worker<br/>fake or OpenAI"] --> RDS
+    end
+
+    E2E["Playwright E2E<br/>Story 8.4: 3 journeys x 6 browsers"] -->|"E2E_BASE_URL"| CF
+    E2E -->|"https://localhost"| LOCAL[Local E2E stack, FakeAI]
+```
+
+| Part | Lives in | What it guarantees |
+|---|---|---|
+| Dashboard | `frontend/src/components/Dashboard.tsx` | today at a glance for the Owner (8.1) |
+| Demo seed + Demo log-in | `backend/app/modules/demo/` | fresh, fake demo Businesses; a no-password log-in only where `APP_ENV` is local, dev or demo (8.2) |
+| Landing page | `frontend/src/app/page.tsx` | a small, fast page that links to the live demo (8.3) |
+| E2E journeys | `frontend/e2e/` | UJ-1..3 in real browsers block a broken merge (8.4) |
+| AWS interview run | `infra/terraform/` | HTTPS, demo mode, real Agent, then nothing billable left (8.5) |
+
+Epic 8 in one line: a visitor lands on a fast page, tries the real product with fake data, the
+journeys are tested in real browsers, and the whole app can stand up on AWS for one interview and
+vanish again.

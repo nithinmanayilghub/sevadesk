@@ -47,6 +47,9 @@ ask ec2 describe-nat-gateways --filter Name=tag:Project,Values=sevadesk Name=sta
   --query "NatGateways[].NatGatewayId"
 ask ec2 describe-addresses --filters Name=tag:Project,Values=sevadesk \
   --query "Addresses[].AllocationId"
+# The HTTPS front door (Story 8.5). CloudFront is global; --region is ignored for it.
+ask cloudfront list-distributions \
+  --query "DistributionList.Items[?Comment=='sevadesk-staging'].Id"
 # Log storage costs a little; destroy deletes the group.
 ask logs describe-log-groups --log-group-name-prefix /ecs/sevadesk-staging \
   --query "logGroups[].logGroupName"

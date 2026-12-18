@@ -17,7 +17,9 @@ cd "$(dirname "$0")"
 terraform -chdir=staging init -input=false -backend-config=bucket="$TF_STATE_BUCKET"
 
 # image_tag is required by the config but not used to delete anything, so any value works.
-terraform -chdir=staging destroy -auto-approve -input=false -var image_tag=destroy
+# ai_provider=fake and an empty key: destroy never needs the OpenAI key. A -var beats an exported
+# TF_VAR_*, so a TF_VAR_ai_provider=openai left in the shell cannot block the destroy.
+terraform -chdir=staging destroy -auto-approve -input=false -var image_tag=destroy -var ai_provider=fake -var openai_api_key=
 
 # The proof. Its exit code (0 clean, 1 leftovers) becomes this script's exit code.
 exec ./check-clean.sh

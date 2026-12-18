@@ -5,6 +5,9 @@ from pathlib import Path
 # backend/tests/unit/<this file> -> parents[3] is the repo root.
 WORKFLOW = Path(__file__).resolve().parents[3] / ".github" / "workflows" / "ci.yml"
 PUSH_CONDITION = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+# Story 8.5: images are also pushed by a run started by hand ("Run workflow", any branch), so a
+# branch can be tried on AWS before merge. Only people with write access can start one.
+PUBLISH_CONDITION = f"({PUSH_CONDITION}) || github.event_name == 'workflow_dispatch'"
 
 
 def _text() -> str:
@@ -57,8 +60,8 @@ def test_ci_only_build_on_main_can_write_packages():
         assert "packages: write" not in _job_block(job)
     build = _job_block("build")
     assert "packages: write" in build
-    assert build.count(f"push: ${{{{ {PUSH_CONDITION} }}}}") == 2
-    assert f"if: {PUSH_CONDITION}" in build  # the ghcr.io login step
+    assert build.count(f"push: ${{{{ {PUBLISH_CONDITION} }}}}") == 2
+    assert f"if: {PUBLISH_CONDITION}" in build  # the ghcr.io login step
 
 
 # Behaviour: every setup-uv step pins Python 3.14 with a real input (not an ignored one).
@@ -132,3 +135,12 @@ def test_ci_keeps_the_eval_result_even_on_failure():
     assert "if: always() && github.event_name == 'pull_request'" in upload
     assert "head.repo.full_name == github.repository" in upload
     assert "path: evals/results/golden_smoke.json" in upload
+
+
+# Behaviour (Story 8.5): CI can be started by hand on a branch. That run checks lint, test and e2e
+# (the eval smoke set runs only on PRs), then pushes the branch's images. It never deploys the demo.
+def test_ci_can_build_a_branch_by_hand():
+    on_part = _text().split("\non:\n", 1)[1].split("\n\n", 1)[0]
+    assert re.search(r"^  workflow_dispatch:", on_part, re.M)
+    assert f"if: {PUSH_CONDITION}\n" in _job_block("deploy")
+    assert "workflow_dispatch" not in _job_block("deploy")

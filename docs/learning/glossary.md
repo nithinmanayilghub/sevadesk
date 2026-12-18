@@ -108,7 +108,7 @@ Plain-word meanings. Newest terms at the bottom.
 - **Origin header** - A header the browser adds to a request. It names the site that started the request. A page cannot change it.
 - **Rate limit** - A cap on how many tries one key (an account, an IP) gets in a time window. After the cap: a fixed lock (429).
 - **Race condition** - A bug that appears only when two things run at the same moment, for example 10 log-in tries that all read a count of 0.
-- **X-Forwarded-For** - A header a proxy adds with the client's IP. Only the last value (written by our own proxy) can be trusted.
+- **X-Forwarded-For** - A header where each proxy appends the address it got the request from. Count from the right, one value per proxy we own (`TRUSTED_PROXY_HOPS`: 1 locally, 2 on AWS). Values further left may be fake.
 - **User enumeration** - Finding out which emails have accounts from different replies or reply times. We give the same reply and do the same work for both.
 - **NFKC** - A Unicode rule that turns characters typed different ways (like "é") into one form, so the same password always matches.
 - **Back-forward cache (bfcache)** - A frozen copy of a page that the browser shows on Back without loading it again. The `pageshow` event with `persisted: true` tells the page it was restored.
@@ -363,3 +363,13 @@ Plain-word meanings. Newest terms at the bottom.
 - **Trace (Playwright)** - A recording of a test run: every step, a screenshot, and every network call. It shows where and why a test failed.
 - **Hydration** - React takes over HTML that the server already sent. Before that, the page is visible but React does not see what you type.
 - **Draft PR** - A pull request marked "not finished". GitHub never lets you merge a draft; "Ready for review" ends the draft.
+- **CloudFront** - AWS's CDN (servers around the world that sit in front of a site). We use it only for its free HTTPS address `https://<id>.cloudfront.net`; it caches nothing.
+- **Origin (CloudFront)** - The server CloudFront passes requests to. Ours is the load balancer. Not the same as the browser's `Origin` header.
+- **Managed policy (CloudFront)** - A ready-made AWS setting with a fixed ID, the same in every account. `Managed-AllViewer` forwards everything from the visitor; `Managed-CachingDisabled` caches nothing.
+- **Prefix list** - A named list of IP ranges that AWS keeps up to date. `com.amazonaws.global.cloudfront.origin-facing` = all CloudFront servers. A security group rule can allow a whole list.
+- **Trusted proxy hops** - How many of our own proxies stand in front of the backend. It tells `client_ip` which `X-Forwarded-For` value is the real visitor.
+- **Ephemeral environment** - A full copy of the app that you build for a short time (an interview), then destroy, so it costs almost nothing.
+- **One-off task (ECS run-task)** - A container that ECS starts for one job (our demo seed), which then stops. You read its exit code to know if it worked.
+- **Exit code** - The number a program returns when it ends. `0` = success; anything else = failure. AWS shows `None` when the container never ran.
+- **Sensitive variable (Terraform)** - A variable Terraform never prints in its output, for example the OpenAI key. It is still stored in the state file, so the state must be private.
+- **Least privilege** - Give each person or program only the rights its job needs, and nothing it could use to grow its own rights.

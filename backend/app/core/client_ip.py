@@ -1,21 +1,27 @@
 # The client's IP address, for rate limits (story 2.2, D5, AD-6).
 #
-# Requests reach the backend only through one proxy: Caddy (local, demo) or the AWS ALB.
-# The proxy writes the real client IP as the LAST value of X-Forwarded-For.
-# Caddy replaces any header the client sent; the ALB appends to it. Either way the
-# rightmost value comes from the proxy, and values before it may be fake.
+# Each proxy in front of the backend APPENDS the address it got the request from to
+# X-Forwarded-For. Values the client wrote itself come first and may be fake.
+#   Local / demo: 1 proxy (Caddy)       "fake?, client"            -> the last value
+#   AWS:          2 proxies (story 8.5) "fake?, client, cloudfront" -> the 2nd from the right
+# (CloudFront appends the visitor; the ALB then appends CloudFront's edge address.)
+# TRUSTED_PROXY_HOPS says how many proxies there are; we count that many values from the right.
 import hashlib
 import ipaddress
 
 from starlette.requests import Request
+
+from app.core.settings import get_settings
 
 
 def client_ip(request: Request) -> str:
     forwarded = request.headers.get("x-forwarded-for", "")
     values = [value.strip() for value in forwarded.split(",") if value.strip()]
     if values:
+        # Fewer values than proxies: take the leftmost one there is (it was still added by a proxy).
+        index = max(0, len(values) - get_settings().trusted_proxy_hops)
         try:
-            ip = ipaddress.ip_address(values[-1])
+            ip = ipaddress.ip_address(values[index])
         except ValueError:
             ip = None  # not an IP: ignore the header
         if ip is not None:

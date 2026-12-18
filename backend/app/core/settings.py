@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     app_version: str = "dev"
     # Where this runs: local | dev | staging | demo. Unset counts as "not local/dev" (fail closed).
     app_env: str | None = None
+    # How many proxies stand in front of the backend (story 8.5). Each one appends an IP to
+    # X-Forwarded-For. 1 = Caddy (local, demo). 2 = CloudFront + ALB (AWS). core/client_ip.py.
+    trusted_proxy_hops: PositiveInt = 1
     # The AI (story 6.1, AD-11): which adapter and the exact model id (AR-24). Only the worker
     # needs them; it checks them at start (agent.ai.get_ai), so the API runs without them.
     ai_provider: Literal["claude", "openai", "groq", "fake"] | None = None
