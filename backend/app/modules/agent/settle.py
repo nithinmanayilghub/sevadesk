@@ -88,7 +88,8 @@ def _accept(conversation_id: uuid.UUID, quote: QuoteOut) -> QuoteOut | None:
 
     def accept(session: Session) -> QuoteOut | None:
         bookings_service.accept_quote(session, conversation_id, quote.quote_id)
-        return bookings_service.current_quote(session, conversation_id, quote.service_id)
+        since = agent_chat.booking_details(session, conversation_id).round_started_at
+        return bookings_service.current_quote(session, conversation_id, quote.service_id, since)
 
     return run_write(conversation_id, accept)
 
@@ -97,10 +98,11 @@ def _make_quote(conversation_id: uuid.UUID) -> QuoteOut:
     """The open quote for the chat's chosen Service: the old one if it is still open, else a new one."""
 
     def make(session: Session) -> QuoteOut:
-        service_id = agent_chat.booking_details(session, conversation_id).service_id
-        if service_id is None:  # cannot happen at step price (service_id is a needed detail)
+        details = agent_chat.booking_details(session, conversation_id)
+        if details.service_id is None:  # cannot happen at step price (service_id is a needed detail)
             raise NotFound()
-        return bookings_service.quote_price(session, conversation_id, service_id)
+        # Only this booking round's quotes count (issue #125): a new job gets its own Price.
+        return bookings_service.quote_price(session, conversation_id, details.service_id, details.round_started_at)
 
     return run_write(conversation_id, make)
 

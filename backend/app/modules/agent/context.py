@@ -123,11 +123,15 @@ def read_flow(session: Session, conversation_id: uuid.UUID, after: datetime | No
     collect, never slot, and no times are read for it."""
     details = agent_chat.booking_details(session, conversation_id)
     service_id = details.service_id
-    booking = bookings_service.chat_booking(session, conversation_id)
+    # Only this booking round's Booking and quote count (issue #125): a new job in the same chat
+    # must not see the old job's Booking or Price.
+    since = details.round_started_at
+    booking = bookings_service.chat_booking(session, conversation_id, since)
+    quote = None if service_id is None else bookings_service.current_quote(session, conversation_id, service_id, since)
     flow = BookingFlow(
         missing=tuple(details.missing),
         services=tuple(ServiceFact(s.service_id, s.name) for s in business_service.list_active_services(session)),
-        quote=None if service_id is None else bookings_service.current_quote(session, conversation_id, service_id),
+        quote=quote,
         booking_state=None if booking is None else booking.state,
     )
     # The free times, read only at step slot (every detail saved, so the Service is chosen AND still

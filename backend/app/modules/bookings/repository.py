@@ -170,9 +170,12 @@ class BookingRepository(TenantRepository[Booking]):
                     badges[row.conversation_id] = "expired"
         return badges
 
-    def newest_for_chat(self, conversation_id: uuid.UUID) -> Booking | None:
-        """The chat's newest Booking, any state (Story 6.6). uuid7 ids grow with time."""
+    def newest_for_chat(self, conversation_id: uuid.UUID, since: datetime | None = None) -> Booking | None:
+        """The chat's newest Booking, any state (Story 6.6). uuid7 ids grow with time.
+        since: the chat's booking round start (issue #125); a Booking made before it is left out."""
         query = self._select().where(Booking.conversation_id == conversation_id)
+        if since is not None:
+            query = query.where(Booking.created_at > since)
         return self.session.scalars(query.order_by(Booking.id.desc()).limit(1)).first()
 
     def live_between(self, start: datetime, end: datetime, now: datetime) -> list[tuple[datetime, datetime]]:
@@ -198,7 +201,9 @@ class QuoteRepository(TenantRepository[PriceQuote]):
 
     model = PriceQuote
 
-    def newest_open(self, conversation_id: uuid.UUID, service_id: uuid.UUID, now: datetime) -> PriceQuote | None:
+    def newest_open(
+        self, conversation_id: uuid.UUID, service_id: uuid.UUID, now: datetime, since: datetime | None = None
+    ) -> PriceQuote | None:
         """The newest unexpired quote for this chat AND this Service, accepted or not, that has
         not made a Booking yet.
 
@@ -206,6 +211,8 @@ class QuoteRepository(TenantRepository[PriceQuote]):
         A quote that made a Booking is used up (Story 6.6 review): one quote, one Booking
         (UNIQUE quote_id). When that request expires or is declined, the chat gets a NEW quote.
         uuid7 ids grow with time, so "newest" is the biggest id.
+        since: the chat's booking round start (issue #125). A quote made before it belongs to an
+        old job, even when accepted and unused: left out, so the new job shows its own Price.
         """
         used = select(Booking.id).where(Booking.quote_id == PriceQuote.id).exists()
         query = self._select().where(
@@ -214,6 +221,8 @@ class QuoteRepository(TenantRepository[PriceQuote]):
             PriceQuote.expires_at > now,
             ~used,
         )
+        if since is not None:
+            query = query.where(PriceQuote.created_at > since)
         return self.session.scalars(query.order_by(PriceQuote.id.desc()).limit(1)).first()
 
     def usable(self, quote_id: uuid.UUID, conversation_id: uuid.UUID, now: datetime) -> PriceQuote | None:

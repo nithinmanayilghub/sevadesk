@@ -5,17 +5,26 @@
 # agent_chat.start_new_booking clears the job details (problem, Service), keeps the person's
 # details (name, phone, address), and sets conversations.booking_round_started_at. Bookings and
 # quotes made before that marker no longer count for the chat.
+from datetime import timedelta
+
 import pytest
 from sqlalchemy.orm import Session
-from tests.integration.booking_helpers import fixed_clock  # noqa: F401
+from tests.integration.booking_helpers import fixed_clock, owner_actor  # noqa: F401
+from tests.integration.test_agent_price import quotes
 from tests.integration.test_agent_reply import save_all_details
+from tests.integration.test_agent_slots import at_slot, bookings_of, tap
 from tests.integration.test_inbox_reply import take_over
 
 from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
-from app.modules.inbox import agent_chat
+from app.modules.agent.context import read_flow
+from app.modules.agent.flow import BookingFlow
+from app.modules.bookings import service as bookings_service
+from app.modules.bookings.models import Booking
+from app.modules.inbox import agent_chat, poll
 from app.modules.inbox.agent_chat import ChatTaken
 from app.modules.inbox.models import Conversation, Customer
+from app.modules.inbox.repository import ConversationRepository
 
 pytestmark = pytest.mark.usefixtures("fixed_clock")
 
@@ -75,3 +84,67 @@ def test_start_new_booking_twice_is_harmless(chat):
     chat.send("Hi")
     save_all_details(chat)
     assert new_round(chat) == new_round(chat) == ["problem", "service_id"]
+
+
+# ---------------------------------------------------------------- Task 2: the old round no longer counts
+def booked(chat, close: str = "confirm") -> Booking:
+    """Round 1 done: details, Price accepted, a time tapped (a Request), then the team closes it
+    (confirm or decline). Returns the Booking as it is now."""
+    at_slot(chat)
+    tap(chat, 0)
+    [booking] = bookings_of(chat)
+    with tenant_scope(chat.business_id), Session(get_engine()) as session, session.begin():
+        actor = owner_actor(chat.business_id)
+        if close == "confirm":
+            bookings_service.confirm_request(session, actor, booking.id, None)
+        else:
+            bookings_service.decline_request(session, actor, booking.id)
+    [booking] = bookings_of(chat)
+    return booking
+
+
+def flow_of(chat) -> BookingFlow:
+    with tenant_scope(chat.business_id), Session(get_engine()) as session, session.begin():
+        return read_flow(session, chat.conversation_id)
+
+
+def test_old_round_booking_is_ignored(chat):
+    # Behaviour: a confirmed Booking keeps the chat at "sent"; after a new round it no longer
+    # counts, so the chat is back at "collect" (the job details are gone).
+    booked(chat)
+    assert flow_of(chat).step == "sent"
+    new_round(chat)
+    flow = flow_of(chat)
+    assert (flow.booking_state, flow.step) == (None, "collect")
+
+
+def test_booking_after_round_start_counts(chat):
+    booking = booked(chat)
+    with tenant_scope(chat.business_id), Session(get_engine()) as session:
+        before = booking.created_at - timedelta(seconds=1)
+        assert bookings_service.chat_booking(session, chat.conversation_id, since=before).state == "confirmed"
+        assert bookings_service.chat_booking(session, chat.conversation_id).state == "confirmed"
+        assert bookings_service.chat_booking(session, chat.conversation_id, since=booking.created_at) is None
+
+
+def test_poll_snapshot_hides_booking_from_old_round(chat):
+    # Behaviour: after a new round, a Chat Page reload shows no old Booking card.
+    booked(chat)
+    new_round(chat)
+    with tenant_scope(chat.business_id), Session(get_engine()) as session, session.begin():
+        conversation = ConversationRepository(session).get(chat.conversation_id)
+        assert poll.poll_conversation(session, conversation, 0).snapshot.booking is None
+
+
+def test_old_round_accepted_quote_is_ignored(chat):
+    # Regression (plan review gap 3): an accepted quote that never made a Booking lives 24 h.
+    # In a new round it must not count, or the Customer would skip the Price for the new job.
+    at_slot(chat)  # the quote is accepted, and no time is tapped
+    [old] = quotes(chat)
+    new_round(chat)
+    since = conversation_row(chat).booking_round_started_at
+    with tenant_scope(chat.business_id), Session(get_engine()) as session, session.begin():
+        assert bookings_service.current_quote(session, chat.conversation_id, old.service_id) is not None
+        assert bookings_service.current_quote(session, chat.conversation_id, old.service_id, since=since) is None
+        fresh = bookings_service.quote_price(session, chat.conversation_id, old.service_id, since=since)
+    assert fresh.quote_id != old.id and not fresh.accepted
