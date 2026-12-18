@@ -29,6 +29,7 @@ from app.modules.accounts import service as accounts_service
 from app.modules.accounts.schemas import Actor, Permission
 from app.modules.bookings import service as bookings_service
 from app.modules.business.dependencies import chat_business_scope
+from app.modules.inbox import conversation as lifecycle
 from app.modules.inbox import service
 from app.modules.inbox.models import Conversation
 from app.modules.inbox.repository import ConversationRepository, MessageRepository
@@ -94,7 +95,7 @@ def poll_conversation(session: Session, conversation: Conversation | None, after
     # reply_pending BEFORE the Messages (story 6.1): an Agent reply that commits in between is
     # then in the Messages while pending still says true, never "not pending" without the
     # reply. The page then polls fast once more and gets both right.
-    pending = service.reply_pending(conversation.state, messages.newest_seqs(conversation.id))
+    pending = lifecycle.reply_pending(conversation.state, messages.newest_seqs(conversation.id))
     rows = messages.list_after(conversation.id, after_seq)
     # Read after the version too: a Request that commits later bumps it, so the next poll reads again.
     booking = bookings_service.chat_booking(session, conversation.id)
@@ -104,7 +105,7 @@ def poll_conversation(session: Session, conversation: Conversation | None, after
     next_seq = rows[-1].seq if rows else min(after_seq, conversation.last_seq)
     return ChatPollOut(
         changed=True,
-        messages=[service.message_out(row) for row in rows],
+        messages=[lifecycle.message_out(row) for row in rows],
         snapshot=ChatSnapshot(
             conversation_state=conversation.state,
             reply_pending=pending,

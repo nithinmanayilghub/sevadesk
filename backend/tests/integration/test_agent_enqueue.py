@@ -17,8 +17,9 @@ from app.core import jobs
 from app.core.jobs import AGENT_REPLY_GUARD_JOB, AGENT_REPLY_JOB
 from app.core.redis_client import get_redis
 from app.core.settings import get_settings
-from app.modules.inbox import reply_dispatch, service
+from app.modules.inbox import reply_dispatch
 from app.modules.inbox.agent_chat import AGENT_FALLBACK_TEXT
+from app.modules.inbox.conversation import ReplyJob
 
 
 def test_send_enqueues_agent_reply_after_commit(client, shop, job_queue):
@@ -90,8 +91,8 @@ def test_give_back_with_nothing_pending_enqueues_nothing(make_client, sign_up_ow
 # worker crashed, or the job timed out), the guard sends the FR-22 fallback.
 
 
-def a_reply_job(seq: int = 3) -> service.ReplyJob:
-    return service.ReplyJob(business_id=uuid.uuid4(), conversation_id=uuid.uuid4(), seq=seq)
+def a_reply_job(seq: int = 3) -> ReplyJob:
+    return ReplyJob(business_id=uuid.uuid4(), conversation_id=uuid.uuid4(), seq=seq)
 
 
 NO_TRACE = {"traceparent": None, "request_id": None}

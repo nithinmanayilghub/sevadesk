@@ -49,6 +49,7 @@ from app.modules.accounts.dependencies import ActorDep
 from app.modules.bookings.schemas import BookingOut, CalendarOut, CalendarView
 from app.modules.business.dependencies import ChatBusinessDep
 from app.modules.inbox import poll, reply_dispatch, service
+from app.modules.inbox.conversation import ReplyJob
 from app.modules.inbox.schemas import (
     BookingRequestCard,
     ChatPollOut,
@@ -136,7 +137,7 @@ def send_chat_message(
     return message
 
 
-def _enqueue_reply(background_tasks: BackgroundTasks, job: service.ReplyJob | None) -> None:
+def _enqueue_reply(background_tasks: BackgroundTasks, job: ReplyJob | None) -> None:
     """Ask the worker for an Agent reply (story 6.1, AR-12). A background task runs after the
     response is sent, so after the commit (AD-15): the worker never looks for a Message that
     is not saved yet. job_context() runs NOW, inside the request, to capture its trace."""

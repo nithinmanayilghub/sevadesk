@@ -63,6 +63,15 @@ type = "layers"
 # import each other. Both call inbox, bookings, business, accounts; nothing calls dashboard.
 layers = ["app.modules.demo", "app.modules.agent | app.modules.dashboard", "app.modules.inbox", "app.modules.bookings", "app.modules.business", "app.modules.accounts", "app.core"]
 
+# The Conversation lifecycle (inbox/conversation.py) is the one place for the append, the Handoff
+# state, and the "reply owed" rule. The Agent's side and the team's side both call it, so neither
+# reaches into the other: agent_chat never imports service.
+[[tool.importlinter.contracts]]
+name = "agent_chat uses the Conversation lifecycle, never inbox.service"
+type = "forbidden"
+source_modules = ["app.modules.inbox.agent_chat"]
+forbidden_modules = ["app.modules.inbox.service"]
+
 # AD-2: inbox uses business only through its front doors (service.py, dependencies.py).
 [[tool.importlinter.contracts]]
 name = "inbox uses business only through its front door"
