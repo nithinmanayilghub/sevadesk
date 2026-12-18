@@ -362,5 +362,4 @@ Plain-word meanings. Newest terms at the bottom.
 - **Device emulation** - The browser pretends to be a phone: small screen, phone user agent, touch, and the page's mobile layout rules.
 - **Trace (Playwright)** - A recording of a test run: every step, a screenshot, and every network call. It shows where and why a test failed.
 - **Hydration** - React takes over HTML that the server already sent. Before that, the page is visible but React does not see what you type.
-- **Flaky test** - A test that sometimes passes and sometimes fails with the same code, for example because a server outside our control is slow.
 - **Draft PR** - A pull request marked "not finished". GitHub never lets you merge a draft; "Ready for review" ends the draft.
