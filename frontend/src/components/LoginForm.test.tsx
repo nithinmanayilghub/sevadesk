@@ -101,6 +101,14 @@ test("hides Demo log-in on a site where it is off", async () => {
   expect(screen.queryByRole("button", { name: "Demo log-in" })).not.toBeInTheDocument();
 });
 
+// Issue #123: before React runs, a submit would be the browser's own GET, which puts the
+// password in the address bar and the server logs. So the server HTML's button is off.
+test("the server HTML cannot submit before hydration", () => {
+  const container = document.createElement("div"); // not on the page: we only read it
+  container.innerHTML = renderToString(<LoginForm />);
+  expect(container.querySelector("button[type=submit]")).toBeDisabled();
+});
+
 // Issue #123: the form is in the server HTML, so a person on a slow phone can type before
 // React takes over the form (hydration). React must keep that text, not wipe it.
 test("keeps text typed before hydration", async () => {

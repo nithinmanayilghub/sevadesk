@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "@/api/client";
 import { errorsForFields } from "@/lib/errorsForFields";
 import { formValues } from "@/lib/formValues";
+import { useHydrated } from "@/lib/useHydrated";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,6 +23,8 @@ export function SignupForm() {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The button stays off until React runs, so the browser cannot send its own GET (issue #123).
+  const hydrated = useHydrated();
   const inputs = useRef<Partial<Record<Field, HTMLInputElement | null>>>({});
 
   // After new field errors appear on screen, move focus to the first field that has one.
@@ -105,7 +108,7 @@ export function SignupForm() {
           {generalError}
         </p>
       )}
-      <Button type="submit" disabled={busy}>
+      <Button type="submit" disabled={busy || !hydrated}>
         {busy ? "Creating…" : "Create my Business"}
       </Button>
     </form>
