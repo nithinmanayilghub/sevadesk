@@ -13,17 +13,8 @@ test("owner signs up, sets up, and copies the chat link", async ({ page }) => {
   });
   const owner = newOwner();
 
-  // 1. Sign up.
-  // Wait until React has taken over the form (hydration). The form is in the server HTML, so a
-  // person can type before that, and React does not see that text: the next field's change
-  // draws "Business name" again from React's empty value (seen on WebKit phone). React marks
-  // each element it has taken over with a "__reactFiber$…" property; we wait for that mark.
-  // ("networkidle" was not enough: a slow phone can still be hydrating then.)
+  // 1. Sign up. No wait for hydration: the form keeps text typed before it (issue #123).
   await page.goto("/signup");
-  await page.waitForFunction(() => {
-    const input = document.getElementById("business_name");
-    return input !== null && Object.keys(input).some((key) => key.startsWith("__reactFiber$"));
-  });
   await page.getByLabel("Business name").fill(owner.businessName);
   await page.getByLabel("Email").fill(owner.email);
   await page.getByLabel("Password").fill(owner.password);

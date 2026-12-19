@@ -1,6 +1,7 @@
 // Tests for SignupForm: labels, the request it sends, going on to the app, field errors,
 // and the busy state while the request runs.
 import { fireEvent, render, screen } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { beforeEach, expect, test, vi } from "vitest";
 import { api } from "@/api/client";
 import { SignupForm } from "./SignupForm";
@@ -104,4 +105,32 @@ test("disables the button while the request runs", async () => {
   fillAndSubmit();
   const button = await screen.findByRole("button", { name: "Creating…" });
   expect(button).toBeDisabled();
+});
+
+// Issue #123: before React runs, a submit would be the browser's own GET, which puts the
+// password in the address bar and the server logs. So the server HTML's button is off.
+test("the server HTML cannot submit before hydration", () => {
+  const container = document.createElement("div"); // not on the page: we only read it
+  container.innerHTML = renderToString(<SignupForm />);
+  expect(container.querySelector("button[type=submit]")).toBeDisabled();
+});
+
+// Issue #123: the form is in the server HTML, so a person on a slow phone can type before
+// React takes over the form (hydration). React must keep that text, not wipe it.
+test("keeps text typed before hydration", async () => {
+  POST.mockResolvedValue({ data: { business_id: "b1", business_name: "Sharma Plumbing" } } as never);
+  // 1. The browser shows the server HTML. React is not running yet.
+  const container = document.body.appendChild(document.createElement("div"));
+  container.innerHTML = renderToString(<SignupForm />);
+  // 2. The person types the Business name. Only the browser knows this text.
+  container.querySelector<HTMLInputElement>("#business_name")!.value = "Sharma Plumbing";
+  // 3. React takes over the same HTML, then the person fills the other fields and submits.
+  render(<SignupForm />, { container, hydrate: true });
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "owner@shop.in" } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct horse battery" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create my Business" }));
+  await vi.waitFor(() => expect(POST).toHaveBeenCalled());
+  expect(POST).toHaveBeenCalledWith("/api/v1/signup", {
+    body: { business_name: "Sharma Plumbing", email: "owner@shop.in", password: "correct horse battery" },
+  });
 });
