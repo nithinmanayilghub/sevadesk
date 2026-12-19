@@ -1,6 +1,7 @@
 // Tests for LoginForm: labels, the request it sends, where it goes after success,
 // the error messages, and the busy state.
 import { fireEvent, render, screen } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { beforeEach, expect, test, vi } from "vitest";
 import { api } from "@/api/client";
 import { LoginForm } from "./LoginForm";
@@ -98,4 +99,24 @@ test("hides Demo log-in on a site where it is off", async () => {
   render(<LoginForm />);
   await vi.waitFor(() => expect(GET).toHaveBeenCalledWith("/api/v1/demo"));
   expect(screen.queryByRole("button", { name: "Demo log-in" })).not.toBeInTheDocument();
+});
+
+// Issue #123: the form is in the server HTML, so a person on a slow phone can type before
+// React takes over the form (hydration). React must keep that text, not wipe it.
+test("keeps text typed before hydration", async () => {
+  GET.mockResolvedValue({ data: { enabled: false } } as never); // same HTML on server and client
+  POST.mockResolvedValue({ data: { roles: ["owner"], permissions: [] } } as never);
+  // 1. The browser shows the server HTML. React is not running yet.
+  const container = document.body.appendChild(document.createElement("div"));
+  container.innerHTML = renderToString(<LoginForm />);
+  // 2. The person types the email. Only the browser knows this text.
+  container.querySelector<HTMLInputElement>("#email")!.value = "owner@shop.in";
+  // 3. React takes over the same HTML, then the person types the password and submits.
+  render(<LoginForm />, { container, hydrate: true });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct horse battery" } });
+  fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+  await vi.waitFor(() => expect(POST).toHaveBeenCalled());
+  expect(POST).toHaveBeenCalledWith("/api/v1/login", {
+    body: { email: "owner@shop.in", password: "correct horse battery" },
+  });
 });

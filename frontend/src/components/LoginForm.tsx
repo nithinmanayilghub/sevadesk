@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "@/api/client";
 import { errorsForFields } from "@/lib/errorsForFields";
+import { formValues } from "@/lib/formValues";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,7 +28,6 @@ const GENERAL_ERROR = "Something went wrong. Please try again.";
 
 export function LoginForm() {
   const router = useRouter();
-  const [values, setValues] = useState<Record<Field, string>>({ email: "", password: "" });
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -43,6 +43,8 @@ export function LoginForm() {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // Read the boxes now, not React state: this keeps text typed before hydration (issue #123).
+    const values = formValues(event.currentTarget, FIELDS);
     void logIn(() => api.POST("/api/v1/login", { body: values }));
   }
 
@@ -87,8 +89,6 @@ export function LoginForm() {
           name={name}
           type={props.type}
           autoComplete={props.autoComplete}
-          value={values[name]}
-          onChange={(e) => setValues({ ...values, [name]: e.target.value })}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${name}-error` : undefined}
           ref={(el) => {
