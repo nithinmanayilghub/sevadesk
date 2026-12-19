@@ -202,3 +202,30 @@ def test_new_round_same_service_gets_a_fresh_quote(chat, caplog):
     newest_quote = quotes(chat)[-1]
     assert newest_quote.id != booking.quote_id and newest_quote.accepted_at is None
     assert newest(chat).actions[0]["type"] == "price"
+
+
+class TakeOverAI(RecordingAI):
+    """Asks for start_new_booking, but a person takes the chat while the AI is thinking."""
+
+    def __init__(self, chat):
+        super().__init__(script=[NEW_BOOKING])
+        self.chat = chat
+
+    def reply(self, *args, **kwargs):
+        if not self.offered:  # the first call: a person takes over before the tool runs
+            take_over(self.chat.business_id, self.chat.conversation_id)
+        return super().reply(*args, **kwargs)
+
+
+def test_turn_taken_before_the_tool_clears_nothing(chat, caplog):
+    # Behaviour (FR-21): a person took the chat mid-turn -> the tool writes nothing, the turn ends
+    # as a hand-off with no Agent reply, and round 1's details and Booking still count.
+    booked(chat)
+    chat.send("I also need my AC fixed")
+    agent_replies = len(chat.agent_bodies())
+    with caplog.at_level(logging.INFO):
+        chat.answer(newest(chat).seq, TakeOverAI(chat))
+    assert turn_lines(caplog)[-1].outcome == "hand_off"
+    assert len(chat.agent_bodies()) == agent_replies
+    row = conversation_row(chat)
+    assert row.problem == "Fan noise" and row.booking_round_started_at is None

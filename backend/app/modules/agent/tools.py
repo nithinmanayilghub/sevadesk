@@ -62,7 +62,8 @@ TOOLS: tuple[ToolSpec, ...] = (
         name="start_new_booking",
         description=(
             "Start a new booking in this chat when the Customer asks for another job after the last "
-            "booking was confirmed, declined or expired. Their name, phone and address stay saved."
+            "booking was closed (confirmed, declined, expired, completed or cancelled). Their name, "
+            "phone and address stay saved."
         ),
         parameters={"type": "object", "properties": {}, "additionalProperties": False},
     ),
