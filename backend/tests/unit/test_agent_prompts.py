@@ -9,12 +9,13 @@ BLANKS = {
     "services": "- s1: Fan repair",
     "open_days": "Mon: open",
     "free_times": "shown as buttons",
+    "new_booking": "allowed",
 }
 
 
-def test_reply_prompt_is_v6():
+def test_reply_prompt_is_v7():
     # Behaviour: a changed prompt is a new file, so each trace names the prompt that made it (AR-17).
-    assert REPLY_PROMPT.version == "reply.v6"
+    assert REPLY_PROMPT.version == "reply.v7"
 
 
 def test_render_fills_every_blank():
@@ -37,9 +38,9 @@ def test_reply_prompt_states_language_rule():
     assert "Roman" in REPLY_PROMPT.template
 
 
-def test_prompt_names_only_the_two_tools():
-    # Facts come from code now (story 6.11); the AI's only tools are these two.
-    for name in ("save_booking_details", "hand_off"):
+def test_prompt_names_only_its_tools():
+    # Facts come from code now (story 6.11); the AI's only tools are these three (#125).
+    for name in ("save_booking_details", "start_new_booking", "hand_off"):
         assert name in REPLY_PROMPT.template
     for gone in ("list_services", "get_working_hours", "show_service_choices"):
         assert gone not in REPLY_PROMPT.template
@@ -84,3 +85,13 @@ def test_prompts_hold_no_digit():
     # Regression (Story 6.7 review): a prompt that shows "7 days" teaches the model a digit the post-check rejects.
     for template in (REPLY_PROMPT.template, REWRITE_PROMPT.template):
         assert not any(char.isdigit() for char in template)
+
+
+def test_another_job_rule_holds_at_every_step():
+    # Behaviour (issue #125): a new job starts a new booking, never a handoff. The rule sits outside
+    # the step sections, so it holds at price and slot too (a declined Request), not only at sent.
+    text = REPLY_PROMPT.template
+    assert "New booking: {new_booking}" in text
+    rule = text[text.index("Another job:") :]
+    assert "call start_new_booking" in rule and "Do not hand off for a new job." in rule
+    assert text.index("Another job:") > text.index("At step sent:")

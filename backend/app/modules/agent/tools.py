@@ -2,9 +2,11 @@
 # run. The AI never runs code: it answers with a tool call (a name + arguments). run_tool runs it
 # here, and the turn (turn.py) sends the result back to the AI in the next call.
 #
-# Two tools, defined ONCE here (TOOLS). Each adapter turns them into its provider's format;
+# Three tools, defined ONCE here (TOOLS). Each adapter turns them into its provider's format;
 # for OpenAI that is {"type": "function", "function": {name, description, parameters}}.
 #   save_booking_details  -> inbox stores the details; the result says what is still missing.
+#   start_new_booking     -> a new job in the same chat (issue #125): inbox clears the job details
+#                            and starts a new booking round. Offered only after a closed Booking.
 #   hand_off              -> a person takes the chat. The turn handles it (no transaction here).
 #                            It must give a reason (HANDOFF_REASONS, Story 6.7), for the turn log.
 # Facts (Services, open days) are no longer tools: code reads them first (agent/context.py).
@@ -57,6 +59,15 @@ TOOLS: tuple[ToolSpec, ...] = (
         },
     ),
     ToolSpec(
+        name="start_new_booking",
+        description=(
+            "Start a new booking in this chat when the Customer asks for another job after the last "
+            "booking was closed (confirmed, declined, expired, completed or cancelled). Their name, "
+            "phone and address stay saved."
+        ),
+        parameters={"type": "object", "properties": {}, "additionalProperties": False},
+    ),
+    ToolSpec(
         name="hand_off",
         description="Hand the chat to a person from the team, with the reason.",
         parameters={
@@ -94,10 +105,12 @@ def tools_for(allowed: frozenset[str]) -> tuple[ToolSpec, ...]:
 @dataclass(frozen=True)
 class ToolOutcome:
     """One tool call's result. step: what the AI reads back. missing: the details still missing
-    after a save, for the code to work out the new step; None when nothing was saved."""
+    after a save, for the code to work out the new step; None when nothing was saved.
+    new_round: True when start_new_booking started a new booking round (issue #125)."""
 
     step: ToolStep
     missing: list[str] | None = None
+    new_round: bool = False
 
 
 def run_tool(conversation_id: uuid.UUID, call: ToolCall, allowed: frozenset[str]) -> ToolOutcome:
@@ -106,13 +119,13 @@ def run_tool(conversation_id: uuid.UUID, call: ToolCall, allowed: frozenset[str]
 
     A ToolStep with is_error=True means the CALL was wrong (not allowed now, unknown tool, bad
     arguments). A field error inside save_booking_details is a normal result: the model must read it."""
-    if call.name != "save_booking_details":
+    if call.name not in _RUNNERS:
         # hand_off is handled by the turn, never run here: anything else is unknown.
         outcome = _error(call, "unknown tool")
     elif call.name not in allowed:
         outcome = _error(call, "tool not allowed now")
     else:
-        outcome = _save_booking_details(conversation_id, call)
+        outcome = _RUNNERS[call.name](conversation_id, call)
     logger.info("agent tool call", extra={"tool": call.name, "outcome": "error" if outcome.step.is_error else "ok"})
     return outcome
 
@@ -126,6 +139,16 @@ def _save_booking_details(conversation_id: uuid.UUID, call: ToolCall) -> ToolOut
     # paid speak call and no new step (story 6.11 review).
     status = run_action(lambda session: agent_chat.save_booking_details(session, conversation_id, details))
     return ToolOutcome(ToolStep(call=call, result=status.model_dump_json()), missing=status.missing)
+
+
+def _start_new_booking(conversation_id: uuid.UUID, call: ToolCall) -> ToolOutcome:
+    # No arguments to check: the tool takes none (any sent are ignored).
+    status = run_action(lambda session: agent_chat.start_new_booking(session, conversation_id))
+    return ToolOutcome(ToolStep(call=call, result=status.model_dump_json()), missing=status.missing, new_round=True)
+
+
+# The tools run here, by name. hand_off is not one: the turn handles it.
+_RUNNERS = {"save_booking_details": _save_booking_details, "start_new_booking": _start_new_booking}
 
 
 def _error(call: ToolCall, reason: str) -> ToolOutcome:

@@ -98,7 +98,8 @@ def poll_conversation(session: Session, conversation: Conversation | None, after
     pending = lifecycle.reply_pending(conversation.state, messages.newest_seqs(conversation.id))
     rows = messages.list_after(conversation.id, after_seq)
     # Read after the version too: a Request that commits later bumps it, so the next poll reads again.
-    booking = bookings_service.chat_booking(session, conversation.id)
+    # Only this booking round's Booking (issue #125): a new job hides the old Booking card.
+    booking = bookings_service.chat_booking(session, conversation.id, conversation.booking_round_started_at)
     # The newest seq we really send. Not conversation.last_seq: that was read by an earlier
     # query and can be older than a row this query saw (each query sees the newest commits).
     # min(): a forged, too-high after_seq comes back down, so new Messages are never hidden.

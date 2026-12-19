@@ -16,6 +16,8 @@
 #   - run_action: a read, or a write whose callee takes the capacity lock and then the gate itself
 #     (bookings.create_request through its inbox callback; inbox.save_booking_details). Only the
 #     callee knows when its capacity lock is taken, so only it can put the gate after it.
+#     inbox.start_new_booking (issue #125) also runs here: it takes no capacity lock, but it
+#     gates itself as its first step (the chat row lock), so the rule above still holds.
 # No log line here holds an argument or a result (AD-13).
 import uuid
 from collections.abc import Callable

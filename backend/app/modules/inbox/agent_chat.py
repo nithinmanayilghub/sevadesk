@@ -15,9 +15,11 @@ from datetime import datetime
 
 from opentelemetry import trace
 from pydantic_core import PydanticCustomError
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.errors import NotFound
+from app.core.versions import mark_conversation_changed
 from app.modules.bookings import service as bookings_service
 from app.modules.bookings.schemas import CustomerMove, RequestFor
 from app.modules.business import service as business_service
@@ -181,10 +183,13 @@ class ChatDetails:
     service_id: the Service saved for this chat, or None. It may be a Service turned off since;
       then "service_id" is in missing again, so the chat goes back to the collect step and no
       Price is shown.
-    missing: the details still needed, in DETAIL_FIELDS order. Names only, never values."""
+    missing: the details still needed, in DETAIL_FIELDS order. Names only, never values.
+    round_started_at: when the chat's current booking round started (issue #125), or None for
+      the first round. Bookings and quotes made before it no longer count."""
 
     service_id: uuid.UUID | None
     missing: list[str]
+    round_started_at: datetime | None = None
 
 
 def booking_details(session: Session, conversation_id: uuid.UUID) -> ChatDetails:
@@ -203,7 +208,9 @@ def booking_details(session: Session, conversation_id: uuid.UUID) -> ChatDetails
         "service_id": conversation.service_id is not None and _is_active_service(session, conversation.service_id),
     }
     return ChatDetails(
-        service_id=conversation.service_id, missing=[field for field in DETAIL_FIELDS if not have[field]]
+        service_id=conversation.service_id,
+        missing=[field for field in DETAIL_FIELDS if not have[field]],
+        round_started_at=conversation.booking_round_started_at,
     )
 
 
@@ -280,6 +287,26 @@ def save_booking_details(
     # In DETAIL_FIELDS order, whatever order the fields were handled in.
     saved = [field for field in DETAIL_FIELDS if field in saved]
     return BookingDetailsStatus(saved=saved, errors=errors, missing=booking_details(session, conversation_id).missing)
+
+
+def start_new_booking(session: Session, conversation_id: uuid.UUID) -> BookingDetailsStatus:
+    """Start a new booking round in this chat (issue #125): the Customer asks for another job
+    after the last Booking was closed. Only the Agent's tool calls this, and only when the flow
+    offers it (agent/flow.py: the newest Booking is closed, never an open request).
+
+    Forgets the JOB (problem, Service) and keeps the PERSON (name, phone, address): it is the
+    same Customer. Sets booking_round_started_at with the DATABASE clock (now()), the clock that
+    bookings.created_at and price_quotes.created_at use, so "made before the round" is exact.
+    Only while the Agent has the chat (FR-21): otherwise ChatTaken, and nothing is written.
+    Calling it twice is harmless: the job stays cleared, the round just starts a moment later."""
+    conversation = _lock_agent_chat(session, conversation_id)
+    conversation.problem = None
+    conversation.service_id = None
+    conversation.booking_round_started_at = func.now()
+    session.flush()  # write now, so a database error shows inside this tool call
+    # The Chat Page shows the chat's Booking: the old one is gone from it now, so polls read again.
+    mark_conversation_changed(session, conversation_id)
+    return BookingDetailsStatus(saved=[], errors={}, missing=booking_details(session, conversation_id).missing)
 
 
 def _save_phone(session: Session, conversation: Conversation, raw: str) -> str | None:

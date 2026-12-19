@@ -476,7 +476,9 @@ def _quote_out(row: PriceQuote) -> QuoteOut:
     )
 
 
-def quote_price(session: Session, conversation_id: uuid.UUID, service_id: uuid.UUID) -> QuoteOut:
+def quote_price(
+    session: Session, conversation_id: uuid.UUID, service_id: uuid.UUID, since: datetime | None = None
+) -> QuoteOut:
     """The open quote for this chat and Service. Makes one if there is none (AR-13).
 
     1. The Service must be active and ours: else NotFound. Checked every time, so a Service
@@ -488,11 +490,12 @@ def quote_price(session: Session, conversation_id: uuid.UUID, service_id: uuid.U
        quotes; the older chip would then accept nothing, and the next turn shows the newest one.
     3. Else a new quote with the Service's Price NOW, open for QUOTE_TTL.
     No commit here: the Agent's short transaction owns it.
+    since: the chat's booking round start (issue #125): a quote from an older round is not reused.
     """
     service = business_service.get_active_service(session, service_id)  # step 1
     now = business_service.business_clock(session).now
     quotes = QuoteRepository(session)
-    row = quotes.newest_open(conversation_id, service_id, now)  # step 2
+    row = quotes.newest_open(conversation_id, service_id, now, since)  # step 2
     if row is None:  # step 3
         row = quotes.add(
             PriceQuote(
@@ -505,10 +508,13 @@ def quote_price(session: Session, conversation_id: uuid.UUID, service_id: uuid.U
     return _quote_out(row)
 
 
-def current_quote(session: Session, conversation_id: uuid.UUID, service_id: uuid.UUID) -> QuoteOut | None:
-    """The newest unexpired quote for this chat and Service, accepted or not. None if none."""
+def current_quote(
+    session: Session, conversation_id: uuid.UUID, service_id: uuid.UUID, since: datetime | None = None
+) -> QuoteOut | None:
+    """The newest unexpired quote for this chat and Service, accepted or not. None if none.
+    since: the chat's booking round start (issue #125): quotes from an older round do not count."""
     now = business_service.business_clock(session).now
-    row = QuoteRepository(session).newest_open(conversation_id, service_id, now)
+    row = QuoteRepository(session).newest_open(conversation_id, service_id, now, since)
     return None if row is None else _quote_out(row)
 
 
@@ -558,13 +564,15 @@ def free_slots_for_chat(session: Session, service_id: uuid.UUID) -> list[SlotOut
     return _free_slots(session, service, business_service.business_clock(session))
 
 
-def chat_booking(session: Session, conversation_id: uuid.UUID) -> ChatBooking | None:
+def chat_booking(session: Session, conversation_id: uuid.UUID, since: datetime | None = None) -> ChatBooking | None:
     """The chat's newest Booking, or None (Stories 6.6, 6.9): for the Chat Page snapshot and the
     Agent's step (a live request = "sent").
+    since: the chat's booking round start (issue #125): a Booking from an older round is left
+    out, so a new job in the same chat starts from the collect step with no old Booking card.
 
     "Expired" is worked out on read (status_of), like everywhere else. expires_at is given only
     while the request is open: the page flips to the Expired copy by itself at that moment."""
-    row = BookingRepository(session).newest_for_chat(conversation_id)
+    row = BookingRepository(session).newest_for_chat(conversation_id, since)
     if row is None:
         return None
     state = status_of(row, business_service.business_clock(session).now, ()).state
