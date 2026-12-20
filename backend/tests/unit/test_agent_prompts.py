@@ -13,9 +13,9 @@ BLANKS = {
 }
 
 
-def test_reply_prompt_is_v7():
+def test_reply_prompt_is_v8():
     # Behaviour: a changed prompt is a new file, so each trace names the prompt that made it (AR-17).
-    assert REPLY_PROMPT.version == "reply.v7"
+    assert REPLY_PROMPT.version == "reply.v8"
 
 
 def test_render_fills_every_blank():
@@ -95,3 +95,14 @@ def test_another_job_rule_holds_at_every_step():
     rule = text[text.index("Another job:") :]
     assert "call start_new_booking" in rule and "Do not hand off for a new job." in rule
     assert text.index("Another job:") > text.index("At step sent:")
+
+
+def test_named_service_is_saved_in_the_same_save():
+    # Regression (issue #114): the Customer named the Service ("gas refill karwana hai"), but the AI
+    # saved only the other details and asked "AC service or AC gas refill?" again. The rule must tell
+    # it to save a named Service at once, and still not guess when the words fit more than one.
+    text = REPLY_PROMPT.template
+    assert "send its service_id in that same save" in text
+    assert "do not guess: leave service_id out" in text
+    # The rule comes BEFORE "ask which Service": the AI reads that it may skip the question.
+    assert text.index("send its service_id in that same save") < text.index("ask which Service they need. The Customer")
