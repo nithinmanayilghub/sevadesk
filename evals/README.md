@@ -147,7 +147,9 @@ Prompt `reply.v8` (a Service the Customer names is saved at once), same model, t
 
 In every failed case the Service was saved. The failures are older bugs: a hand-off just after the Price is accepted, a hand-off when the Customer asks for a discount or says the Price is too high, and a "problem" detail that is not saved.
 
-Why SM-2 is low: the customer names the Service ("I need a routine AC service"), but the Agent does not save it. It shows the Service chips and asks again. A Golden case is a fixed script with no Service tap, so its next tap (the Price chip) misses, and the case cannot reach a Booking Request. This is an Agent weakness, kept on purpose: the cases stay as they are, so a later prompt fix shows up as a higher score.
+Why `language_match` went down (0.97 to 0.93, so SM-5 is no longer met): one case is worth 0.033, so this is one more failed case than in the first baseline. Both failed cases are the known Hinglish bug: the Customer writes Hindi in Roman script, and the Agent answers in Devanagari. `reply.v8` did not change the language rules. It is a separate bug for a later issue, not a reason to keep the old number.
+
+Why SM-2 was low in the first baseline: the Customer named the Service ("I need a routine AC service"), but the Agent did not save it. It showed the Service chips and asked again. A Golden case is a fixed script with no Service tap, so its next tap (the Price chip) missed, and the case could not reach a Booking Request. The cases were kept as they are on purpose, so the prompt fix (`reply.v8`, issue #114) shows up as a higher score: SM-2 went from 0.47 to 0.67.
 
 ### Success measures (PRD §8)
 
