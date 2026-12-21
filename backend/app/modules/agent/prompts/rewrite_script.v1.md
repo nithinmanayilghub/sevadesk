@@ -1,0 +1,1 @@
+Your last draft broke the Language rule: it used Devanagari script, but the Customer writes in Roman letters. Write your reply again with the same meaning, in Roman letters only: English for an English message, Hinglish for a Hinglish message. Use no Devanagari at all.
