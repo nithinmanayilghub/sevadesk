@@ -23,18 +23,18 @@ def test_compare_passes_when_equal_or_above():
 
 def test_compare_fails_when_far_below():
     # Behaviour: a score far below its baseline is a failure with a clear message.
-    assert compare_to_baseline({"a": 0.5}, {"a": 1.0}) == ["a: 0.50 is more than 0.15 below baseline 1.00"]
+    assert compare_to_baseline({"a": 0.5}, {"a": 1.0}) == ["a: 0.50 is more than 0.05 below baseline 1.00"]
 
 
 def test_drop_of_exactly_the_tolerance_passes():
-    # Behaviour: a drop of exactly 0.15 (three noisy smoke runs of 20) is allowed.
-    # In floats, 0.65 - 0.50 is 0.15000000000000002: the compare must still pass it.
-    assert compare_to_baseline({"a": 0.50}, {"a": 0.65}) == []
+    # Behaviour: a drop of exactly 0.05 (one noisy smoke run of 20) is allowed.
+    # In floats, 0.65 - 0.60 is 0.05000000000000004: the compare must still pass it.
+    assert compare_to_baseline({"a": 0.60}, {"a": 0.65}) == []
 
 
-def test_four_runs_lost_fails():
-    # Behaviour: a drop of 0.20 (four smoke runs of 20, e.g. two cases failing both runs) blocks.
-    assert compare_to_baseline({"a": 0.45}, {"a": 0.65}) == ["a: 0.45 is more than 0.15 below baseline 0.65"]
+def test_two_runs_lost_fails():
+    # Behaviour: a drop of 0.10 (two smoke runs of 20, e.g. one case failing both runs) blocks (issue #114).
+    assert compare_to_baseline({"a": 0.55}, {"a": 0.65}) == ["a: 0.55 is more than 0.05 below baseline 0.65"]
 
 
 def test_hard_zero_ignores_the_tolerance():
