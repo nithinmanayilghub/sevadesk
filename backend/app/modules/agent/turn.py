@@ -6,8 +6,9 @@
 #   AI call 2 (speak) -> tools OFF. It sees the tool's REAL result and the new step, and writes
 #                        the reply. So the reply can never claim a save that failed.
 #   Post-check        -> code checks the reply text (guardrails.check_reply, Story 6.7, AD-8): no
-#                        money, time, or date. A failed draft gets ONE rewrite call: tools off, the
-#                        same tool result (the tool is NOT run again), plus the rewrite note. A
+#                        money, time, or date, and no Devanagari for a Customer who never wrote it.
+#                        A failed draft gets ONE rewrite call: tools off, the same tool result
+#                        (the tool is NOT run again), plus the rewrite note for that rule. A
 #                        rewrite that fails too ends the turn: guardrail, a person takes over.
 # At most 1 tool call and 3 AI calls (act, speak, rewrite; AR-12). Usually 1 or 2.
 # Each AI call counts against the daily cap and the monthly wallet (metered_reply).
@@ -32,10 +33,10 @@ from dataclasses import dataclass
 from app.modules.agent.ai import AIModel, AIReply, ToolStep
 from app.modules.agent.context import TurnFacts, system_prompt
 from app.modules.agent.flow import BookingFlow, Step
-from app.modules.agent.guardrails import check_reply, other_script
+from app.modules.agent.guardrails import check_reply, has_devanagari, other_script
 from app.modules.agent.metered import NoAIReply, metered_reply
 from app.modules.agent.pricing import cost_micro_usd
-from app.modules.agent.prompts import REPLY_PROMPT, REWRITE_PROMPT
+from app.modules.agent.prompts import REPLY_PROMPT, REWRITE_PROMPT, REWRITE_SCRIPT_PROMPT, Prompt
 from app.modules.agent.settle import settle_tap
 from app.modules.agent.tools import TOOLS, handoff_reason, run_tool, tools_for
 from app.modules.inbox.schemas import ChatAction
@@ -92,15 +93,20 @@ def run_turn(
         # Code knows the whole reply (the tapped time was just taken): no AI call, nothing to word.
         return TurnResult(settled.fixed_text, flow.chips())
     tools = tools_for(flow.allowed_tools)
+    # Devanagari is allowed only for a Customer who wrote it at least once. The whole history, not
+    # the newest Message: a Hindi Customer's chip tap ("No", "Other times") is in English letters.
+    devanagari_ok = any(turn.role == "customer" and has_devanagari(turn.text) for turn in facts.turns)
 
-    def call(current: BookingFlow, steps: list[ToolStep], may_call_tools: bool, rewrite: bool = False) -> AIReply:
+    def call(
+        current: BookingFlow, steps: list[ToolStep], may_call_tools: bool, rewrite: Prompt | None = None
+    ) -> AIReply:
         system = system_prompt(facts, current)
-        if rewrite:  # the post-check failed: the same prompt, plus the rewrite note
-            system += "\n\n" + REWRITE_PROMPT.template
+        if rewrite is not None:  # the post-check failed: the same prompt, plus the rewrite note
+            system += "\n\n" + rewrite.template
         ai_reply = metered_reply(
             ai,
             business_id,
-            REWRITE_PROMPT.version if rewrite else REPLY_PROMPT.version,
+            (rewrite or REPLY_PROMPT).version,
             system,
             facts.turns,
             turn_deadline,
@@ -116,14 +122,15 @@ def run_turn(
         """The post-check (AD-8), on every AI-written reply. A failed draft gets ONE rewrite: tools
         off, the same steps (the tool's real result; the tool is NOT run again). Never logs text."""
         names = tuple(service.name for service in current.services)  # the Business's own words: allowed
-        failure = check_reply(text, names)
+        failure = check_reply(text, names, devanagari_ok)
         if failure is None:
             return TurnResult(text.strip(), current.chips())
         record.post_check = failure
-        again = call(current, steps, False, rewrite=True)
+        note = REWRITE_SCRIPT_PROMPT if failure == "script" else REWRITE_PROMPT
+        again = call(current, steps, False, rewrite=note)
         if again.tool_call is not None:
             raise NoAIReply("ai_failed")  # tools are off for the rewrite
-        if check_reply(again.text, names) is not None:
+        if check_reply(again.text, names, devanagari_ok) is not None:
             raise NoAIReply("guardrail")  # failed twice: a person takes over, with the Handoff copy
         return TurnResult(again.text.strip(), current.chips())
 

@@ -35,3 +35,6 @@ REPLY_PROMPT = _load("reply.v8")
 # The note added to the system prompt for the one rewrite call (Story 6.7, AD-8): the first draft
 # failed the post-check (guardrails.check_reply). Its own file, so Langfuse shows the call was a rewrite.
 REWRITE_PROMPT = _load("rewrite.v1")
+# The rewrite note when the draft was in Devanagari but the Customer never wrote Devanagari
+# (guardrails "script" failure). The facts note would not tell the model what went wrong.
+REWRITE_SCRIPT_PROMPT = _load("rewrite_script.v1")

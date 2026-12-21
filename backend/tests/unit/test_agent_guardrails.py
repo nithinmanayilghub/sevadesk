@@ -134,3 +134,20 @@ def test_check_reply_rejects_rupay_and_teen_numbers(text):
 def test_check_reply_rejects_paise(text):
     # Regression (Story 6.7 hands-on): "paise" names money.
     assert check_reply(text) == "money"
+
+
+def test_check_reply_rejects_devanagari_when_customer_never_wrote_it():
+    # Regression (CI eval on PR #132): a Hinglish Customer ("AC service karwani hai") got a reply in
+    # Devanagari. A Customer who never wrote Devanagari must get no Devanagari.
+    assert check_reply("कृपया अपना नाम बताइए।", devanagari_ok=False) == "script"
+    assert check_reply("Kripya apna naam bataiye. AC service ठीक है", devanagari_ok=False) == "script"
+
+
+def test_check_reply_allows_devanagari_for_a_hindi_customer_and_latin_for_all():
+    assert check_reply("कृपया अपना नाम बताइए।") is None  # default: the Customer wrote Devanagari
+    assert check_reply("Kripya apna naam bataiye.", devanagari_ok=False) is None
+
+
+def test_check_reply_reports_a_facts_rule_before_the_script():
+    # The facts rules matter more: a promise the Business may not keep.
+    assert check_reply("कल आएंगे", devanagari_ok=False) == "date"

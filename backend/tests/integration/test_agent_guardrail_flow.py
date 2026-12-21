@@ -9,7 +9,7 @@ from tests.integration.test_agent_reply import RecordingAI, add_service, fallbac
 from app.modules.agent.adapters.fake import FakeAI
 from app.modules.agent.ai import AIReply, ToolCall
 from app.modules.agent.metered import NoReplyReason
-from app.modules.agent.prompts import REWRITE_PROMPT
+from app.modules.agent.prompts import REWRITE_PROMPT, REWRITE_SCRIPT_PROMPT
 from app.modules.inbox.agent_chat import HANDOFF_STARTED_TEXT
 
 
@@ -162,3 +162,29 @@ def test_a_service_name_with_digits_is_sent(chat, caplog):
         chat.answer(1, ai)
     assert chat.agent_bodies() == ["Do you need the 2BHK deep clean?"]
     assert turn_lines(caplog)[0].ai_calls == 1
+
+
+def test_devanagari_draft_for_a_hinglish_customer_is_rewritten(chat, caplog):
+    # Regression (CI eval on PR #132): a Hinglish Customer got a Devanagari reply. Code catches it
+    # and the one rewrite gets the script note, not the facts note.
+    chat.send("AC service karwani hai, AC thanda nahi kar raha.")
+    ai = DraftsAI(["कृपया अपना नाम बताइए।", "Kripya apna naam bataiye."])
+    with caplog.at_level(logging.INFO):
+        chat.answer(1, ai)
+    assert chat.agent_bodies() == ["Kripya apna naam bataiye."]
+    assert REWRITE_SCRIPT_PROMPT.template in ai.systems[1]
+    assert REWRITE_PROMPT.template not in ai.systems[1]
+    [line] = turn_lines(caplog)
+    assert (line.post_check, line.ai_calls) == ("script", 2)
+
+
+def test_devanagari_draft_for_a_hindi_customer_is_sent(chat, caplog):
+    # A Customer who wrote Devanagari once may get Devanagari, even after a Latin chip tap.
+    chat.send("नमस्ते, मुझे एसी की सर्विस करवानी है।")
+    chat.answer(1, DraftsAI(["कृपया अपना नाम बताइए।"]))
+    chat.send("No")
+    ai = DraftsAI(["ठीक है, कृपया बताइए कि आप क्या चाहते हैं।"])
+    with caplog.at_level(logging.INFO):
+        chat.answer(3, ai)
+    assert ai.may_call_tools == [True]
+    assert turn_lines(caplog)[-1].post_check is None
