@@ -267,7 +267,7 @@ flowchart LR
     S -- yes --> B{"Daily cap +<br/>monthly wallet OK?<br/>(checked on every AI call)"}
     B -- no --> H
     B -- yes --> T["Run the turn<br/>(15 s deadline)"]
-    T --> P{"Post-check:<br/>money, time, date?"}
+    T --> P{"Post-check:<br/>money, time, date,<br/>wrong script?"}
     P -- clean --> R[Send the reply]
     P -- "fails twice" --> H
 ```
@@ -280,7 +280,7 @@ flowchart LR
 | **Daily cap** | 200 AI calls per business per day. Counted *before* the call. | `cap.py` |
 | **Monthly wallet** | $3 of AI spend per month for the whole app. The most a call can cost is held back first, then corrected. | `cap.py`, `pricing.py` |
 | **Fail closed** | If Valkey is down, we cannot count, so we do not call the AI. | `metered.py` |
-| **Post-check** | A reply with money, a time, or a date (in digits or words, any script) is rewritten once, then a person takes over. | `guardrails.py` |
+| **Post-check** | A reply with money, a time, or a date (in digits or words, any script) is rewritten once, then a person takes over. So is a reply in Hindi script to a Customer who only writes in English letters. | `guardrails.py` |
 | **Language** | English, Hindi, Hinglish. Any other script goes to a person. | `guardrails.py` |
 | **Write gate** | The Agent writes only while it still owns the chat. A person who takes over wins at once. | `actions.py` |
 | **Privacy** | Phone numbers and addresses are masked before logs and traces. Grafana never gets message text. | `core/masking.py`, `llm_trace.py` |
