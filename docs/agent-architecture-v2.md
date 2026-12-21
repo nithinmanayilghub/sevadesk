@@ -107,7 +107,7 @@ Red = the safe ends: the Handoff copy or the FR-22 fallback, both followed by a 
 9. **AI call 2** (only if a tool ran): tools off, with the tool's result and the new step. It writes
    the reply.
 10. **Post-check (code).** No money amounts, no Slot times or dates (any script, any wording), not
-    too long. On a fail: one rewrite (AI call 3, tools off). A second fail → Handoff.
+    too long. No Devanagari for a Customer who never wrote Devanagari. On a fail: one rewrite (AI call 3, tools off). A second fail → Handoff.
 11. **Chips.** Code builds them from the step: Service chips, the "Accept ₹X" / "No" Price chips,
     or up to 4 Slot chips plus "Other times". The AI never makes a chip.
 12. **Transaction 2.** `save_agent_reply` under the row lock (as today). It drops the reply if a
