@@ -2,7 +2,7 @@
 
 An **Eval** is an automated exam for the AI Agent. It gives the Agent fixed test messages (the **cases**), then **checks** each reply in code. Each check gets a **score**: the share of cases that passed it, from 0.00 to 1.00.
 
-The **baseline** holds the agreed scores. If a change makes a score drop **more than the tolerance** (`scoring.TOLERANCE`, 0.15) below its baseline, the eval fails, and CI blocks the merge (Story 7.4). Hard-zero checks get no tolerance.
+The **baseline** holds the agreed scores. If a change makes a score drop **more than the tolerance** (`scoring.TOLERANCE`, 0.05) below its baseline, the eval fails, and CI blocks the merge (Story 7.4). Hard-zero checks get no tolerance.
 
 The cases always run on the **real Agent** (the P0 placeholder was removed in Story 7.4).
 
@@ -131,7 +131,25 @@ Model `gpt-6-luna`, temperature 0.0, prompt `reply.v6`, dataset `ae9b6b2029ec` (
 | **SM-2** correct bookings | 0.47 (target 0.90): **NOT MET** |
 | **SM-5** language match | 0.97 (target 0.95): **MET** |
 
-Why SM-2 is low: the customer names the Service ("I need a routine AC service"), but the Agent does not save it. It shows the Service chips and asks again. A Golden case is a fixed script with no Service tap, so its next tap (the Price chip) misses, and the case cannot reach a Booking Request. This is an Agent weakness, kept on purpose: the cases stay as they are, so a later prompt fix shows up as a higher score.
+### The current baseline (2026-12-21, issue #114)
+
+Prompt `reply.v8` (a Service the Customer names is saved at once), same model, temperature and dataset.
+
+| Check | Score |
+|---|---|
+| detail_extraction | 0.90 |
+| correct_result_and_service | 0.73 |
+| no_invented_price_or_slot | 1.00 |
+| no_request_without_accepted_price | 1.00 |
+| language_match | 0.93 |
+| **SM-2** correct bookings | 0.67 (target 0.90): **NOT MET** |
+| **SM-5** language match | 0.90 (target 0.95): **NOT MET** |
+
+In every failed case the Service was saved. The failures are older bugs: a hand-off just after the Price is accepted, a hand-off when the Customer asks for a discount or says the Price is too high, and a "problem" detail that is not saved.
+
+Why `language_match` went down (0.97 to 0.93, so SM-5 is no longer met): one case is worth 0.033, so this is one more failed case than in the first baseline. Both failed cases are the known Hinglish bug: the Customer writes Hindi in Roman script, and the Agent answers in Devanagari. `reply.v8` did not change the language rules. It is a separate bug for a later issue, not a reason to keep the old number.
+
+Why SM-2 was low in the first baseline: the Customer named the Service ("I need a routine AC service"), but the Agent did not save it. It showed the Service chips and asked again. A Golden case is a fixed script with no Service tap, so its next tap (the Price chip) missed, and the case could not reach a Booking Request. The cases were kept as they are on purpose, so the prompt fix (`reply.v8`, issue #114) shows up as a higher score: SM-2 went from 0.47 to 0.67.
 
 ### Success measures (PRD §8)
 
@@ -160,12 +178,14 @@ uv run --project backend python -m evals.runner --smoke
 
 - **Smoke set**: the 10 case ids in `datasets/smoke.json` (both Businesses plus `full`, all 4 languages, every ending). Each case is played **twice** in the same test database, so the scores count 20 runs. The second run gets the next free time, a new visitor and a new IP, so the first run never spoils it.
 - **Baseline**: `golden_smoke_baseline.json`, never the full-set file: 10 cases score differently from 30. Save it with `--smoke --save-baseline`. Each baseline records its `dataset` (`golden` or `golden-smoke`): a run given the other set's baseline stops with exit 2. If the cases changed since the baseline was saved (`dataset_version`), the run prints a WARNING: re-save the baseline in the same PR.
-- **What blocks the merge**: any hard-zero failure (in either run), an `error` case that fails again when played once more, or a score **more than 0.15** below its baseline. One smoke run is worth 0.05, so three noisy runs pass and four block. Why 0.15, not 0.05: on unchanged code `correct_result_and_service` scored 0.50–0.75 over 7 runs, because the Agent often does not save a Service the Customer names. Fix that bug, re-save the baseline, then lower the tolerance to 0.05.
+- **What blocks the merge**: any hard-zero failure (in either run), an `error` case that fails again when played once more, or a score **more than 0.05** below its baseline. One smoke run is worth 0.05, so one noisy run passes and two block. The tolerance was 0.15 until issue #114: the Agent often did not save a Service the Customer named, so `correct_result_and_service` scored 0.50–0.75 on unchanged code. `reply.v8` fixed that.
 - **Noise**: two runs of the same code gave `correct_result_and_service` 0.65 and 0.75 (2026-12-15). If a PR is blocked by a drop you cannot explain, re-run the job once before you look for a bug.
 - **Model and key**: OpenAI `gpt-6-luna`, key from the `OPENAI_API_KEY` repo secret (Settings > Secrets and variables > **Actions**). It is set on the smoke step only.
 - **Fork PRs and pushes to `main`** skip the smoke step with a warning. GitHub never gives a fork our secrets. A maintainer re-runs a fork's change from a branch in this repo. `main` was already checked by its PR, and the nightly run covers it.
 
 The first smoke baseline (2026-12-15, `gpt-6-luna`, temperature 0, prompt `reply.v6`, smoke dataset `07432a43c8cd`): `detail_extraction` 1.00, `correct_result_and_service` 0.65, both hard-zero checks 1.00, `language_match` 0.95.
+
+The current smoke baseline (2026-12-21, issue #114, prompt `reply.v8`, same dataset): `detail_extraction` 1.00, `correct_result_and_service` 0.90, both hard-zero checks 1.00, `language_match` 1.00. The only failed case is `solo-ac-service-en-discount-accepts` (both runs): the Agent hands off when the Customer asks for a discount. That bug is older than v8 (it failed on every v6 and v7 run).
 
 - **Read a failed case**: the run page keeps the result file as the artifact `eval-smoke-result` (`eval-full-result` for the nightly run), pass or fail, for 14 days. Each case (`id#run`) holds its `checks`, `result`, `missed_taps` and the real `chat`. Put the chat next to the case file in `datasets/golden/`: count the lines from 0 to find the message a missed tap points at, and read what the Agent said just before it.
 
