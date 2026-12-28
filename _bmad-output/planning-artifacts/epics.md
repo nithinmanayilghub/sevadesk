@@ -73,6 +73,12 @@ This document provides the complete epic and story breakdown for SevaDesk, decom
 - FR-30: The builder turns Scenario Cards into draft conversations with an LLM, reviews them, and saves approved cases in the repo. Each case stores conversation, language, expected details, expected Service and Price shown, and expected result. Only reviewed cases enter. First version ≥ 30 cases, about half English and half Hindi/Hinglish, covering happy paths, missing details, Price and discount questions, no free Slot, request for a person, unsupported language. Uses seeded demo Businesses and fake data.
 - FR-31: A public landing page at `/` explains SevaDesk and links to a demo Chat Page, a demo Owner log-in, and the GitHub repo. It shows how SevaDesk is built (tests, Evals, tracing, AWS deploy), no pricing. Under 1 MB on mobile. Animations stop under reduced motion.
 
+**P2 — Technician Job Page**
+
+- FR-32: A Technician sees their own confirmed Bookings for today and the next 7 days, plus older ones that are not completed, earliest first. Each job shows time, Service, Customer name, phone, address, problem, and accepted Price ("Not given" when missing). One tap calls; one tap opens the address in a maps app. An Owner or Staff member sees only their own jobs here. Works at 360 px.
+- FR-33: A Technician marks their own confirmed Booking On the way, Started, then Done (= completed). Each step's time is saved. Steps can be skipped, never undone. Done asks first. Steps work only for jobs of today or earlier. A repeated tap changes nothing; a cancelled Booking refuses the tap with a clear message. On the way and Started keep the Slot held.
+- FR-34: Owner and Staff see the Job Progress on the Calendar and the Dashboard. The Customer sees "On the way", "Started", and "Done" on the Chat Page within 5 seconds, inside the page's size limit. A phone-in Customer sees nothing until P3.
+
 ### NonFunctional Requirements
 
 - NFR-1 Tenant isolation: no API endpoint or background job reads or writes across Businesses. FR-11 tests run in CI on every PR.
@@ -146,9 +152,9 @@ This document provides the complete epic and story breakdown for SevaDesk, decom
 - UX-DR15: Landing-only glass components: `glass-panel` / glass stat card (white 5% fill, 12px blur, white 10% border, radius xl), landing section wrapper (radius 40, dark gradient), grain overlay at 15%. Never used on app screens.
 
 **Navigation and layout**
-- UX-DR16: Mobile bottom tab bar: Owner/Staff see Dashboard · Inbox · Calendar · More; Technician-only Users see Calendar · More. Inbox tab shows a red count of Needs Human Conversations. Desktop (≥ 1024px): left sidebar with the same items.
+- UX-DR16: Mobile bottom tab bar: Owner/Staff see Dashboard · Inbox · Calendar · More; Technician-only Users see Calendar · More (Story 9.1 adds a Jobs tab for all). Inbox tab shows a red count of Needs Human Conversations. Desktop (≥ 1024px): left sidebar with the same items.
 - UX-DR17: Inbox two-pane layout on desktop (list left, Conversation right); single pane on mobile.
-- UX-DR18: Default landing screen after log-in: Dashboard for Owner/Staff; Calendar for Technician-only Users.
+- UX-DR18: Default landing screen after log-in: Dashboard for Owner/Staff; Calendar for Technician-only Users (Jobs from Story 9.1).
 - UX-DR19: Breakpoints 360 (min), 768 (tablet, wider cards), 1024 (sidebar, two-pane). Mobile-first. App surfaces solid only: no glass, grain, or blur.
 
 **Screen states and flows**
@@ -206,6 +212,9 @@ FR-28: Epic 8 - Owner Dashboard
 FR-29: Epic 8 - Seeded demo Businesses and reset
 FR-30: Epic 7 - Golden Dataset
 FR-31: Epic 8 - Landing page
+FR-32: Epic 9 - My jobs (Story 9.1)
+FR-33: Epic 9 - Update Job Progress (Story 9.2)
+FR-34: Epic 9 - Others see the progress (Story 9.3)
 
 NFRs are cross-cutting. First home: NFR-1 Epic 2 (then every epic); NFR-2 Epic 7 (placeholder in Epic 1); NFR-3 Epic 4 (polling) and Epic 6 (agent); NFR-4 Epic 1 (baseline) and Epic 6 (LLM tracing); NFR-5 Epic 2 (log-in) and Epic 4 (public chat); NFR-6 Epic 4 (Chat Page budget); NFR-7 Epic 1 (cost guardrails) and Epic 6 (daily cap); NFR-8 Epic 1 (masking) and Epic 4 (notice, delete Customer); NFR-9 Epic 4 (channel port) and Epic 6 (AI port); NFR-10 every epic.
 
@@ -242,6 +251,10 @@ The builder creates a reviewed Golden Dataset of at least 30 English and Hindi/H
 ### Epic 8: Dashboard and Portfolio Demo
 The Owner sees today at a glance. Demo and AWS start with seeded solo and team Businesses that can be reset. A public landing page explains SevaDesk and opens the demo. The full app deploys to AWS and passes the E2E tests there.
 **FRs covered:** FR-28, FR-29, FR-31
+
+### Epic 9: Technician Job Page
+A Technician sees their own jobs on a phone, calls the Customer or opens the map with one tap, and marks each job On the way, Started, and Done. Owner, Staff, and the Customer see the progress.
+**FRs covered:** FR-32, FR-33, FR-34
 
 ## Epic 1: Walking Skeleton
 
@@ -1647,3 +1660,159 @@ So that SevaDesk is portfolio-ready.
 **Given** the demo session is over
 **When** the builder runs the destroy command
 **Then** no billable AWS resource remains (FR-6)
+
+## Epic 9: Technician Job Page
+
+A Technician sees their own jobs on a phone, calls the Customer or opens the map with one tap, and marks each job On the way, Started, and Done. Owner, Staff, and the Customer see the progress.
+
+**Notes for all Epic 9 stories (checked against the code, 2026-12-28):**
+- Build in order: 9.1, 9.2, 9.3. Each one works without the next one.
+- `inbox` owns Customers and chats, and `bookings` never imports `inbox`. So the new routes live in `inbox` and call `bookings` first, like the Calendar and the confirm route do (AR-2, AR-4).
+- No AI, GPS, photos, notes, or final amount in this epic (PRD §4.11).
+
+### Story 9.1: A Technician sees their own jobs
+
+As a Technician,
+I want one phone page with my jobs and everything I need for each one,
+So that I know where to go, when, and what is broken.
+
+**Acceptance Criteria:**
+
+**Given** a logged-in User with any Role
+**When** they open the new Jobs page (`/app/jobs`)
+**Then** it lists the confirmed Bookings assigned to them that start today or in the next 7 days, plus every older one that is still confirmed, earliest first (FR-32)
+**And** "today" is the Business's date, not the server's (AR-5)
+**And** completed, cancelled, and requested Bookings are not in the list
+
+**Given** a User who is also Owner or Staff
+**When** they open the Jobs page
+**Then** they see only the jobs assigned to them, not the whole team's (FR-32)
+**And** `assigned_bookings_filter` is not enough here, because it returns "no filter" for Owner and Staff
+
+**Given** a job in the list
+**When** it is drawn
+**Then** it shows the date, time, Service, Customer name, phone, address, problem, and accepted Price as "from ₹X" (FR-32, UX-DR4)
+**And** a missing name, phone, address, or problem shows as "Not given"
+
+**Given** a job with a phone number and an address
+**When** the Technician taps "Call" or "Open map"
+**Then** "Call" opens the phone app with the number, and "Open map" opens a maps app or site with the address (FR-32)
+**And** each button is at least 44px high, and it is not shown when its detail is missing (UX-DR31)
+
+**Given** a Booking Request or a Booking that Staff make from a chat
+**When** it is saved
+**Then** the Booking keeps its own copy of the chat's address and problem, in `bookings` (a new nullable `problem` column; `address` exists already)
+**And** a second booking in the same chat, which clears the chat's problem, does not change the first job's problem (regression test)
+**And** Bookings made before this story, and phone-in Bookings, show "Not given" where nothing was saved
+
+**Given** the navigation
+**When** a User logs in
+**Then** a "Jobs" tab shows between Inbox and Calendar, and a Technician-only User lands on Jobs, not on the Calendar (replaces that part of UX-DR16 and UX-DR18)
+**And** five tabs fit on a 360px-wide screen (NFR-6)
+
+**Given** the page states
+**When** the page loads, fails, or has no jobs
+**Then** it shows Skeleton rows, "Try again", or "No jobs in the next 7 days." (UX-DR25)
+**And** it loads again when the User comes back to the browser tab, so a cancelled job does not stay on the screen
+
+**Given** the new endpoint
+**When** the isolation suite runs
+**Then** it covers another Business's jobs, and a second Technician's jobs in the same Business (FR-11, NFR-1)
+**And** no name, phone, address, or problem goes into a log or trace (NFR-8)
+
+### Story 9.2: A Technician updates Job Progress
+
+As a Technician,
+I want to mark my job On the way, Started, and Done with one tap,
+So that I report my work without a phone call to the office.
+
+**Acceptance Criteria:**
+
+**Given** a confirmed Booking
+**When** its Job Progress is read
+**Then** it is not started, on the way, or started, and `bookings` works it out in one place from the saved step times (FR-33)
+**And** Job Progress is not a new Booking state: the Booking stays `confirmed` until it is completed (AR-15)
+
+**Given** the Technician's own confirmed job of today or earlier
+**When** they tap "On the way" or "Started"
+**Then** the system saves the time of that step, and the page shows the new progress and only the steps that are still possible (FR-33)
+**And** the Slot stays held (FR-33)
+
+**Given** the same job
+**When** the Technician taps "Done"
+**Then** a dialog asks "Mark this job as done? This cannot be undone." first
+**And** after "Yes", the Booking becomes `completed`, its time is saved, and the job leaves the list (FR-33)
+**And** the time is also saved when Owner or Staff complete a Booking from the Calendar, because the Owner Assistant needs it (FR-35)
+
+**Given** a job that is not started
+**When** the Technician taps "Started" or "Done" directly
+**Then** the system accepts it, and the skipped step has no saved time (FR-33)
+
+**Given** a job that is already started
+**When** a request asks for "On the way"
+**Then** the system refuses with 409 and a clear message, and changes nothing (FR-33)
+
+**Given** a step that is already saved
+**When** the same tap arrives again (double tap or a retry on a slow network)
+**Then** the answer is a success, and the first saved time does not change (FR-33)
+
+**Given** a job that starts tomorrow or later on the Business clock
+**When** the Technician looks at it
+**Then** it shows no step buttons, and the server refuses a step with 409 (FR-33)
+
+**Given** a Booking that Staff cancelled while the page was open
+**When** the Technician taps a step
+**Then** the server refuses with 409, the page says "This booking was cancelled.", and the list loads again (FR-33)
+
+**Given** a cancel and a "Done" that arrive at the same moment
+**When** both run in parallel in an integration test
+**Then** exactly one wins, because each is a guarded `UPDATE … WHERE state = 'confirmed'` (AR-14)
+
+**Given** a User who sends a step for a job that is not assigned to them
+**When** the server checks it
+**Then** it answers 404 and changes nothing, also for an Owner or Staff member and for another Business's job (FR-10, FR-11)
+**And** the Calendar's Cancel and Complete still need Inbox access; a Technician-only User still sees the Calendar sheet read-only (FR-27)
+
+### Story 9.3: The team and the Customer see the progress
+
+As a Customer,
+I want to see when the technician is on the way,
+So that I do not have to call and ask.
+
+**Acceptance Criteria:**
+
+**Given** a confirmed Booking with Job Progress
+**When** Owner or Staff open the Calendar, its Booking detail sheet, or the Dashboard
+**Then** the job shows "On the way" or "Started" with text and an icon, never color alone (FR-34, UX-DR6)
+**And** the Dashboard shows a change within 5 seconds, through the poll it has already
+**And** a done job shows as "Completed" on the Calendar and leaves the Dashboard's list of today's jobs, as it does now
+
+**Given** a Booking with a Conversation
+**When** the Technician saves a step
+**Then** the chat gets one system Message in the same transaction: "On the way: {Service}.", "Started: {Service}.", or "Done: {Service}." (FR-34)
+**And** the Customer sees it on the Chat Page within 5 seconds
+**And** a repeated tap adds no second Message
+
+**Given** Owner or Staff complete a Booking from the Calendar or the Dashboard
+**When** the Booking has a Conversation
+**Then** the Customer gets the same "Done" Message (FR-34)
+**And** the complete route therefore runs through `inbox`, with `bookings` called first (AR-4)
+
+**Given** a phone-in Booking with no Conversation
+**When** a step is saved
+**Then** the step works, and no Message is written (FR-34)
+
+**Given** a chat with progress Messages
+**When** the Agent answers a later Customer Message
+**Then** the AI reads a neutral line for each one, like it does for "Confirmed" (`agent/context.py`), and it promises no arrival time (FR-20)
+**And** a progress Message starts no Agent reply and does not change the Conversation state (AR-15)
+**And** the smoke Evals pass (NFR-2)
+
+**Given** the Chat Page
+**When** CI checks its size
+**Then** it stays within 200 KB (NFR-6)
+**And** the progress uses the chat's normal system Message, so the Chat Page needs no new component (about 100 bytes are left)
+
+**Given** a Playwright test with the `FakeAI` adapter
+**When** CI runs it at a 360px phone width
+**Then** a Technician marks a chat job On the way, Started, and Done, and the Customer's Chat Page shows each step within 5 seconds (NFR-10)
