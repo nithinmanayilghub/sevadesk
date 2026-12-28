@@ -348,7 +348,7 @@ backend/app/
 │   └── demo/      # demo businesses and "Demo log-in"
 ├── main.py        # API entry point
 └── worker.py      # background worker entry point
-frontend/src/app/  # pages: /c/[slug] (Chat Page), /app/inbox, /app/calendar, /login, /signup
+frontend/src/app/  # pages: /c/[slug] (Chat Page), /app/inbox, /app/jobs, /app/calendar, /login, /signup
 evals/             # Golden cases, eval runner, checks, baselines
 infra/
 ├── compose/       # local stack (docker compose)

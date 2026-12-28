@@ -4,7 +4,7 @@
 // - A missing detail says "Not given", and its button (Call, Open map) is not shown.
 // - The page loads again when the person comes back to it, so a cancelled job goes away.
 //   A Technician is often on a weak signal: if that reload fails, the jobs STAY on screen (the
-//   address is still needed) and a line says that the list may be old.
+//   address is still needed), and a line says that the list may be old, with a Try again button.
 // Every time is on the Business clock (UX-DR4).
 import { MapPin, Phone } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
@@ -71,10 +71,16 @@ export function JobsView() {
       {(jobs.status === "failed" || jobs.status === "not_found") && <LoadFailed onRetry={reload} />}
       {jobs.status === "ready" && (
         <>
-          {/* Always in the page, so a screen reader hears the text when it appears. */}
-          <p role="status" className="text-sm text-muted-foreground empty:hidden">
+          {/* Always in the page (sr-only while empty, not display:none), so a screen reader hears
+              the text when it appears. */}
+          <p role="status" className={mayBeOld ? "text-sm text-muted-foreground" : "sr-only"}>
             {mayBeOld && "Could not update. This list may be old."}
           </p>
+          {mayBeOld && (
+            <Button variant="outline" className="self-start" onClick={() => void refresh()}>
+              Try again
+            </Button>
+          )}
           {jobs.data.jobs.length === 0 && <p className="text-muted-foreground">No jobs in the next 7 days.</p>}
           {jobs.data.jobs.map((job) => (
             <JobCard key={job.booking_id} job={job} timeZone={jobs.data.timezone} />

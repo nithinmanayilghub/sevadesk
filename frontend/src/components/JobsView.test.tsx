@@ -189,7 +189,7 @@ test("a 401 shows no line: the browser is on its way to log-in", async () => {
   expect(screen.queryByText(OLD_LIST)).not.toBeInTheDocument();
 });
 
-test("two returns: the newer answer wins, whichever comes first", async () => {
+test("two returns: the newer answer wins when the older one comes first", async () => {
   await renderWith(JOB);
   const answerFirst = hold();
   await comeBack();
@@ -198,6 +198,34 @@ test("two returns: the newer answer wins, whichever comes first", async () => {
   await answerFirst(good(JOB)); // from before the cancel
   await answerSecond(good()); // the job is cancelled
   expect(screen.queryByText("Fan repair")).not.toBeInTheDocument();
+});
+
+test("two returns: the newer answer wins when the older one comes last", async () => {
+  await renderWith(JOB);
+  const answerFirst = hold();
+  await comeBack();
+  const answerSecond = hold();
+  await comeBack();
+  await answerSecond(good()); // the job is cancelled
+  await answerFirst(good(JOB)); // from before the cancel, and late
+  expect(screen.queryByText("Fan repair")).not.toBeInTheDocument();
+});
+
+test("Try again beside the old-list line loads again, and keeps the jobs meanwhile", async () => {
+  await renderWith(JOB);
+  // The empty status line is in the page before it is needed, and not hidden from screen readers:
+  // only then do they read the text when it appears.
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  expect(screen.getByRole("status")).not.toHaveClass("empty:hidden");
+  answerOnce(bad());
+  await comeBack();
+  const answer = hold();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(screen.getByText("12 MG Road, Pune")).toBeInTheDocument();
+  await answer(good({ ...JOB, address: "7 Park Street, Pune" }));
+  expect(screen.getByText("7 Park Street, Pune")).toBeInTheDocument();
+  expect(screen.queryByText(OLD_LIST)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
 });
 
 test("two returns: a late failure of the older one does not say the list is old", async () => {

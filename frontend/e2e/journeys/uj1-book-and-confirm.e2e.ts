@@ -60,7 +60,8 @@ test("customer books, owner confirms, chat shows Confirmed", async ({ page: owne
     const box = (await tab.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(screenWidth);
-    expect(await tab.evaluate((link) => link.scrollWidth <= link.clientWidth)).toBe(true);
+    // + 1: browsers round part-pixel widths in different ways.
+    expect(await tab.evaluate((link) => link.scrollWidth <= link.clientWidth + 1)).toBe(true);
   }
   expect(await owner.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(screenWidth);
 });
