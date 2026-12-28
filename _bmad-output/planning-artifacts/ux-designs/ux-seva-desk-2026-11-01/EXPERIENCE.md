@@ -34,7 +34,8 @@ sources:
 | Dashboard | `/app` | Owner, Staff | Log-in (default for Owner/Staff) | Today at a glance, items needing action | FR-28, FR-18a |
 | Inbox | `/app/inbox` | Owner, Staff | Nav, Dashboard items | List of Conversations | FR-23 |
 | Conversation | `/app/inbox/{id}` | Owner, Staff | Inbox row | History, reply, Handoff, Booking Request card | FR-21, FR-24, FR-25 |
-| Calendar | `/app/calendar` | All Roles | Nav (default for Technician-only Users) | Day and week views; Technicians see only their own jobs | FR-26, FR-27 |
+| Jobs (Epic 9) | `/app/jobs` | All Roles | Nav (default for Technician-only Users) | The User's own jobs: call, map, and On the way / Started / Done | FR-32, FR-33 |
+| Calendar | `/app/calendar` | All Roles | Nav | Day and week views; Technicians see only their own jobs | FR-26, FR-27 |
 | Booking detail | sheet over Calendar or Conversation | Owner, Staff (Technician read-only) | Calendar block, Booking Request card | Confirm, change, decline, cancel, complete | FR-25, FR-27 |
 | Customer detail | sheet from Conversation | Owner | Conversation header | Customer data; delete Customer (DPDP) | NFR-8 |
 | Settings → Services | `/app/settings/services` | Owner | Nav "More" | Services with duration and Price | FR-12 |
@@ -44,7 +45,7 @@ sources:
 | Settings → Appearance | `/app/settings/appearance` | All | Nav "More" | Theme: system / light / dark | — |
 
 **Navigation:**
-- **Mobile:** a bottom tab bar. Owner and Staff see Dashboard · Inbox · Calendar · More. Technician-only Users see Calendar · More. The Inbox tab shows a red count of Needs Human Conversations.
+- **Mobile:** a bottom tab bar. Owner and Staff see Dashboard · Inbox · Jobs · Calendar · More. Technician-only Users see Jobs · Calendar · More (Jobs from Epic 9). The Inbox tab shows a red count of Needs Human Conversations.
 - **Desktop (≥1024px):** a left sidebar with the same items. The Inbox uses a two-pane layout: the list on the left and the Conversation on the right.
 - **Solo Owner (one active Technician):** the Team page says "Just you for now", and no screen asks the User to assign a Technician (FR-25).
 
@@ -61,6 +62,7 @@ sources:
 | Confirmed (Customer) | "Confirmed: {Service}, {date}, {time}." |
 | Expired (Customer) | "Not confirmed. Please contact the business, or send a new request below." |
 | Declined (Customer) | "{Business} can't take this request. Reason: {reason}." |
+| Job Progress (Customer, Epic 9) | "On the way: {Service}." / "Started: {Service}." / "Done: {Service}." |
 | AI failure (Customer) | "We got your message. The team will reply soon." (FR-22) |
 | Handoff started (Customer) | "Connecting you to the team. Someone will reply here." |
 | Empty Inbox (User) | "No conversations yet. Share your chat link to get your first customer." + Copy link |
@@ -76,6 +78,7 @@ sources:
 - **Handoff bar** (Conversation): during a Handoff: "You are replying. The Agent is paused." + "Give back to Agent". When the Agent is active: "Agent is replying" + "Take over".
 - **Composer:** a multi-line input with a Send button. Sending a User reply starts a Handoff (FR-24). The User sees this once as a hint: "Your reply pauses the Agent."
 - **Calendar:** the day view is the default on mobile. The week view is the default on desktop. Booking blocks are colored by status badge rules. Requested Bookings show with a dashed border, because they hold the Slot but are not confirmed.
+- **Job card** (Jobs page, Epic 9): date, time, Service, Customer, address, problem, and Price; Call and Open map; then the steps still possible. Done asks first. Jobs after today show no step buttons. A missing detail shows "Not given".
 
 ## State Patterns
 

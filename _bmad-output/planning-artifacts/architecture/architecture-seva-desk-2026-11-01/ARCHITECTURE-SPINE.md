@@ -137,7 +137,7 @@ flowchart TD
 
 - **Binds:** FR-18a, FR-21, FR-23–FR-25, FR-27
 - **Prevents:** screens or the worker setting states their own way.
-- **Rule:** `inbox` owns Conversation state: `agent | handoff | closed`, changed only by named front-door functions (`start_handoff`, `end_handoff`, `close`). A User reply calls `start_handoff`. The Inbox "Booking Request" badge is derived from the Booking status, not stored. `bookings` owns Booking state: `requested → confirmed | declined | expired`, `confirmed → completed | cancelled`; only `bookings` functions change it (AD-9).
+- **Rule:** `inbox` owns Conversation state: `agent | handoff | closed`, changed only by named front-door functions (`start_handoff`, `end_handoff`, `close`). A User reply calls `start_handoff`. The Inbox "Booking Request" badge is derived from the Booking status, not stored. `bookings` owns Booking state: `requested → confirmed | declined | expired`, `confirmed → completed | cancelled`; only `bookings` functions change it (AD-9). **Added 2026-12-28 (Epic 9):** Job Progress (not started, on the way, started) is not a Booking state. `bookings` derives it from saved step times on a `confirmed` Booking, and only `bookings` writes those times. The Customer sees a step as a system Message that `inbox` saves in the same transaction, after it calls `bookings`.
 
 ### AD-11 — Swappable providers behind ports
 
