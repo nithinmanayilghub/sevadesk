@@ -2,7 +2,7 @@
 title: "PRD: SevaDesk"
 status: final
 created: 2026-11-01
-updated: 2026-11-01
+updated: 2026-12-28
 sources:
   - _bmad-output/planning-artifacts/briefs/brief-seva-desk-2026-11-01/brief.md
   - docs/project-seed.md
@@ -12,7 +12,7 @@ sources:
 
 ## 0. Document Purpose
 
-This PRD is for the solo builder and for the next BMAD steps: UX, architecture, and epics and stories. It turns the final product brief into testable requirements. It gives full detail only for the MVP (P0 + P1). P2–P6 appear as a short roadmap. Each later phase gets a PRD update before its work starts.
+This PRD is for the solo builder and for the next BMAD steps: UX, architecture, and epics and stories. It turns the final product brief into testable requirements. It gives full detail for the MVP (P0 + P1) and for the first part of P2 (§4.11). The rest of P2–P6 appears as a short roadmap. Each later phase gets a PRD update before its work starts.
 
 How to read it:
 - §3 Glossary fixes the words. All other sections use them exactly.
@@ -76,6 +76,7 @@ The MVP proves the core loop: **a customer message becomes an approved job on th
 - **Working Hours** — The weekly hours when a Business accepts jobs.
 - **Slot** — A start time and an end time inside Working Hours, when a Technician is free for a Service.
 - **Booking** — A planned job: a Customer, a Service, an address, a Slot, and a status. Statuses: **requested**, **confirmed**, **declined**, **expired**, **cancelled**, **completed**.
+- **Job Progress** (P2) — How far a Technician is with a confirmed Booking: **not started**, **on the way**, or **started**. It is not a status: the Booking stays confirmed until it is completed.
 - **Booking Request** — A Booking with status requested. It waits for a User to approve it.
 - **Dashboard** — The Owner's home screen: today's work and the items that need action.
 - **Golden Dataset** — A fixed set of example Customer conversations (English and Hindi) with the expected results. Evals use it.
@@ -143,6 +144,7 @@ The system allows each action only for the Roles that may do it:
 | Manage Services, Working Hours, and team | ✓ | | |
 | Use the Inbox and approve Bookings | ✓ | ✓ | |
 | See own assigned Bookings | ✓ | ✓ | ✓ |
+| Update Job Progress on own assigned Bookings (P2, FR-33) | ✓ | ✓ | ✓ |
 | See the Dashboard | ✓ | ✓ (without team settings) | |
 
 - A request for a forbidden action returns 403 and changes nothing.
@@ -247,7 +249,7 @@ A User sees a day view and a week view of the Bookings. A Technician sees only t
 - The views work on a 360-pixel-wide phone screen.
 
 #### FR-27: Create, cancel, and complete Bookings by hand
-A User with Inbox access can create a Booking for a phone-in Customer, cancel a Booking, and mark a Booking as completed.
+A User with Inbox access can create a Booking for a phone-in Customer, cancel a Booking, and mark a Booking as completed. From P2, a Technician can also complete their own Bookings (FR-33).
 
 ### 4.7 Owner Dashboard (P1)
 
@@ -284,6 +286,33 @@ A visitor can learn what SevaDesk does and open the demo from one page.
 - It shows how SevaDesk is built (tests, Evals, tracing, AWS deploy). It shows no pricing, because SevaDesk has no paid plans.
 - It loads under 1 MB on mobile, and its animations stop when the visitor's device asks for reduced motion.
 
+### 4.11 Technician Job Page (P2)
+
+**Description:** A Technician sees their jobs on a phone and reports progress with one tap. Today a Technician can see a job but cannot mark it as done.
+
+#### FR-32: My jobs
+A Technician can see their own confirmed Bookings for today and the next 7 days, plus any older one that is not completed. The earliest comes first, so older open jobs are at the top.
+- Each job shows the time, Service, Customer name, phone, address, problem, and accepted Price. A missing detail shows as "Not given".
+- One tap calls the Customer. One tap opens the address in a maps app.
+- A Technician never sees another Technician's jobs. A User who also has the Owner or Staff Role sees only their own jobs on this page.
+- The page works on a 360-pixel-wide phone screen.
+
+#### FR-33: Update Job Progress
+A Technician can mark their own confirmed Booking as **On the way**, **Started**, and then **Done**. Done changes the Booking status to completed.
+- The system saves the time of each step.
+- A Technician can skip a step, but cannot go back.
+- Done asks for a confirmation first, because it cannot be undone.
+- The steps work only for jobs of today or earlier, because a wrong tap cannot be undone.
+- A repeated tap changes nothing. If the Booking was cancelled, the tap is refused with a clear message.
+- On the way and Started do not free the Slot.
+
+#### FR-34: Others see the progress
+Owner and Staff see the Job Progress on the Calendar and the Dashboard. The Customer sees "On the way", "Started", and "Done" on the Chat Page.
+- A change appears on the Chat Page within 5 seconds, and the page stays within its size limit (NFR-6).
+- A phone-in Customer has no Conversation, so they see nothing until P3.
+
+**Not in this section:** GPS or live location, job photos, technician notes, final amount, estimates, GST invoices, and payments.
+
 ## 5. Cross-Cutting Non-Functional Requirements
 
 - **NFR-1 Tenant isolation.** No API endpoint or background job reads or writes across Businesses. FR-11's tests run in CI on every pull request.
@@ -312,9 +341,13 @@ A visitor can learn what SevaDesk does and open the demo from one page.
 
 FR-1 to FR-31 (including FR-16a and FR-18a) and NFR-1 to NFR-10.
 
-### 7.2 Roadmap After the MVP (detail comes in a PRD update before each phase)
+### 7.2 In Scope for P2, First Part
 
-- **P2 Field ops:** technician mobile job view and job status updates, estimates, GST invoices, mock payment link.
+FR-32 to FR-34 (Technician Job Page). The other P2 items get their own PRD update.
+
+### 7.3 Roadmap After the MVP (detail comes in a PRD update before each phase)
+
+- **P2 Field ops:** technician mobile job view and job status updates (specified in 4.11), then estimates, GST invoices, mock payment link.
 - **P3 Channels and payments:** WhatsApp Business API, SMS, Razorpay UPI. Customers get booking updates on WhatsApp.
 - **P4 Growth:** Google review requests, AMC reminders, campaigns.
 - **P5 Intelligence:** Hindi, Kannada, and Tamil in the app screens and the Agent; analytics; an "AI business manager" that answers questions about revenue.
