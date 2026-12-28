@@ -50,7 +50,7 @@ test("a valid link shows the email, and Join logs in and goes to the right page"
   render(<AcceptInviteForm token="t1" />);
   expect(await screen.findByText("You're joining as tech@shop.in.")).toBeInTheDocument();
   join();
-  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/app/calendar"));
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/app/jobs"));
   expect(POST).toHaveBeenCalledWith("/api/v1/invites/accept", {
     body: { token: "t1", password: "correct horse battery" },
   });

@@ -40,7 +40,7 @@ test("sends email and password, then goes to the landing page for the permission
   POST.mockResolvedValue({ data: { roles: ["technician"], permissions: ["see_own_bookings"] } } as never);
   render(<LoginForm />);
   fillAndSubmit();
-  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/app/calendar"));
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/app/jobs"));
   expect(POST).toHaveBeenCalledWith("/api/v1/login", {
     body: { email: "owner@shop.in", password: "correct horse battery" },
   });

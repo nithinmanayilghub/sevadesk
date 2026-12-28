@@ -18,7 +18,13 @@ test("shows the Owner's items in both navs, and marks the current page", () => {
   );
   for (const name of ["Main", "Sidebar"]) {
     const nav = within(screen.getByRole("navigation", { name }));
-    expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual(["Dashboard", "Inbox", "Calendar", "More"]);
+    expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Dashboard",
+      "Inbox",
+      "Jobs",
+      "Calendar",
+      "More",
+    ]);
     expect(nav.getByRole("link", { name: "Calendar" })).toHaveAttribute("aria-current", "page");
     expect(nav.getByRole("link", { name: "Dashboard" })).not.toHaveAttribute("aria-current");
   }
