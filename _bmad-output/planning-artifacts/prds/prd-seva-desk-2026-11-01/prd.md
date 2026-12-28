@@ -12,7 +12,7 @@ sources:
 
 ## 0. Document Purpose
 
-This PRD is for the solo builder and for the next BMAD steps: UX, architecture, and epics and stories. It turns the final product brief into testable requirements. It gives full detail for the MVP (P0 + P1) and for the first part of P2 (§4.11). The rest of P2–P6 appears as a short roadmap. Each later phase gets a PRD update before its work starts.
+This PRD is for the solo builder and for the next BMAD steps: UX, architecture, and epics and stories. It turns the final product brief into testable requirements. It gives full detail for the MVP (P0 + P1) and for the first part of P2 (§4.11 to §4.13). The rest of P2–P6 appears as a short roadmap. Each later phase gets a PRD update before its work starts.
 
 How to read it:
 - §3 Glossary fixes the words. All other sections use them exactly.
@@ -67,8 +67,9 @@ The MVP proves the core loop: **a customer message becomes an approved job on th
 - **Chat Page** — The public web page of a Business where Customers chat. It has a shareable link.
 - **Channel** — The route a message travels. In the MVP, the only Channel is webchat (the Chat Page). WhatsApp and SMS come in P3.
 - **Conversation** — All Messages between one Customer and one Business on one Channel.
-- **Message** — One piece of text in a Conversation. It comes from the Customer, the Agent, or a User.
+- **Message** — One piece of text in a Conversation. From P2, it can also carry a photo (FR-38). It comes from the Customer, the Agent, or a User.
 - **Agent** — The AI that replies to Customers on behalf of a Business.
+- **Owner Assistant** (P2) — The AI that answers the Owner's questions about their own Business. It only reads data. It is not the Agent, and Customers never talk to it.
 - **Handoff** — The state where a User, not the Agent, answers a Conversation.
 - **Inbox** — The list of all Conversations of a Business, for Owner and Staff.
 - **Service** — A job type that a Business offers, with a name, a duration, and a Price.
@@ -145,6 +146,7 @@ The system allows each action only for the Roles that may do it:
 | Use the Inbox and approve Bookings | ✓ | ✓ | |
 | See own assigned Bookings | ✓ | ✓ | ✓ |
 | Update Job Progress on own assigned Bookings (P2, FR-33) | ✓ | ✓ | ✓ |
+| Ask the Owner Assistant (P2, FR-35) | ✓ | | |
 | See the Dashboard | ✓ | ✓ (without team settings) | |
 
 - A request for a forbidden action returns 403 and changes nothing.
@@ -311,7 +313,63 @@ Owner and Staff see the Job Progress on the Calendar and the Dashboard. The Cust
 - A change appears on the Chat Page within 5 seconds, and the page stays within its size limit (NFR-6).
 - A phone-in Customer has no Conversation, so they see nothing until P3.
 
-**Not in this section:** GPS or live location, job photos, technician notes, final amount, estimates, GST invoices, and payments.
+**Not in this section:** GPS or live location, photos taken by the Technician, technician notes, final amount, estimates, GST invoices, and payments.
+
+### 4.12 Owner Assistant (P2)
+
+**Description:** The Owner asks a question in plain words, such as "What was the value of finished jobs this week?", and gets a short, correct answer from their own data. Code calculates every number. The AI only understands the question and words the answer.
+
+#### FR-35: Ask about the Business
+An Owner can type a question in English or Hindi and get an answer in the same language. Staff and Technicians cannot use it. [ASSUMPTION: Owner only]
+- It can answer about: the number and total Price of completed Bookings, Bookings by status, new Conversations, and waiting Booking Requests.
+- It can split Booking answers by Service or by Technician, and compare two periods.
+- It understands periods such as today, this week, and last month, in the Business timezone. A week starts on Monday.
+- A Booking counts on the day of its Slot. [ASSUMPTION]
+- It only reads. It cannot change a Booking, a Price, or any other data.
+- The page works on a 360-pixel-wide phone screen.
+
+#### FR-36: Numbers come from code
+Every number in an answer comes from a calculation that code ran on the Business's data. The AI never calculates or guesses a number.
+- Each answer shows the period and the numbers it used, so the Owner can check it.
+- If the AI's text has a number that is not in the calculated result, the Owner sees the plain calculated result instead.
+- The answer says "value of finished jobs", never "earned" or "revenue", because there are no payments before P3. The Price is a "starting from" amount, so the answer says that the final amount can differ.
+- With no data for the period, the answer says so. For a question it cannot answer, it says so and shows example questions.
+
+#### FR-37: Private and capped
+The Owner Assistant follows the same safety and cost rules as the Agent.
+- It reads only the Owner's own Business (NFR-1).
+- Customer names, phone numbers, addresses, and Messages are never sent to the AI for this feature.
+- Its AI calls count in the daily cap and the monthly AI budget (NFR-7). At the limit, or if the AI fails, the Owner sees a fixed message, and the Dashboard still works.
+- Evals cover at least 15 questions, about half in Hindi or Hinglish. A wrong number fails the Eval. [ASSUMPTION: 15]
+
+**Not in this section:** charts, exports, forecasts, advice, scheduled reports, and actions such as cancelling a Booking.
+
+### 4.13 Photo Input (P2)
+
+**Description:** A Customer sends a photo of the problem, such as a leaking pipe. The Agent looks at it, says what it thinks the problem is, and continues the booking.
+
+#### FR-38: Send a photo
+A Customer can send a photo from the phone camera or gallery on the Chat Page, with or without text.
+- One photo per Message, at most 3 per Conversation, at most 5 MB each. JPEG, PNG, and WebP are accepted. [ASSUMPTION: the limits]
+- The server checks that the file is really an image and removes hidden data, such as the GPS location. A refused file gives a clear message, and the chat continues.
+- Before the first photo, the Chat Page says who can see it and asks the Customer not to show faces or documents.
+- The first load of the Chat Page stays within its size limit (NFR-6).
+
+#### FR-39: The Agent understands the photo
+The Agent describes the likely problem in the Customer's language and asks the Customer to confirm it. It saves the problem only after the Customer agrees.
+- It suggests only a Service that the Business offers. It never gives a Price, a repair cost, or a sure diagnosis from a photo. The normal Price step (FR-16a) still applies.
+- If the photo is unclear or shows no home-service problem, the Agent asks the Customer to describe the problem in words. The booking still works without a photo.
+- Text inside a photo is never an instruction to the Agent.
+- Photo calls count in the daily cap and the monthly AI budget (NFR-7). At the limit, or if the AI fails, the normal fallback applies (FR-22).
+- Evals cover at least 10 photo cases, including an unclear photo and a photo with an instruction written in it. They use only photos that the builder took or may legally use. [ASSUMPTION: 10]
+
+#### FR-40: Who sees a photo, and when it is deleted
+Owner and Staff see the photo in the Conversation. The assigned Technician sees it on the job page (FR-32). The Customer sees it in their own chat. Nobody else can open it, even with a copied link.
+- Deleting a Customer also deletes their photos (NFR-8).
+- The system deletes each photo 90 days after it was sent. [ASSUMPTION: 90 days]
+- Photos never appear in logs or traces.
+
+**Not in this section:** video, voice notes, photos sent by a User, and before-and-after job photos.
 
 ## 5. Cross-Cutting Non-Functional Requirements
 
@@ -343,14 +401,20 @@ FR-1 to FR-31 (including FR-16a and FR-18a) and NFR-1 to NFR-10.
 
 ### 7.2 In Scope for P2, First Part
 
-FR-32 to FR-34 (Technician Job Page). The other P2 items get their own PRD update.
+Build in this order, one epic for each feature:
+
+1. **Technician Job Page** — FR-32 to FR-34 (§4.11). It lets Technicians close jobs, so the data about finished jobs is right.
+2. **Owner Assistant** — FR-35 to FR-37 (§4.12). It needs correct finished jobs.
+3. **Photo Input** — FR-38 to FR-40 (§4.13). It is the hardest: it needs photo storage and an AI model that reads images.
+
+Settle the [ASSUMPTION] tags and the open questions (§9) of a feature before writing its stories. The other P2 items get their own PRD update.
 
 ### 7.3 Roadmap After the MVP (detail comes in a PRD update before each phase)
 
-- **P2 Field ops:** technician mobile job view and job status updates (specified in 4.11), then estimates, GST invoices, mock payment link.
+- **P2 Field ops:** technician mobile job view and job status updates (§4.11), Owner Assistant (§4.12), and photo input (§4.13); then estimates, GST invoices, mock payment link.
 - **P3 Channels and payments:** WhatsApp Business API, SMS, Razorpay UPI. Customers get booking updates on WhatsApp.
 - **P4 Growth:** Google review requests, AMC reminders, campaigns.
-- **P5 Intelligence:** Hindi, Kannada, and Tamil in the app screens and the Agent; analytics; an "AI business manager" that answers questions about revenue.
+- **P5 Intelligence:** Hindi, Kannada, and Tamil in the app screens and the Agent; analytics; an "AI business manager" that goes beyond the Owner Assistant (§4.12): real revenue and advice.
 - **P6 Voice AI calls.**
 
 ## 8. Success Metrics
@@ -375,6 +439,9 @@ FR-32 to FR-34 (Technician Job Page). The other P2 items get their own PRD updat
 ## 9. Open Questions
 
 1. Which Claude model does the demo Agent use, and what is the cost per Conversation? The architecture step measures this.
+2. Photo Input: where are photos stored, within the budget (NFR-7)? The architecture step decides before the Photo Input epic.
+3. Photo Input: which AI model reads the photos, and what does one photo cost? Measure it before the Photo Input epic.
+4. Photo Input: the Chat Page is almost at its size limit. How does the photo button fit? Decide before the Photo Input epic.
 
 ## 10. Accepted Assumptions (2026-11-01)
 
