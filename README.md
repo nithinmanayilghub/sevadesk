@@ -60,7 +60,7 @@ sequenceDiagram
 flowchart LR
     subgraph Browser
         CP["Chat Page<br/>(customer)"]
-        APP["Business app<br/>Inbox · Calendar · Settings"]
+        APP["Business app<br/>Inbox · Jobs · Calendar · Settings"]
     end
 
     CADDY["Caddy<br/>front door, HTTPS"]
