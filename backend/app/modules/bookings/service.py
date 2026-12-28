@@ -296,6 +296,8 @@ def _create_confirmed(
             # The Price is copied from the Service now: a later Price change leaves this job alone.
             price_paise=service.price_paise,
             expires_at=None,
+            address=who.address,
+            problem=who.problem,
         )
     )
     _record_write(
@@ -624,6 +626,7 @@ def create_request(session: Session, choice: RequestChoice, lock_chat: Callable[
             expires_at=now + REQUEST_TTL,
             quote_id=quote.id,
             address=who.address,
+            problem=who.problem,
             visitor_token_id=who.visitor_token_id,
             client_ip_hash=who.client_ip_hash,
         )

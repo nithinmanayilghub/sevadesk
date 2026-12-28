@@ -411,7 +411,13 @@ def create_conversation_booking(
 
     def chat_customer() -> BookingFor:
         conversation = ConversationRepository(session).get_or_raise(conversation_id)
-        return BookingFor(customer_id=conversation.customer_id, conversation_id=conversation.id)
+        return BookingFor(
+            customer_id=conversation.customer_id,
+            conversation_id=conversation.id,
+            # The job keeps its own copy: the chat's details can change later (Story 9.1).
+            address=conversation.address,
+            problem=conversation.problem,
+        )
 
     return bookings_service.book_for_customer(session, actor, data, chat_customer)
 

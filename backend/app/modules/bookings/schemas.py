@@ -80,6 +80,9 @@ class BookingFor:
 
     customer_id: uuid.UUID
     conversation_id: uuid.UUID | None = None  # None for a phone-in Booking (FR-27)
+    # What the chat says about the job (Story 9.1). The Booking keeps its own copy.
+    address: str | None = None
+    problem: str | None = None
 
 
 class RequestChoice(BaseModel):
@@ -103,6 +106,7 @@ class RequestFor:
     address: str | None
     visitor_token_id: uuid.UUID
     client_ip_hash: str | None  # None for a chat saved before Story 6.6
+    problem: str | None = None  # what is wrong, in the Customer's words (Story 9.1)
 
 
 class BookingOut(BaseModel):

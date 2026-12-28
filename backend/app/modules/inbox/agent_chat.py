@@ -74,13 +74,14 @@ def _lock_agent_chat(session: Session, conversation_id: uuid.UUID) -> Conversati
 def lock_chat_for_request(session: Session, conversation_id: uuid.UUID) -> RequestFor:
     """The callback of bookings.create_request (Story 6.6): lock the chat, check the Agent still
     has it (lock_chat_for_agent, raises ChatTaken), and say who asks. bookings calls it AFTER the
-    capacity lock (AD-15). The address goes onto the request; the visitor token and the IP hash
-    are only for the anti-hoarding counts (AR-14)."""
+    capacity lock (AD-15). The address and the problem are copied onto the request (Story 9.1); the
+    visitor token and the IP hash are only for the anti-hoarding counts (AR-14)."""
     conversation = _lock_agent_chat(session, conversation_id)
     return RequestFor(
         customer_id=conversation.customer_id,
         conversation_id=conversation.id,
         address=conversation.address,
+        problem=conversation.problem,
         visitor_token_id=conversation.visitor_token_id,
         client_ip_hash=conversation.client_ip_hash,
     )
