@@ -13,6 +13,8 @@
 #   book_for_customer: Role check, capacity lock, its own rows, THEN the caller's callback.
 # - list_calendar (story 5.4, FR-26): the jobs of a day or a week. A Technician-only User gets
 #   only their own (AR-7). The Customer facts come through the caller's callback, like above.
+# - list_own_jobs (Story 9.1, FR-32): the Jobs page. Only the asker's own confirmed jobs, for
+#   every Role. Same callback.
 # - quote_price, current_quote, accept_quote (Story 6.5, AR-13): the Price quote in a chat.
 #   Code makes it from the Service Price; only a chip tap accepts it. No Role check (the Agent
 #   has no User), no capacity lock (a quote holds no Slot), no version bump (the chips travel
@@ -63,6 +65,8 @@ from app.modules.bookings.schemas import (
     CustomerFacts,
     CustomerMove,
     FreeSlotsOut,
+    JobOut,
+    JobsOut,
     QuoteOut,
     RequestChange,
     RequestChoice,
@@ -447,6 +451,55 @@ def list_calendar(
                 technician_email=emails.get(row.technician_membership_id),
                 customer_name=customers.get(row.customer_id, no_facts).name,
                 customer_phone=customers.get(row.customer_id, no_facts).phone,
+            )
+            for row in rows
+        ],
+    )
+
+
+# How far ahead the Jobs page looks: today and the next 7 days (FR-32).
+OWN_JOBS_DAYS_AHEAD = 7
+
+
+def list_own_jobs(
+    session: Session,
+    actor: Actor,
+    describe_customers: Callable[[set[uuid.UUID]], dict[uuid.UUID, CustomerFacts]],
+) -> JobsOut:
+    """The confirmed jobs assigned to the person who asks (Story 9.1, FR-32), earliest first.
+
+    1. Role check first (FR-10). Every Role may see their own jobs.
+    2. The filter is ALWAYS the Actor's own membership. Not assigned_bookings_filter: that one
+       gives "no filter" for Owner and Staff, and this page is never the whole team's list.
+    3. The window on the Business clock (AR-5): everything that starts before the end of the 7th
+       day after today. No lower limit: an old job still confirmed is still work to do.
+    4. The names, with only the ids of the rows from step 2 (see list_calendar).
+    Read only: no lock, no commit, no trace event (and never a name, phone, address or problem
+    in a trace).
+    """
+    accounts_service.require_roles(actor, Permission.SEE_OWN_BOOKINGS)
+
+    clock = business_service.business_clock(session)
+    # +1: the window ends at 00:00 AFTER the last day, so the last day is inside.
+    window_end = clock.midnight(clock.today + timedelta(days=OWN_JOBS_DAYS_AHEAD + 1))
+    rows = BookingRepository(session).confirmed_jobs_before(actor.membership_id, window_end)
+
+    services = business_service.service_names(session, {row.service_id for row in rows})
+    customers = describe_customers({row.customer_id for row in rows}) if rows else {}
+    no_facts = CustomerFacts(name=None, phone=None)
+    return JobsOut(
+        timezone=clock.timezone,
+        jobs=[
+            JobOut(
+                booking_id=row.id,
+                starts_at=row.starts_at,
+                ends_at=row.ends_at,
+                service_name=services[row.service_id],  # the foreign key says it exists
+                price_paise=row.price_paise,
+                customer_name=customers.get(row.customer_id, no_facts).name,
+                customer_phone=customers.get(row.customer_id, no_facts).phone,
+                address=row.address,
+                problem=row.problem,
             )
             for row in rows
         ],
