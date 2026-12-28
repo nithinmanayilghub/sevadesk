@@ -493,6 +493,18 @@ def check_get_calendar(owners: TwoOwners) -> None:
     assert b_job.json()["booking_id"] not in ids
 
 
+def check_get_jobs(owners: TwoOwners) -> None:
+    # A and B each have a job of their own (each Owner is the one Technician). A's list has A's
+    # job, so it is never empty by chance, and not B's.
+    a_service, a_start = _ready_shop(owners.a)
+    b_service, b_start = _ready_shop(owners.b)
+    a_job = _phone_in(owners.a, a_service, a_start)
+    b_job = _phone_in(owners.b, b_service, b_start)
+    assert a_job.status_code == b_job.status_code == 201
+    ids = [job["booking_id"] for job in owners.a.get("/api/v1/jobs").json()["jobs"]]
+    assert ids == [a_job.json()["booking_id"]]
+
+
 NO_TENANT_DATA: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/hello"): "a fixed greeting; reads no Business data",
     ("GET", "/api/health"): "is the server up; reads no Business data",
@@ -609,6 +621,7 @@ ISOLATION_CHECKS: dict[tuple[str, str], Callable[[TwoOwners], None]] = {
     ("POST", "/api/v1/bookings/{booking_id}/cancel"): check_cancel_booking,
     ("POST", "/api/v1/bookings/{booking_id}/complete"): check_complete_booking,
     ("GET", "/api/v1/calendar"): check_get_calendar,
+    ("GET", "/api/v1/jobs"): check_get_jobs,
     ("GET", "/api/v1/inbox/conversations/{conversation_id}/booking-request"): check_get_booking_request,
     ("POST", "/api/v1/inbox/booking-requests/{booking_id}/confirm"): check_confirm_booking_request,
     ("POST", "/api/v1/inbox/booking-requests/{booking_id}/change"): check_change_booking_request,

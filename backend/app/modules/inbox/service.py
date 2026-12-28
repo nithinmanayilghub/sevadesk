@@ -5,6 +5,7 @@
 # - customer_details / delete_customer: the Customer detail sheet and the DPDP delete (story 4.5).
 # - create_phone_booking / create_conversation_booking: a team member books a job (story 5.2).
 # - calendar: the Calendar's jobs from bookings, plus each Customer's name and phone (story 5.4).
+# - own_jobs: the Jobs page, the asker's own jobs, with the same Customer lookup (Story 9.1).
 # The Conversation lifecycle (append, Handoff state, "reply owed") is in conversation.py; the
 # Agent's own side (its chat reads, saves, and write gate) is in agent_chat.py.
 #
@@ -37,6 +38,7 @@ from app.modules.bookings.schemas import (
     CalendarOut,
     CalendarView,
     CustomerFacts,
+    JobsOut,
 )
 from app.modules.bookings.service import slot_text
 from app.modules.business import service as business_service
@@ -422,7 +424,12 @@ def create_conversation_booking(
     return bookings_service.book_for_customer(session, actor, data, chat_customer)
 
 
-# ---------------------------------------------------------------- The Calendar (story 5.4, FR-26)
+# ---------------------------------------------------------------- The Calendar and the Jobs page (FR-26, FR-32)
+
+
+def _customer_facts(session: Session, ids: set[uuid.UUID]) -> dict[uuid.UUID, CustomerFacts]:
+    """The name and phone of these Customers, in ONE query. The Calendar and the Jobs page use it."""
+    return {row.id: CustomerFacts(name=row.name, phone=row.phone) for row in CustomerRepository(session).by_ids(ids)}
 
 
 def calendar(session: Session, actor: Actor, view: CalendarView, day: date | None) -> CalendarOut:
@@ -432,13 +439,14 @@ def calendar(session: Session, actor: Actor, view: CalendarView, day: date | Non
     Customers. So inbox hands bookings a lookup, and bookings calls it AFTER its filter, with
     only the Customer ids of the jobs this Actor may see. No name or phone in any trace (AD-13).
     """
+    return bookings_service.list_calendar(session, actor, view, day, lambda ids: _customer_facts(session, ids))
 
-    def describe_customers(ids: set[uuid.UUID]) -> dict[uuid.UUID, CustomerFacts]:
-        return {
-            row.id: CustomerFacts(name=row.name, phone=row.phone) for row in CustomerRepository(session).by_ids(ids)
-        }
 
-    return bookings_service.list_calendar(session, actor, view, day, describe_customers)
+def own_jobs(session: Session, actor: Actor) -> JobsOut:
+    """The jobs assigned to the person who asks (Story 9.1, FR-32), with each Customer's name and
+    phone. Same seam as the Calendar: bookings checks and filters, then calls our lookup.
+    No name, phone, address or problem in any trace or log (AD-13)."""
+    return bookings_service.list_own_jobs(session, actor, lambda ids: _customer_facts(session, ids))
 
 
 # ---------------------------------------------------------------- Booking Requests (story 6.8, FR-25)

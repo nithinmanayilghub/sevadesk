@@ -34,6 +34,9 @@
 #
 # The Calendar (story 5.4, FR-26), every Role (a Technician-only User gets only their own jobs):
 # - GET /api/v1/calendar?view=day|week&day=YYYY-MM-DD: the jobs, with Customer names and phones.
+#
+# The Jobs page (Story 9.1, FR-32), every Role, only the asker's OWN jobs:
+# - GET /api/v1/jobs: today, the next 7 days, and every older job still confirmed.
 import uuid
 from datetime import date
 from typing import Annotated
@@ -46,7 +49,7 @@ from app.core.errors import ErrorEnvelope
 from app.core.jobs import job_context
 from app.core.tokens import new_token
 from app.modules.accounts.dependencies import ActorDep
-from app.modules.bookings.schemas import BookingOut, CalendarOut, CalendarView
+from app.modules.bookings.schemas import BookingOut, CalendarOut, CalendarView, JobsOut
 from app.modules.business.dependencies import ChatBusinessDep
 from app.modules.inbox import poll, reply_dispatch, service
 from app.modules.inbox.conversation import ReplyJob
@@ -276,6 +279,16 @@ def get_calendar(
     day: Annotated[date | None, Query(ge=date(2000, 1, 1), le=date(2099, 12, 31))] = None,
 ) -> CalendarOut:
     return service.calendar(session, actor, view, day)
+
+
+# The Jobs page (Story 9.1, FR-32). It takes no person's id: "own" always means the Actor.
+@router.get(
+    "/jobs",
+    operation_id="get_jobs",
+    responses={401: _ERROR, 403: _ERROR},
+)
+def get_jobs(session: SessionDep, actor: ActorDep) -> JobsOut:
+    return service.own_jobs(session, actor)
 
 
 # Booking Requests (story 6.8, FR-25). Here, not in bookings: inbox adds the Customer facts to the
