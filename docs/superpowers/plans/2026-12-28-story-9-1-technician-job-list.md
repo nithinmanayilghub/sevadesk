@@ -63,7 +63,7 @@
 - `BookingFor(customer_id, conversation_id=None, address: str | None = None, problem: str | None = None)`
 - `RequestFor.problem: str | None = None` (last field, so existing calls still work)
 
-- [ ] **Step 1: Write the failing tests** (reuse `ready_chat`, `request`, `bookings_of`, `sql` from `test_booking_requests.py`; set `conversations.problem = 'Fan noise'`)
+- [ ] **Step 1: Write the failing tests** (import `shop`, `fixed_clock`, `ready_chat`, `request`, `bookings_of`, `sql` from `test_booking_requests.py`; NOT the other `shop` in `conftest.py`; set `conversations.problem = 'Fan noise'`)
 
 ```python
 def test_request_copies_address_and_problem(shop):
@@ -129,7 +129,7 @@ def list_own_jobs(
 
 Order inside `list_own_jobs`: `require_roles(actor, Permission.SEE_OWN_BOOKINGS)`, then the rows, then the names for only those rows. With no rows, do not call the callback.
 
-- [ ] **Step 1: Write the failing tests** ("now" = Mon 30 Nov 2026 00:00 IST, which is still 29 Nov in UTC)
+- [ ] **Step 1: Write the failing tests** ("now" = Mon 30 Nov 2026 00:00 IST, which is still 29 Nov in UTC; give `booking_helpers.book` two optional arguments, `address` and `problem`)
 
 ```python
 def test_window_is_today_plus_seven_days_on_business_clock(...):
@@ -187,7 +187,11 @@ def test_jobs_need_a_log_in(...):
     assert response.status_code == 401
 
 def test_no_personal_data_in_logs_or_traces(caplog, spans, ...):
-    # a job with name, phone, address, problem; GET; none of the 4 values in caplog.text or any span
+    # A job with name, phone, address, problem. caplog.at_level(logging.INFO); caplog.clear() and
+    # spans.clear() just before the GET.
+    # First prove the test can see something: the response HAS the 4 values, and a /api/v1/jobs span exists.
+    # Then: none of the 4 values in str(vars(record)) of any record (values travel in extra={...},
+    # not in caplog.text), nor in any span name, attribute, or event.
 ```
 
   In `test_tenant_isolation.py`, `check_get_jobs(owners)`: A and B each phone in a job; A's list has A's job and not B's. Add it to `ISOLATION_CHECKS`. The same-Business second Technician case is `test_technician_gets_own_job_only`; mark it `@pytest.mark.isolation` so the isolation suite runs it.
@@ -222,11 +226,14 @@ def test_no_personal_data_in_logs_or_traces(caplog, spans, ...):
 - `loading shows Skeleton rows`; `failed shows Try again, and a tap loads again`; `empty shows "No jobs in the next 7 days."`
 - `coming back to the tab loads again`: the second answer has no jobs; dispatch `visibilitychange` with `document.visibilityState` = `visible`; the job disappears. With `hidden`, no new request.
 - `a failed reload on return keeps the jobs`: the job stays, and a `status` line says `Could not update. This list may be old.` A later good reload removes the line.
+- `two returns, the first answers before the second`: the second answer is on the screen at the end.
+- `two returns, the second succeeds and then the first fails`: no "may be old" line.
+- `a reload that hangs for 10 s` (fake timers): the jobs stay, and the "may be old" line shows.
 
-`pages.test.ts`: tab lists become `Dashboard, Inbox, Jobs, Calendar, More` and `Jobs, Calendar, More`; `landingPath(TECHNICIAN)` is `/app/jobs`; `canOpen("/app/jobs", …)` is true for all Roles.
+`pages.test.ts`: tab lists become `Dashboard, Inbox, Jobs, Calendar, More` and `Jobs, Calendar, More`; `landingPath(TECHNICIAN)` is `/app/jobs`; `canOpen("/app/jobs", …)` is true for all Roles; the exact link list in `each tab links to its page` gains `/app/jobs`; `Staff can open all four tab pages` becomes five.
 
 - [ ] **Step 2: Run** `npm test -- JobsView mapLink pages`. Expected: FAIL (modules missing).
-- [ ] **Step 3: Implement.** First load and Try again use `useLoad`. On return: if the list is ready, take `const put = jobs.reserve()`, call the GET, then `put(data)` on success, or set the "may be old" line on a failure (not on a 401). If the list is not ready, call `jobs.reload()`. Draw each job as an `<article>` with a `<dl>`, like `BookingRequestCard`. Remove the listener on unmount.
+- [ ] **Step 3: Implement.** First load and Try again use `useLoad`; both `failed` and `not_found` show `LoadFailed`. On return, call one named function inside `JobsView`, `refresh()` (Story 9.2 calls it too): if the list is ready, take `const put = jobs.reserve()`, call the GET, then `put(data)` on success, or set the "may be old" line on a failure (not on a 401). If the list is not ready, call `jobs.reload()`. `refresh()` also keeps its own counter ref (`const run = ++newest.current`): after the answer or the error, stop if `run !== newest.current`, before `put(data)` and before the line changes. `reserve()` alone is not enough: two refreshes would hold the same ticket. Abort the GET after 10 s and treat it as a failure. Draw each job as an `<article>` with a `<dl>`, like `BookingRequestCard`. Remove the listener on unmount.
 - [ ] **Step 4: Update** the other tests and comments that name the old tabs or landing page: `AppShell.test.tsx`, `LoginForm.test.tsx`, `AcceptInviteForm.test.tsx`, the comment in `app/calendar/page.tsx`, the comment above `landingPath`.
 - [ ] **Step 5: Run** `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`, `npm run check:chat-size`. Expected: PASS.
 - [ ] **Step 6: Commit** `feat(frontend): add the Jobs page and tab`.
