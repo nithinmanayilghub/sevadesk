@@ -5,6 +5,8 @@
 // - The page loads again when the person comes back to it, so a cancelled job goes away.
 //   A Technician is often on a weak signal: if that reload fails, the jobs STAY on screen (the
 //   address is still needed), and a line says that the list may be old, with a Try again button.
+//   refresh() is here and not in useLoad, because useLoad's reload() removes the old data when it
+//   fails. Only this page must keep it.
 // Every time is on the Business clock (UX-DR4).
 import { MapPin, Phone } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
@@ -96,7 +98,7 @@ function JobCard({ job, timeZone }: { job: Job; timeZone: string }) {
   const who = job.customer_name ?? "customer"; // a screen reader hears whom each button is for
   return (
     <article aria-labelledby={headingId} className="flex flex-col gap-3 rounded-lg border bg-card p-4">
-      <h2 id={headingId} className="font-semibold">
+      <h2 id={headingId} className="text-lg font-semibold">
         {formatDate(localDate(job.starts_at, timeZone))}, {formatClockRange(job.starts_at, job.ends_at, timeZone)}
       </h2>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">

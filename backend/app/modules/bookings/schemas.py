@@ -104,9 +104,9 @@ class RequestFor:
     customer_id: uuid.UUID
     conversation_id: uuid.UUID
     address: str | None
+    problem: str | None  # what is wrong, in the Customer's words (Story 9.1)
     visitor_token_id: uuid.UUID
     client_ip_hash: str | None  # None for a chat saved before Story 6.6
-    problem: str | None = None  # what is wrong, in the Customer's words (Story 9.1)
 
 
 class BookingOut(BaseModel):
