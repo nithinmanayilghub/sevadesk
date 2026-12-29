@@ -56,6 +56,7 @@ def test_login_sets_a_safe_cookie(client):
             "manage_setup",
             "use_inbox_and_bookings",
             "see_own_bookings",
+            "update_own_jobs",
             "see_dashboard",
             "manage_customer_data",
         ],

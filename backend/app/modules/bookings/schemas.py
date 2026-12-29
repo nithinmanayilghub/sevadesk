@@ -9,7 +9,7 @@ from pydantic_core import PydanticCustomError
 
 from app.modules.accounts.schemas import TechnicianOut
 from app.modules.bookings.models import BookingState
-from app.modules.bookings.status import BookingAction
+from app.modules.bookings.status import BookingAction, JobProgress, JobStep
 from app.modules.business.schemas import ServiceOut
 
 
@@ -182,6 +182,15 @@ class JobsOut(BaseModel):
 
     timezone: str  # the Business timezone: draw every time in it (UX-DR4)
     jobs: list[JobOut]
+
+
+class JobStepOut(BaseModel):
+    """What the Jobs page draws after a tap (Story 9.2)."""
+
+    booking_id: uuid.UUID
+    state: BookingState  # "confirmed", or "completed" after Done: then the job leaves the list
+    progress: JobProgress  # means something only while the state is confirmed
+    steps: list[JobStep]  # the steps still possible
 
 
 class BookingOptionsOut(BaseModel):

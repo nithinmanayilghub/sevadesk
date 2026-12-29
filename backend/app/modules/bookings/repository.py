@@ -3,6 +3,7 @@
 import uuid
 from collections.abc import Collection
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.orm import Session
@@ -56,6 +57,25 @@ class BookingRepository(TenantRepository[Booking]):
         # The dict stays inside the call: the state guard test reads it here.
         changed = self.update_where(
             {**(values or {}), "state": to_state}, Booking.id == booking_id, Booking.state == from_state
+        )
+        return changed == 1
+
+    def save_step(
+        self, booking_id: uuid.UUID, technician_id: uuid.UUID, step: Literal["on_the_way", "started"], now: datetime
+    ) -> bool:
+        """Save the time of one step (Story 9.2). True if it was saved. "Done" uses move_state.
+
+        One guarded UPDATE, like move_state: only this Technician's confirmed job, only the first
+        time (its column is still NULL), and never "On the way" after "Started".
+        """
+        column = Booking.on_the_way_at if step == "on_the_way" else Booking.started_at
+        changed = self.update_where(
+            {column.key: now},
+            Booking.id == booking_id,
+            Booking.technician_membership_id == technician_id,
+            Booking.state == "confirmed",
+            Booking.started_at.is_(None),
+            column.is_(None),
         )
         return changed == 1
 

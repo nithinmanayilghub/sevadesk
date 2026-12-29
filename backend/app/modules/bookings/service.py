@@ -15,6 +15,8 @@
 #   only their own (AR-7). The Customer facts come through the caller's callback, like above.
 # - list_own_jobs (Story 9.1, FR-32): the Jobs page. Only the asker's own confirmed jobs, for
 #   every Role. Same callback.
+# - save_own_step (Story 9.2, FR-33): "On the way", "Started" or "Done" on the asker's own job.
+#   The rules for the steps are in status.py. "Done" completes the Booking through _move.
 # - quote_price, current_quote, accept_quote (Story 6.5, AR-13): the Price quote in a chat.
 #   Code makes it from the Service Price; only a chip tap accepts it. No Role check (the Agent
 #   has no User), no capacity lock (a quote holds no Slot), no version bump (the chips travel
@@ -26,7 +28,7 @@
 #   Request. Each goes through _capacity_writer, then _settle: one guarded UPDATE that only a
 #   live request passes (AR-14). inbox tells the Customer afterwards.
 #
-# Every capacity write (book, cancel, complete, delete) gets its repository from ONE private
+# Every capacity write (book, cancel, complete, a job step, delete) gets its repository from ONE private
 # step, _capacity_writer: Role check, THEN the capacity lock. So the lock order is written
 # once; a code guard test makes sure no write takes the lock any other way.
 #
@@ -67,6 +69,7 @@ from app.modules.bookings.schemas import (
     FreeSlotsOut,
     JobOut,
     JobsOut,
+    JobStepOut,
     QuoteOut,
     RequestChange,
     RequestChoice,
@@ -81,7 +84,15 @@ from app.modules.bookings.slots import WEEKDAYS as WEEKDAYS
 from app.modules.bookings.slots import clock_text as clock_text
 from app.modules.bookings.slots import free_slots, window_days
 from app.modules.bookings.slots import slot_text as slot_text
-from app.modules.bookings.status import MOVES, BookingAction, status_of
+from app.modules.bookings.status import (
+    MOVES,
+    BookingAction,
+    JobStep,
+    job_progress,
+    possible_steps,
+    status_of,
+    step_saved,
+)
 from app.modules.business import service as business_service
 from app.modules.business.schemas import BusinessClock, ServiceOut
 
@@ -116,6 +127,13 @@ class BookingStateChanged(AppError):
             message=f"This Booking is {current_state} now, so it can't be changed. Refresh to see the latest.",
             status_code=409,
         )
+
+
+class JobStepRefused(AppError):
+    """409: this step is not possible on this job now (Story 9.2). The message says why."""
+
+    def __init__(self, message: str):
+        super().__init__(code="job_step_refused", message=message, status_code=409)
 
 
 class ServiceTurnedOff(AppError):
@@ -515,6 +533,56 @@ def list_own_jobs(
             for row in rows
         ],
     )
+
+
+def save_own_step(session: Session, actor: Actor, booking_id: uuid.UUID, step: JobStep) -> JobStepOut:
+    """One tap on the Jobs page (Story 9.2, FR-33): save the time of this step.
+
+    The order is important; the first match answers:
+    1. Role check, then the capacity lock (_capacity_writer): "Done" frees capacity, and one lock
+       order for every write is simpler. Only then read the clock and the row.
+    2. Not assigned to this User (for EVERY Role), or missing -> 404. First, so nobody can learn
+       from a 409 that a job of someone else exists.
+    3. Cancelled -> 409, so the Technician does not go there.
+    4. This step is saved already (a double tap, a retry) -> success, nothing written.
+    5. Not possible any more, or not today -> 409 that says why.
+    6. ONE guarded UPDATE, the last net. No commit here: the request owns it (AD-15).
+    """
+    bookings = _capacity_writer(session, actor, Permission.UPDATE_OWN_JOBS)  # step 1
+    clock = business_service.business_clock(session)
+    end_of_today = clock.midnight(clock.today + timedelta(days=1))
+    row = bookings.get(booking_id)
+    if row is None or row.technician_membership_id != actor.membership_id:  # step 2
+        raise NotFound()
+    if row.state == "cancelled":  # step 3
+        raise JobStepRefused("This booking was cancelled.")
+    if not step_saved(row, step):  # step 4
+        if step not in possible_steps(row, end_of_today):  # step 5
+            raise JobStepRefused(_why_not(row, end_of_today))
+        if step == "done":  # step 6
+            _move(session, bookings, booking_id, "complete", clock.now)
+        else:
+            saved = bookings.save_step(booking_id, actor.membership_id, step, clock.now)
+            session.refresh(row)  # the UPDATE ran in SQL: read the row as it is now
+            if not saved:
+                raise BookingStateChanged(row.state)
+            # No version bump: the chat shows nothing new yet (Story 9.3).
+            trace.get_current_span().add_event("booking.step_saved", {"step": step})
+    return JobStepOut(
+        booking_id=row.id,
+        state=row.state,
+        progress=job_progress(row),
+        steps=list(possible_steps(row, end_of_today)),
+    )
+
+
+def _why_not(row: Booking, end_of_today: datetime) -> str:
+    """Why a step is not possible on this job, in words for the Technician."""
+    if row.state == "completed":
+        return "This job is already done."
+    if row.starts_at >= end_of_today:
+        return "You can update this job on its day."
+    return "This job is already started."  # what is left: "On the way" after "Started"
 
 
 def booking_options(session: Session, actor: Actor) -> BookingOptionsOut:
