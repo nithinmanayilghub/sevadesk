@@ -9,3 +9,9 @@ test("the whole address travels, also with &, #, a line break, and Hindi text", 
   expect(url.searchParams.get("api")).toBe("1");
   expect(url.searchParams.get("query")).toBe(address);
 });
+
+test("a Plus Code keeps its plus sign", () => {
+  const address = "7J4R+5V Kochi, Kerala";
+  const url = new URL(mapLink(address));
+  expect(url.searchParams.get("query")).toBe(address);
+});
