@@ -146,6 +146,8 @@ class MessageOut(BaseModel):
     # copied by the server (Story 6.5). [] otherwise.
     actions: list[ChatAction]
     created_at: datetime
+    # Story 9.3, for the Agent's code only. exclude: never in an HTTP answer or the API schema.
+    is_notice: bool = Field(default=False, exclude=True)
 
 
 class ChatSnapshot(BaseModel):

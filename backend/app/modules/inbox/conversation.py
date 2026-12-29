@@ -32,6 +32,7 @@ def message_out(row: Message) -> MessageOut:
         client_message_id=row.client_message_id,
         actions=row.actions,
         created_at=row.created_at,
+        is_notice=row.is_notice,
     )
 
 
@@ -40,7 +41,8 @@ def message_out(row: Message) -> MessageOut:
 
 def reply_pending(state: str, seqs: NewestSeqs) -> bool:
     """THE rule for "the Agent still owes a reply": the Agent has the chat, and the newest
-    Customer Message is newer than the newest Business-side Message. Derived, never stored
+    Customer Message is newer than the newest Business-side Message (a notice, like "On the way",
+    does not count: newest_seqs leaves it out). Derived, never stored
     (AR-12): the poll and the reply job both ask this one function."""
     return state == "agent" and seqs.customer > seqs.reply
 

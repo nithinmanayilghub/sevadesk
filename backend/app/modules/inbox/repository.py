@@ -225,7 +225,9 @@ class NewestSeqs(NamedTuple):
     """The newest seq written by each side of a chat (0 = none yet). Story 6.1."""
 
     customer: int  # the newest Customer Message
-    reply: int  # the newest Message from the Business side: the Agent, a team member, the system
+    # The newest Message from the Business side: the Agent, a team member, the system. A notice
+    # (Story 9.3) is not a reply: a Customer who waits for an answer still waits after it.
+    reply: int
 
 
 class MessageRepository(TenantRepository[Message]):
@@ -242,7 +244,7 @@ class MessageRepository(TenantRepository[Message]):
             .where(Message.conversation_id == conversation_id)
             .with_only_columns(
                 func.coalesce(func.max(Message.seq).filter(is_customer), 0),
-                func.coalesce(func.max(Message.seq).filter(~is_customer), 0),
+                func.coalesce(func.max(Message.seq).filter(~is_customer, ~Message.is_notice), 0),
             )
         )
         customer, reply = self.session.execute(query).one()
