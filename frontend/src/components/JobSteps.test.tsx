@@ -180,3 +180,9 @@ test("when the dialog closes and the job stays, the focus goes back to Done", as
   await tap("Yes");
   await waitFor(() => expect(button("Done for Asha")).toHaveFocus());
 });
+
+test("draws exactly the server's list, even a strange one", () => {
+  render(steps({ steps: ["on_the_way", "done"] }));
+  const buttons = screen.getAllByRole("button");
+  expect(buttons.map((one) => one.textContent)).toEqual(["On the way", "Done"]);
+});
