@@ -6,6 +6,7 @@
 # - create_phone_booking / create_conversation_booking: a team member books a job (story 5.2).
 # - calendar: the Calendar's jobs from bookings, plus each Customer's name and phone (story 5.4).
 # - own_jobs: the Jobs page, the asker's own jobs, with the same Customer lookup (Story 9.1).
+# - save_job_step: one tap on the Jobs page (Story 9.2). bookings owns all the rules.
 # The Conversation lifecycle (append, Handoff state, "reply owed") is in conversation.py; the
 # Agent's own side (its chat reads, saves, and write gate) is in agent_chat.py.
 #
@@ -39,6 +40,8 @@ from app.modules.bookings.schemas import (
     CalendarView,
     CustomerFacts,
     JobsOut,
+    JobStep,
+    JobStepOut,
 )
 from app.modules.bookings.service import slot_text
 from app.modules.business import service as business_service
@@ -447,6 +450,12 @@ def own_jobs(session: Session, actor: Actor) -> JobsOut:
     phone. Same seam as the Calendar: bookings checks and filters, then calls our lookup.
     No name, phone, address or problem in any trace or log (AD-13)."""
     return bookings_service.list_own_jobs(session, actor, lambda ids: _customer_facts(session, ids))
+
+
+def save_job_step(session: Session, actor: Actor, booking_id: uuid.UUID, step: JobStep) -> JobStepOut:
+    """One tap: "On the way", "Started" or "Done" on the asker's own job (Story 9.2, FR-33).
+    Here, and not a direct call from the route, because Story 9.3 adds the Customer's Message."""
+    return bookings_service.save_own_step(session, actor, booking_id, step)
 
 
 # ---------------------------------------------------------------- Booking Requests (story 6.8, FR-25)

@@ -23,6 +23,8 @@ const JOB: Job = {
   customer_phone: "+919876543210",
   address: "12 MG Road, Pune",
   problem: "Fan noise",
+  progress: "not_started",
+  steps: ["on_the_way", "started", "done"],
 };
 const OLD_LIST = "Could not update. This list may be old.";
 

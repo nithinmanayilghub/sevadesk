@@ -175,6 +175,8 @@ class JobOut(BaseModel):
     customer_phone: str | None
     address: str | None  # the Booking's own copy, like problem
     problem: str | None
+    progress: JobProgress  # how far it is (Story 9.2)
+    steps: list[JobStep]  # what the Technician may tap now; empty before the job's day
 
 
 class JobsOut(BaseModel):

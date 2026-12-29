@@ -151,3 +151,21 @@ def test_missing_details_stay_none(sign_up_owner):
     [job] = own_jobs(owner_actor(business_id), FakeCustomers(name=None, phone=None)).jobs
 
     assert (job.customer_name, job.customer_phone, job.address, job.problem) == (None, None, None, None)
+
+
+def test_jobs_carry_progress_and_possible_steps(sign_up_owner):
+    # Behaviour (Story 9.2): each job says how far it is and what may be tapped. The page holds
+    # no rules. A job of tomorrow has no steps yet.
+    _, business_id, service_id = make_shop(sign_up_owner)
+    actor = owner_actor(business_id)
+    moving = book(business_id, service_id, MON_10, "confirmed")
+    book(business_id, service_id, MON_10 + 2 * HOUR, "confirmed")
+    book(business_id, service_id, MON_10 + timedelta(days=1), "confirmed")
+    with Session(get_engine()) as session, session.begin(), tenant_scope(business_id):
+        bookings_service.save_own_step(session, actor, moving, "on_the_way")
+
+    assert [(job.progress, job.steps) for job in own_jobs(actor).jobs] == [
+        ("on_the_way", ["started", "done"]),
+        ("not_started", ["on_the_way", "started", "done"]),
+        ("not_started", []),
+    ]

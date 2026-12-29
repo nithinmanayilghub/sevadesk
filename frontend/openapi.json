@@ -2751,6 +2751,112 @@
         }
       }
     },
+    "/api/v1/jobs/{booking_id}/steps": {
+      "post": {
+        "summary": "Save Job Step",
+        "operationId": "save_job_step",
+        "parameters": [
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Booking Id"
+            }
+          },
+          {
+            "name": "__Host-sevadesk_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Sevadesk Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobStepIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStepOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        }
+      }
+    },
     "/api/v1/inbox/conversations/{conversation_id}/booking-request": {
       "get": {
         "summary": "Get Booking Request",
@@ -4994,6 +5100,27 @@
               }
             ],
             "title": "Problem"
+          },
+          "progress": {
+            "type": "string",
+            "enum": [
+              "not_started",
+              "on_the_way",
+              "started"
+            ],
+            "title": "Progress"
+          },
+          "steps": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "on_the_way",
+                "started",
+                "done"
+              ]
+            },
+            "type": "array",
+            "title": "Steps"
           }
         },
         "type": "object",
@@ -5006,10 +5133,82 @@
           "customer_name",
           "customer_phone",
           "address",
-          "problem"
+          "problem",
+          "progress",
+          "steps"
         ],
         "title": "JobOut",
         "description": "One job on the Jobs page (Story 9.1): all a Technician needs to go there and do it.\n\nNone = nothing was saved; the page shows \"Not given\"."
+      },
+      "JobStepIn": {
+        "properties": {
+          "step": {
+            "type": "string",
+            "enum": [
+              "on_the_way",
+              "started",
+              "done"
+            ],
+            "title": "Step"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step"
+        ],
+        "title": "JobStepIn",
+        "description": "One tap on the Jobs page (Story 9.2)."
+      },
+      "JobStepOut": {
+        "properties": {
+          "booking_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Booking Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "confirmed",
+              "declined",
+              "expired",
+              "completed",
+              "cancelled"
+            ],
+            "title": "State"
+          },
+          "progress": {
+            "type": "string",
+            "enum": [
+              "not_started",
+              "on_the_way",
+              "started"
+            ],
+            "title": "Progress"
+          },
+          "steps": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "on_the_way",
+                "started",
+                "done"
+              ]
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "booking_id",
+          "state",
+          "progress",
+          "steps"
+        ],
+        "title": "JobStepOut",
+        "description": "What the Jobs page draws after a tap (Story 9.2)."
       },
       "JobsOut": {
         "properties": {
@@ -5231,6 +5430,7 @@
           "manage_setup",
           "use_inbox_and_bookings",
           "see_own_bookings",
+          "update_own_jobs",
           "see_dashboard",
           "manage_customer_data"
         ],

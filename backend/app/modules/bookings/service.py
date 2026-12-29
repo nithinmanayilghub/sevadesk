@@ -511,6 +511,7 @@ def list_own_jobs(
     clock = business_service.business_clock(session)
     # +1: the window ends at 00:00 AFTER the last day, so the last day is inside.
     window_end = clock.midnight(clock.today + timedelta(days=OWN_JOBS_DAYS_AHEAD + 1))
+    end_of_today = clock.midnight(clock.today + timedelta(days=1))
     rows = BookingRepository(session).confirmed_jobs_before(actor.membership_id, window_end)
 
     services = business_service.service_names(session, {row.service_id for row in rows})
@@ -529,6 +530,8 @@ def list_own_jobs(
                 customer_phone=customers.get(row.customer_id, no_facts).phone,
                 address=row.address,
                 problem=row.problem,
+                progress=job_progress(row),
+                steps=list(possible_steps(row, end_of_today)),
             )
             for row in rows
         ],
