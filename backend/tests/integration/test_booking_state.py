@@ -10,6 +10,7 @@ import uuid
 from collections.abc import Callable
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from tests.integration.booking_helpers import HOUR, MON_10, NOW, book, fixed_clock, make_shop, new_customer, owner_actor
 from tests.integration.conftest import assert_not_found, set_owner_roles
@@ -19,8 +20,10 @@ from app.core.errors import NotFound
 from app.core.tenancy import tenant_scope
 from app.modules.bookings import service as bookings_service
 from app.modules.bookings.models import Booking
+from app.modules.bookings.repository import BookingRepository
 from app.modules.bookings.schemas import BookingChoice, BookingFor, BookingOut
 from app.modules.bookings.service import BookingStateChanged
+from app.modules.business import service as business_service
 
 pytestmark = pytest.mark.usefixtures("fixed_clock")
 __all__ = ["fixed_clock"]  # imported so pytest can find the fixture by name
@@ -36,9 +39,14 @@ def _run(business_id: uuid.UUID, move: Move, booking_id: uuid.UUID) -> BookingOu
         return move(session, owner_actor(business_id), booking_id)
 
 
-def _state(business_id: uuid.UUID, booking_id: uuid.UUID) -> str:
+def _row(business_id: uuid.UUID, booking_id: uuid.UUID) -> Booking:
+    """The Booking as the database has it now."""
     with Session(get_engine()) as session, tenant_scope(business_id):
-        return session.get(Booking, booking_id).state
+        return session.get(Booking, booking_id)
+
+
+def _state(business_id: uuid.UUID, booking_id: uuid.UUID) -> str:
+    return _row(business_id, booking_id).state
 
 
 def _free_starts(business_id: uuid.UUID, service_id: uuid.UUID) -> set:
@@ -104,6 +112,56 @@ def test_second_change_is_refused(sign_up_owner, first, second, after_first):
     assert refused.value.status_code == 409
     assert after_first in refused.value.message
     assert _state(business_id, booking_id) == after_first
+
+
+def test_complete_saves_the_time(sign_up_owner):
+    # Behaviour: Complete saves WHEN the job was done; the Owner Assistant needs it (Story 9.2, FR-35).
+    _, business_id, service_id = make_shop(sign_up_owner)
+    booking_id = book(business_id, service_id, MON_10, "confirmed")
+
+    _run(business_id, COMPLETE, booking_id)
+
+    assert _row(business_id, booking_id).completed_at == NOW
+
+
+def test_cancel_saves_no_completed_time(sign_up_owner):
+    # Behaviour: a cancelled job was never done, so it has no completed time.
+    _, business_id, service_id = make_shop(sign_up_owner)
+    booking_id = book(business_id, service_id, MON_10, "confirmed")
+
+    _run(business_id, CANCEL, booking_id)
+
+    assert _row(business_id, booking_id).completed_at is None
+
+
+def test_second_complete_keeps_the_first_time(sign_up_owner, monkeypatch):
+    # Behaviour: a refused second Complete, one hour later, does not change the saved time.
+    _, business_id, service_id = make_shop(sign_up_owner)
+    booking_id = book(business_id, service_id, MON_10, "confirmed")
+    _run(business_id, COMPLETE, booking_id)
+
+    monkeypatch.setattr(business_service, "_now", lambda: NOW + HOUR)
+    with pytest.raises(BookingStateChanged):
+        _run(business_id, COMPLETE, booking_id)
+
+    assert _row(business_id, booking_id).completed_at == NOW
+
+
+def test_a_refused_move_names_the_real_state(sign_up_owner):
+    # Behaviour: the session holds an OLD copy of the row (confirmed), but the database says
+    # cancelled. The refusal must name the database state, not the old copy.
+    _, business_id, service_id = make_shop(sign_up_owner)
+    booking_id = book(business_id, service_id, MON_10, "confirmed")
+
+    with Session(get_engine()) as session, tenant_scope(business_id):
+        old_copy = session.get(Booking, booking_id)
+        session.execute(text("UPDATE bookings SET state = 'cancelled' WHERE id = :id"), {"id": booking_id})
+        assert old_copy.state == "confirmed"  # the raw SQL did not touch the copy
+
+        with pytest.raises(BookingStateChanged) as refused:
+            bookings_service._move(session, BookingRepository(session), booking_id, "complete", NOW)
+
+    assert "cancelled" in refused.value.message
 
 
 def test_requested_booking_is_refused(sign_up_owner):

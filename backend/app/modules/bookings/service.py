@@ -349,14 +349,25 @@ def _move_state(session: Session, actor: Actor, booking_id: uuid.UUID, action: B
     """
     move = MOVES[action]
     bookings = _capacity_writer(session, actor, move.permission)  # steps 1 and 2
-    if not bookings.move_state(booking_id, move.from_state, move.to_state):
-        row = bookings.get(booking_id)
-        if row is None:
-            raise NotFound()
-        raise BookingStateChanged(row.state)
+    now = business_service.business_clock(session).now  # after the lock: the wait is not counted
+    return _to_out(_move(session, bookings, booking_id, action, now), now, actor)  # step 3
+
+
+def _move(
+    session: Session, bookings: BookingRepository, booking_id: uuid.UUID, action: BookingAction, now: datetime
+) -> Booking:
+    """The guarded UPDATE of _move_state, for a caller that already holds the capacity lock.
+
+    The ONE place that writes completed_at (Story 9.2), so every "done" saves its time."""
+    move = MOVES[action]
+    values = {"completed_at": now} if move.to_state == "completed" else None
+    moved = bookings.move_state(booking_id, move.from_state, move.to_state, values)
     row = bookings.get_or_raise(booking_id)
+    if not moved:
+        session.refresh(row)  # the session may hold an older copy: name the state it has NOW
+        raise BookingStateChanged(row.state)
     _record_write(session, row, "booking.state_changed", {"from": move.from_state, "to": move.to_state})
-    return _to_out(row, business_service.business_clock(session).now, actor)
+    return row
 
 
 def count_for_customer(session: Session, customer_id: uuid.UUID) -> int:
