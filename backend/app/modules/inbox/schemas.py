@@ -456,6 +456,13 @@ class BookingRequestCard(BookingRequestOut):
 CONFIRMED_PREFIX = "Confirmed: "
 DECLINED_MARKER = " can't take this request. Reason: "
 
+# How the line about each job step starts (Story 9.3, FR-34): "On the way: AC service.".
+PROGRESS_PREFIXES: dict[JobStep, str] = {
+    "on_the_way": "On the way: ",
+    "started": "Started: ",
+    "done": "Done: ",
+}
+
 
 class JobStepIn(BaseModel):
     """One tap on the Jobs page (Story 9.2)."""

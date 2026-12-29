@@ -48,7 +48,7 @@ TIME_OF: dict[JobStep, str] = {"on_the_way": "on_the_way_at", "started": "starte
 
 def _tap(actor: Actor, booking_id: uuid.UUID, step: JobStep) -> JobStepOut:
     with Session(get_engine()) as session, session.begin(), tenant_scope(actor.business_id):
-        return bookings_service.save_own_step(session, actor, booking_id, step)
+        return bookings_service.save_own_step(session, actor, booking_id, step).answer
 
 
 def _move(actor: Actor, booking_id: uuid.UUID, move: Callable) -> None:

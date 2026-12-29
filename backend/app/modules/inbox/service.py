@@ -6,7 +6,8 @@
 # - create_phone_booking / create_conversation_booking: a team member books a job (story 5.2).
 # - calendar: the Calendar's jobs from bookings, plus each Customer's name and phone (story 5.4).
 # - own_jobs: the Jobs page, the asker's own jobs, with the same Customer lookup (Story 9.1).
-# - save_job_step: one tap on the Jobs page (Story 9.2). bookings owns all the rules.
+# - save_job_step, complete_booking: a job moves on; bookings owns all the rules, and the Customer
+#   gets one line in the chat (Stories 9.2, 9.3).
 # The Conversation lifecycle (append, Handoff state, "reply owed") is in conversation.py; the
 # Agent's own side (its chat reads, saves, and write gate) is in agent_chat.py.
 #
@@ -65,6 +66,7 @@ from app.modules.inbox.repository import (
 from app.modules.inbox.schemas import (
     CONFIRMED_PREFIX,
     DECLINED_MARKER,
+    PROGRESS_PREFIXES,
     BookingRequestCard,
     ChatSendIn,
     ChipRef,
@@ -453,9 +455,31 @@ def own_jobs(session: Session, actor: Actor) -> JobsOut:
 
 
 def save_job_step(session: Session, actor: Actor, booking_id: uuid.UUID, step: JobStep) -> JobStepOut:
-    """One tap: "On the way", "Started" or "Done" on the asker's own job (Story 9.2, FR-33).
-    Here, and not a direct call from the route, because Story 9.3 adds the Customer's Message."""
-    return bookings_service.save_own_step(session, actor, booking_id, step)
+    """One tap: "On the way", "Started" or "Done" on the asker's own job (Story 9.2, FR-33), then
+    the Customer learns it (Story 9.3, FR-34). A repeated tap wrote nothing, so it tells nothing."""
+    saved = bookings_service.save_own_step(session, actor, booking_id, step)  # bookings first
+    if saved.written:
+        _tell_progress(session, saved.conversation_id, saved.service_id, step)
+    return saved.answer
+
+
+def complete_booking(session: Session, actor: Actor, booking_id: uuid.UUID) -> BookingOut:
+    """Owner or Staff mark a job as done, on the Calendar or the Dashboard (FR-27). The Customer
+    gets the same "Done" line as from the Technician's tap. A second complete is a 409 in bookings."""
+    booking = bookings_service.complete_booking(session, actor, booking_id)  # bookings first
+    _tell_progress(session, booking.conversation_id, booking.service_id, "done")
+    return booking
+
+
+def _tell_progress(session: Session, conversation_id: uuid.UUID | None, service_id: uuid.UUID, step: JobStep) -> None:
+    """ "On the way: {Service}." in the job's chat (FR-34). A phone-in job has no chat: nothing to do.
+
+    A notice: the Customer may still wait for an answer to a question, so this line must not
+    count as one (Message.is_notice)."""
+    if conversation_id is None:
+        return
+    service_name = business_service.service_names(session, {service_id})[service_id]
+    _tell_customer(session, conversation_id, f"{PROGRESS_PREFIXES[step]}{service_name}.", is_notice=True)
 
 
 # ---------------------------------------------------------------- Booking Requests (story 6.8, FR-25)
@@ -532,21 +556,21 @@ def confirm_request(session: Session, actor: Actor, booking_id: uuid.UUID, data:
     """Confirm a Booking Request (FR-25), then tell the Customer "Confirmed: …"."""
     technician_id = data.technician_membership_id if data is not None else None
     booking = bookings_service.confirm_request(session, actor, booking_id, technician_id)  # bookings first
-    _tell_customer(session, booking, _confirmed_text(session, booking))
+    _tell_customer(session, booking.conversation_id, _confirmed_text(session, booking))
     return booking
 
 
 def change_request(session: Session, actor: Actor, booking_id: uuid.UUID, data: RequestChangeIn) -> BookingOut:
     """Move a Booking Request to a new Slot and confirm it (FR-25); the line names the NEW time."""
     booking = bookings_service.change_request(session, actor, booking_id, data)  # bookings first
-    _tell_customer(session, booking, _confirmed_text(session, booking))
+    _tell_customer(session, booking.conversation_id, _confirmed_text(session, booking))
     return booking
 
 
 def decline_request(session: Session, actor: Actor, booking_id: uuid.UUID, data: RequestDeclineIn) -> BookingOut:
     """Decline a Booking Request with a reason (FR-25); its Slot is free, the Customer is told why."""
     booking = bookings_service.decline_request(session, actor, booking_id)  # bookings first
-    _tell_customer(session, booking, decline_text(business_service.business_name(session), data.reason))
+    _tell_customer(session, booking.conversation_id, decline_text(business_service.business_name(session), data.reason))
     return booking
 
 
@@ -565,15 +589,15 @@ def _confirmed_text(session: Session, booking: BookingOut) -> str:
     return f"{CONFIRMED_PREFIX}{service_name}, {when}."
 
 
-def _tell_customer(session: Session, booking: BookingOut, body: str) -> None:
-    """Save the decision line in the request's chat: a system Message, under the chat row lock.
+def _tell_customer(session: Session, conversation_id: uuid.UUID | None, body: str, *, is_notice: bool = False) -> None:
+    """Save one system line in the Booking's chat, under the chat row lock.
 
-    The chat state does not change (a decision is not a Handoff). A request always has a chat;
-    a missing one means it was deleted meanwhile, which rolls the whole decision back (404)."""
-    conversation = ConversationRepository(session).lock(booking.conversation_id) if booking.conversation_id else None
+    The chat state does not change (a decision or a job step is not a Handoff). A missing chat
+    means it was deleted meanwhile, which rolls everything back (404)."""
+    conversation = ConversationRepository(session).lock(conversation_id) if conversation_id else None
     if conversation is None:
         raise NotFound()
-    append(session, conversation, Message(author_type="system", body=body, lang="en"))
+    append(session, conversation, Message(author_type="system", body=body, lang="en", is_notice=is_notice))
 
 
 # ---------------------------------------------------------------- the demo reset (story 8.2)

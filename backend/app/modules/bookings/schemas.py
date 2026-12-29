@@ -195,6 +195,17 @@ class JobStepOut(BaseModel):
     steps: list[JobStep]  # the steps still possible
 
 
+@dataclass(frozen=True)
+class SavedStep:
+    """What one tap did (Story 9.3). The page gets only `answer`; inbox reads the rest to tell
+    the Customer."""
+
+    answer: JobStepOut
+    written: bool  # False for a repeated tap: nothing changed, so there is nothing to tell
+    service_id: uuid.UUID
+    conversation_id: uuid.UUID | None  # None for a phone-in Booking: no chat, nobody to tell
+
+
 class BookingOptionsOut(BaseModel):
     """What the booking form needs before the Slots (story 5.2). The Slots come per Service."""
 

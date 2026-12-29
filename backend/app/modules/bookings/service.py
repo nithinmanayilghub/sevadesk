@@ -74,6 +74,7 @@ from app.modules.bookings.schemas import (
     RequestChange,
     RequestChoice,
     RequestFor,
+    SavedStep,
     SlotOut,
 )
 
@@ -352,7 +353,7 @@ def cancel_booking(session: Session, actor: Actor, booking_id: uuid.UUID) -> Boo
 
 
 def complete_booking(session: Session, actor: Actor, booking_id: uuid.UUID) -> BookingOut:
-    """Mark a confirmed Booking as done (FR-27)."""
+    """Mark a confirmed Booking as done (FR-27). inbox calls this, then tells the Customer."""
     return _move_state(session, actor, booking_id, "complete")
 
 
@@ -539,7 +540,7 @@ def list_own_jobs(
     )
 
 
-def save_own_step(session: Session, actor: Actor, booking_id: uuid.UUID, step: JobStep) -> JobStepOut:
+def save_own_step(session: Session, actor: Actor, booking_id: uuid.UUID, step: JobStep) -> SavedStep:
     """One tap on the Jobs page (Story 9.2, FR-33): save the time of this step.
 
     The order is important; the first match answers:
@@ -551,6 +552,8 @@ def save_own_step(session: Session, actor: Actor, booking_id: uuid.UUID, step: J
     4. This step is saved already (a double tap, a retry) -> success, nothing written.
     5. Not possible any more, or not today -> 409 that says why.
     6. ONE guarded UPDATE, the last net. No commit here: the request owns it (AD-15).
+    The caller (inbox) tells the Customer when `written` is True (Story 9.3). That chat line also
+    raises the chat's version, so a step needs no version bump of its own.
     """
     bookings = _capacity_writer(session, actor, Permission.UPDATE_OWN_JOBS)  # step 1
     clock = business_service.business_clock(session)
@@ -560,7 +563,8 @@ def save_own_step(session: Session, actor: Actor, booking_id: uuid.UUID, step: J
         raise NotFound()
     if row.state == "cancelled":  # step 3
         raise JobStepRefused("This booking was cancelled.")
-    if not step_saved(row, step):  # step 4
+    written = not step_saved(row, step)  # step 4
+    if written:
         if step not in possible_steps(row, end_of_today):  # step 5
             raise JobStepRefused(why_no_step(row, end_of_today))
         if step == "done":  # step 6
@@ -570,14 +574,14 @@ def save_own_step(session: Session, actor: Actor, booking_id: uuid.UUID, step: J
             session.refresh(row)  # the UPDATE ran in SQL: read the row as it is now
             if not saved:
                 raise BookingStateChanged(row.state)
-            # No version bump: the chat shows nothing new yet (Story 9.3).
             trace.get_current_span().add_event("booking.step_saved", {"step": step})
-    return JobStepOut(
+    answer = JobStepOut(
         booking_id=row.id,
         state=row.state,
         progress=job_progress(row),
         steps=list(possible_steps(row, end_of_today)),
     )
+    return SavedStep(answer, written, service_id=row.service_id, conversation_id=row.conversation_id)
 
 
 def booking_options(session: Session, actor: Actor) -> BookingOptionsOut:
