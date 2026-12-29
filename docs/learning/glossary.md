@@ -376,3 +376,6 @@ Plain-word meanings. Newest terms at the bottom.
 - **Snapshot (data)** - A copy of a fact, saved at the moment it matters. A Booking keeps its own address and problem, because the chat can change later.
 - **URL encoding** - Changing special characters into safe codes for a link. `+` becomes `%2B`, because a plain `+` in the query part of a link means a space.
 - **Plus Code** - A short map address from Google, for a place with no clear street address. Example: `7J4R+5V Kochi, Kerala`.
+- **Job Progress** - How far a confirmed job is: not started, on the way, or started. The code works it out from the saved step times. It is not a Booking state.
+- **Derived value** - A value that code works out from saved facts each time it reads them. It is not saved, so it can never disagree with the facts.
+- **Stale copy** - A copy in memory that is older than the database. `session.refresh(row)` reads the row again.
