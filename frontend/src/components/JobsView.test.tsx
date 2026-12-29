@@ -1,4 +1,5 @@
 // Tests for JobsView (Story 9.1, FR-32): the Jobs page, a person's own jobs.
+// Story 9.2 adds the steps (FR-33); the buttons themselves are tested in JobSteps.test.tsx.
 // The API is mocked. "Coming back" = a visibilitychange event while the page is visible.
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -7,8 +8,9 @@ import type { components } from "@/api/schema";
 import { mapLink } from "@/lib/mapLink";
 import { JobsView } from "./JobsView";
 
-vi.mock("@/api/client", () => ({ api: { GET: vi.fn() } }));
+vi.mock("@/api/client", () => ({ api: { GET: vi.fn(), POST: vi.fn() } }));
 const GET = vi.mocked(api.GET);
+const POST = vi.mocked(api.POST);
 
 type Jobs = components["schemas"]["JobsOut"];
 type Job = Jobs["jobs"][number];
@@ -61,6 +63,7 @@ async function renderWith(...jobs: Job[]) {
 
 beforeEach(() => {
   GET.mockReset();
+  POST.mockReset();
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -250,4 +253,145 @@ test("a reload that hangs counts as failed after 10 s", async () => {
   await act(() => vi.advanceTimersByTimeAsync(10_000));
   expect(screen.getByText("Fan repair")).toBeInTheDocument();
   expect(screen.getByRole("status")).toHaveTextContent(OLD_LIST);
+});
+
+// --- the steps (Story 9.2) ---
+
+const BINA: Job = { ...JOB, booking_id: "b-2", customer_name: "Bina", service_name: "Tap repair" };
+const CANCELLED = "This booking was cancelled.";
+
+function stepAnswer(answer: { data?: unknown; error?: unknown; response: Response }) {
+  POST.mockResolvedValueOnce(answer as never);
+}
+const saved = (booking_id: string, progress: Job["progress"], steps: Job["steps"], state = "confirmed") => ({
+  data: { booking_id, state, progress, steps },
+  response: new Response(),
+});
+const refused = (message: string) => ({
+  error: { error: { code: "job_step_refused", message } },
+  response: new Response(null, { status: 409 }),
+});
+// focus() first: a real tap on a button focuses it, and fireEvent.click does not.
+async function tap(name: string) {
+  const button = screen.getByRole("button", { name });
+  button.focus();
+  await act(async () => void fireEvent.click(button));
+}
+const card = (name: RegExp) => screen.getAllByRole("article").find((one) => name.test(one.textContent ?? ""))!;
+
+test("shows the progress as text", async () => {
+  await renderWith(
+    JOB,
+    { ...BINA, progress: "on_the_way", steps: ["started", "done"] },
+    { ...JOB, booking_id: "b-3", customer_name: "Chetan", progress: "started", steps: ["done"] },
+  );
+  const rows = screen.getAllByText("Progress").map((label) => label.nextElementSibling?.textContent);
+  expect(rows).toEqual(["Not started", "On the way", "Started"]);
+});
+
+test("a saved step changes only its own job, with no new load", async () => {
+  await renderWith(JOB, BINA);
+  stepAnswer(saved("b-1", "on_the_way", ["started", "done"]));
+  await tap("On the way for Asha");
+  expect(screen.queryByRole("button", { name: "On the way for Asha" })).not.toBeInTheDocument();
+  expect(within(card(/Asha/)).getByText("On the way")).toBeInTheDocument(); // the Progress row
+  expect(screen.getByRole("button", { name: "On the way for Bina" })).toBeInTheDocument();
+  expect(within(card(/Bina/)).getByText("Not started")).toBeInTheDocument();
+  expect(GET).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("status")).toHaveTextContent("Asha: On the way"); // for a screen reader
+});
+
+test("Done removes the job; after the last one the empty text shows", async () => {
+  await renderWith(JOB);
+  stepAnswer(saved("b-1", "not_started", [], "completed"));
+  await tap("Done for Asha");
+  await tap("Yes");
+  expect(screen.queryByRole("article")).not.toBeInTheDocument();
+  expect(screen.getByText("No jobs in the next 7 days.")).toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent("Asha: Done");
+});
+
+test("a cancelled job: the message stays after the reload removes the card", async () => {
+  await renderWith(JOB, BINA);
+  stepAnswer(refused(CANCELLED));
+  answerOnce(good(BINA));
+  await tap("Started for Asha");
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(screen.getByRole("alert")).toHaveTextContent(CANCELLED);
+});
+
+test("a failed reload after a 409 keeps the jobs, and both lines show", async () => {
+  await renderWith(JOB, BINA);
+  stepAnswer(refused(CANCELLED));
+  answerOnce(bad());
+  await tap("Started for Asha");
+  expect(screen.getAllByRole("article")).toHaveLength(2);
+  expect(screen.getByRole("alert")).toHaveTextContent(CANCELLED);
+  expect(screen.getByRole("status")).toHaveTextContent(OLD_LIST);
+});
+
+test("the next tap clears the old message", async () => {
+  await renderWith(JOB, BINA);
+  stepAnswer({ error: {}, response: new Response(null, { status: 500 }) });
+  await tap("Started for Asha");
+  expect(screen.getByRole("alert")).toHaveTextContent("Could not update the job. Try again.");
+  expect(GET).toHaveBeenCalledTimes(1);
+  stepAnswer(saved("b-2", "started", ["done"]));
+  await tap("Started for Bina");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("an older list cannot undo a saved step; the page loads once more", async () => {
+  await renderWith(JOB);
+  const answerOld = hold();
+  await comeBack();
+  const answerNew = hold();
+  stepAnswer(saved("b-1", "on_the_way", ["started", "done"]));
+  await tap("On the way for Asha");
+  expect(GET).toHaveBeenCalledTimes(3);
+  await answerOld(good(JOB)); // from before the tap
+  expect(within(card(/Asha/)).getByText("On the way")).toBeInTheDocument();
+  await answerNew(good({ ...JOB, progress: "on_the_way", steps: ["started", "done"] }));
+  expect(within(card(/Asha/)).getByText("On the way")).toBeInTheDocument();
+});
+
+test("a saved step does not lose the reload that a 409 asked for", async () => {
+  await renderWith(JOB, BINA);
+  const answerOld = hold();
+  stepAnswer(refused(CANCELLED));
+  await tap("Started for Asha");
+  const answerNew = hold();
+  stepAnswer(saved("b-2", "started", ["done"]));
+  await tap("Started for Bina");
+  await answerOld(good(BINA));
+  await answerNew(good({ ...BINA, progress: "started", steps: ["done"] }));
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(within(card(/Bina/)).getByText("Started", { selector: "dd" })).toBeInTheDocument();
+});
+
+test("after a step, the focus goes to the heading of the card", async () => {
+  await renderWith(JOB, BINA);
+  stepAnswer(saved("b-2", "on_the_way", ["started", "done"]));
+  await tap("On the way for Bina");
+  expect(within(card(/Bina/)).getByRole("heading")).toHaveFocus();
+});
+
+test("when the card goes away, the focus goes to the page heading", async () => {
+  await renderWith(JOB, BINA);
+  stepAnswer(saved("b-1", "not_started", [], "completed"));
+  await tap("Done for Asha");
+  await tap("Yes");
+  expect(screen.getByRole("heading", { name: "Jobs" })).toHaveFocus();
+
+  stepAnswer(refused(CANCELLED));
+  answerOnce(good());
+  await tap("Started for Bina");
+  expect(screen.getByRole("heading", { name: "Jobs" })).toHaveFocus();
+});
+
+test("coming back never takes the focus when nobody tapped a step", async () => {
+  await renderWith(JOB);
+  answerOnce(good());
+  await comeBack();
+  expect(document.body).toHaveFocus();
 });
