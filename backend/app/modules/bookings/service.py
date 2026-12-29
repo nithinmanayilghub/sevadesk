@@ -16,7 +16,7 @@
 # - list_own_jobs (Story 9.1, FR-32): the Jobs page. Only the asker's own confirmed jobs, for
 #   every Role. Same callback.
 # - save_own_step (Story 9.2, FR-33): "On the way", "Started" or "Done" on the asker's own job.
-#   The rules for the steps are in status.py. "Done" completes the Booking through _move.
+#   The rules for the steps are in status.py. "Done" completes the Booking through _move_locked.
 # - quote_price, current_quote, accept_quote (Story 6.5, AR-13): the Price quote in a chat.
 #   Code makes it from the Service Price; only a chip tap accepts it. No Role check (the Agent
 #   has no User), no capacity lock (a quote holds no Slot), no version bump (the chips travel
@@ -92,6 +92,7 @@ from app.modules.bookings.status import (
     possible_steps,
     status_of,
     step_saved,
+    why_no_step,
 )
 from app.modules.business import service as business_service
 from app.modules.business.schemas import BusinessClock, ServiceOut
@@ -368,10 +369,10 @@ def _move_state(session: Session, actor: Actor, booking_id: uuid.UUID, action: B
     move = MOVES[action]
     bookings = _capacity_writer(session, actor, move.permission)  # steps 1 and 2
     now = business_service.business_clock(session).now  # after the lock: the wait is not counted
-    return _to_out(_move(session, bookings, booking_id, action, now), now, actor)  # step 3
+    return _to_out(_move_locked(session, bookings, booking_id, action, now), now, actor)  # step 3
 
 
-def _move(
+def _move_locked(
     session: Session, bookings: BookingRepository, booking_id: uuid.UUID, action: BookingAction, now: datetime
 ) -> Booking:
     """The guarded UPDATE of _move_state, for a caller that already holds the capacity lock.
@@ -561,9 +562,9 @@ def save_own_step(session: Session, actor: Actor, booking_id: uuid.UUID, step: J
         raise JobStepRefused("This booking was cancelled.")
     if not step_saved(row, step):  # step 4
         if step not in possible_steps(row, end_of_today):  # step 5
-            raise JobStepRefused(_why_not(row, end_of_today))
+            raise JobStepRefused(why_no_step(row, end_of_today))
         if step == "done":  # step 6
-            _move(session, bookings, booking_id, "complete", clock.now)
+            _move_locked(session, bookings, booking_id, "complete", clock.now)
         else:
             saved = bookings.save_step(booking_id, actor.membership_id, step, clock.now)
             session.refresh(row)  # the UPDATE ran in SQL: read the row as it is now
@@ -577,15 +578,6 @@ def save_own_step(session: Session, actor: Actor, booking_id: uuid.UUID, step: J
         progress=job_progress(row),
         steps=list(possible_steps(row, end_of_today)),
     )
-
-
-def _why_not(row: Booking, end_of_today: datetime) -> str:
-    """Why a step is not possible on this job, in words for the Technician."""
-    if row.state == "completed":
-        return "This job is already done."
-    if row.starts_at >= end_of_today:
-        return "You can update this job on its day."
-    return "This job is already started."  # what is left: "On the way" after "Started"
 
 
 def booking_options(session: Session, actor: Actor) -> BookingOptionsOut:

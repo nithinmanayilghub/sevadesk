@@ -14,7 +14,7 @@
 # Job Progress (Story 9.2, FR-33) is NOT a Booking state. The state says "does this Booking hold
 # its Slot?"; the progress says "how far is the Technician?". The Booking stays confirmed until
 # it is done, and the progress is worked out on read, from the saved step times.
-# - job_progress, step_saved, possible_steps: THE rules for the steps on the Jobs page.
+# - job_progress, step_saved, possible_steps, why_no_step: THE rules for the steps on the Jobs page.
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
@@ -132,3 +132,13 @@ def possible_steps(row: Booking, end_of_today: datetime) -> tuple[JobStep, ...]:
     if row.state != "confirmed" or row.starts_at >= end_of_today:
         return ()
     return STEPS_AHEAD[job_progress(row)]
+
+
+def why_no_step(row: Booking, end_of_today: datetime) -> str:
+    """Why possible_steps leaves a step out, in words for the Technician. A new rule there needs
+    its words here. (A cancelled job is refused before this, with its own message.)"""
+    if row.state == "completed":
+        return "This job is already done."
+    if row.starts_at >= end_of_today:
+        return "You can update this job on its day."
+    return "This job is already started."  # what is left: "On the way" after "Started"

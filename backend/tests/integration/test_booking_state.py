@@ -159,7 +159,7 @@ def test_a_refused_move_names_the_real_state(sign_up_owner):
         assert old_copy.state == "confirmed"  # the raw SQL did not touch the copy
 
         with pytest.raises(BookingStateChanged) as refused:
-            bookings_service._move(session, BookingRepository(session), booking_id, "complete", NOW)
+            bookings_service._move_locked(session, BookingRepository(session), booking_id, "complete", NOW)
 
     assert "cancelled" in refused.value.message
 
