@@ -18,6 +18,7 @@ from app.modules.bookings.schemas import (
     BookingChoice,
     BookingRequestOut,
     ChatBooking,
+    JobStep,
     RequestChange,
 )
 
@@ -452,3 +453,9 @@ class BookingRequestCard(BookingRequestOut):
 # reads them (agent/context.py) to show the AI a neutral line instead (the AI never sees a Slot time).
 CONFIRMED_PREFIX = "Confirmed: "
 DECLINED_MARKER = " can't take this request. Reason: "
+
+
+class JobStepIn(BaseModel):
+    """One tap on the Jobs page (Story 9.2)."""
+
+    step: JobStep

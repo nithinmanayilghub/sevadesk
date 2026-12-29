@@ -18,6 +18,7 @@ EXPECTED = {
     Permission.MANAGE_SETUP: {Role.OWNER},
     Permission.USE_INBOX_AND_BOOKINGS: {Role.OWNER, Role.STAFF},
     Permission.SEE_OWN_BOOKINGS: {Role.OWNER, Role.STAFF, Role.TECHNICIAN},
+    Permission.UPDATE_OWN_JOBS: {Role.OWNER, Role.STAFF, Role.TECHNICIAN},
     Permission.SEE_DASHBOARD: {Role.OWNER, Role.STAFF},
     # Not an FR-10 row: see and delete a Customer's data (NFR-8, story 4.5). Owner only.
     Permission.MANAGE_CUSTOMER_DATA: {Role.OWNER},
@@ -65,8 +66,8 @@ def test_staff_cannot_manage_setup_but_can_see_dashboard():
 
 
 def test_permissions_for_technician_only():
-    # Behaviour: a Technician-only User may only see their own Bookings.
-    assert permissions_for({Role.TECHNICIAN}) == [Permission.SEE_OWN_BOOKINGS]
+    # Behaviour: a Technician-only User may only see their own Bookings, and update them (Story 9.2).
+    assert permissions_for({Role.TECHNICIAN}) == [Permission.SEE_OWN_BOOKINGS, Permission.UPDATE_OWN_JOBS]
 
 
 def test_permissions_for_staff_and_technician_is_union():
@@ -74,6 +75,7 @@ def test_permissions_for_staff_and_technician_is_union():
     assert permissions_for({Role.STAFF, Role.TECHNICIAN}) == [
         Permission.USE_INBOX_AND_BOOKINGS,
         Permission.SEE_OWN_BOOKINGS,
+        Permission.UPDATE_OWN_JOBS,
         Permission.SEE_DASHBOARD,
     ]
 

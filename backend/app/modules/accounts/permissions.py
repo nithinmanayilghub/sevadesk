@@ -15,6 +15,9 @@ ALLOWED_ROLES: dict[Permission, frozenset[Role]] = {
     Permission.USE_INBOX_AND_BOOKINGS: frozenset({Role.OWNER, Role.STAFF}),
     # See own assigned Bookings: everyone.
     Permission.SEE_OWN_BOOKINGS: frozenset({Role.OWNER, Role.STAFF, Role.TECHNICIAN}),
+    # Update Job Progress on own assigned Bookings (Story 9.2): everyone. The Role alone is not
+    # enough: bookings also checks that the job is assigned to the person who asks.
+    Permission.UPDATE_OWN_JOBS: frozenset({Role.OWNER, Role.STAFF, Role.TECHNICIAN}),
     # See the Dashboard: Owner and Staff (Staff without team settings: that is MANAGE_SETUP).
     Permission.SEE_DASHBOARD: frozenset({Role.OWNER, Role.STAFF}),
     # See and delete a Customer's data (NFR-8, not an FR-10 row): Owner only. A delete cannot

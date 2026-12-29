@@ -505,6 +505,19 @@ def check_get_jobs(owners: TwoOwners) -> None:
     assert ids == [a_job.json()["booking_id"]]
 
 
+def check_save_job_step(owners: TwoOwners) -> None:
+    # B has a job. A posts each step on B's Booking id: a 404 each time, and B's row is untouched.
+    b_service, b_start = _ready_shop(owners.b)
+    booking = _phone_in(owners.b, b_service, b_start)
+    assert booking.status_code == 201, booking.text
+    booking_id = booking.json()["booking_id"]
+    for step in ("on_the_way", "started", "done"):
+        assert_not_found(owners.a.post(f"/api/v1/jobs/{booking_id}/steps", json={"step": step}))
+    with Session(get_engine()) as session:
+        row = session.get(Booking, uuid.UUID(booking_id))
+        assert (row.state, row.on_the_way_at, row.started_at, row.completed_at) == ("confirmed", None, None, None)
+
+
 NO_TENANT_DATA: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/hello"): "a fixed greeting; reads no Business data",
     ("GET", "/api/health"): "is the server up; reads no Business data",
@@ -622,6 +635,7 @@ ISOLATION_CHECKS: dict[tuple[str, str], Callable[[TwoOwners], None]] = {
     ("POST", "/api/v1/bookings/{booking_id}/complete"): check_complete_booking,
     ("GET", "/api/v1/calendar"): check_get_calendar,
     ("GET", "/api/v1/jobs"): check_get_jobs,
+    ("POST", "/api/v1/jobs/{booking_id}/steps"): check_save_job_step,
     ("GET", "/api/v1/inbox/conversations/{conversation_id}/booking-request"): check_get_booking_request,
     ("POST", "/api/v1/inbox/booking-requests/{booking_id}/confirm"): check_confirm_booking_request,
     ("POST", "/api/v1/inbox/booking-requests/{booking_id}/change"): check_change_booking_request,

@@ -1755,6 +1755,7 @@ So that I report my work without a phone call to the office.
 **Given** a step that is already saved
 **When** the same tap arrives again (double tap or a retry on a slow network)
 **Then** the answer is a success, and the first saved time does not change (FR-33)
+**And** this is also true for a late "On the way" after "Started", when "On the way" was saved before; the 409 above is for a skipped "On the way"
 
 **Given** a job that starts tomorrow or later on the Business clock
 **When** the Technician looks at it

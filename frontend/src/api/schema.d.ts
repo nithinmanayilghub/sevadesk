@@ -553,6 +553,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/{booking_id}/steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save Job Step */
+        post: operations["save_job_step"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inbox/conversations/{conversation_id}/booking-request": {
         parameters: {
             query?: never;
@@ -1309,6 +1326,47 @@ export interface components {
             address: string | null;
             /** Problem */
             problem: string | null;
+            /**
+             * Progress
+             * @enum {string}
+             */
+            progress: "not_started" | "on_the_way" | "started";
+            /** Steps */
+            steps: ("on_the_way" | "started" | "done")[];
+        };
+        /**
+         * JobStepIn
+         * @description One tap on the Jobs page (Story 9.2).
+         */
+        JobStepIn: {
+            /**
+             * Step
+             * @enum {string}
+             */
+            step: "on_the_way" | "started" | "done";
+        };
+        /**
+         * JobStepOut
+         * @description What the Jobs page draws after a tap (Story 9.2).
+         */
+        JobStepOut: {
+            /**
+             * Booking Id
+             * Format: uuid
+             */
+            booking_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "requested" | "confirmed" | "declined" | "expired" | "completed" | "cancelled";
+            /**
+             * Progress
+             * @enum {string}
+             */
+            progress: "not_started" | "on_the_way" | "started";
+            /** Steps */
+            steps: ("on_the_way" | "started" | "done")[];
         };
         /**
          * JobsOut
@@ -1405,7 +1463,7 @@ export interface components {
          *     A later action with no FR-10 row (e.g. delete a Customer) adds its own member.
          * @enum {string}
          */
-        Permission: "manage_setup" | "use_inbox_and_bookings" | "see_own_bookings" | "see_dashboard" | "manage_customer_data";
+        Permission: "manage_setup" | "use_inbox_and_bookings" | "see_own_bookings" | "update_own_jobs" | "see_dashboard" | "manage_customer_data";
         /**
          * PhoneBookingIn
          * @description A Booking for a Customer who phoned (FR-27). Personal data: never logged (AD-13).
@@ -3660,6 +3718,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_job_step: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                booking_id: string;
+            };
+            cookie?: {
+                "__Host-sevadesk_session"?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobStepIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStepOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };

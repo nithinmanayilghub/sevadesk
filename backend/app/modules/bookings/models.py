@@ -84,6 +84,11 @@ class Booking(TenantModel):
     # Both are personal data: never in a log or trace (AD-13).
     address: Mapped[str | None] = mapped_column(Text)
     problem: Mapped[str | None] = mapped_column(Text)
+    # When each step of the job happened (Story 9.2). The Job Progress is worked out from these
+    # (status.py), never stored. NULL = skipped, not done yet, or a Booking from before Story 9.2.
+    on_the_way_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Story 6.6, only on a Booking Request (NULL on phone-in and team Bookings):
     quote_id: Mapped[uuid.UUID | None]  # the accepted Price quote; its Price is price_paise
     visitor_token_id: Mapped[uuid.UUID | None]  # the browser that asked

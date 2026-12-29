@@ -37,6 +37,7 @@
 #
 # The Jobs page (Story 9.1, FR-32), every Role, only the asker's OWN jobs:
 # - GET /api/v1/jobs: today, the next 7 days, and every older job still confirmed.
+# - POST /api/v1/jobs/{booking_id}/steps: On the way, Started or Done (Story 9.2, FR-33).
 import uuid
 from datetime import date
 from typing import Annotated
@@ -49,7 +50,7 @@ from app.core.errors import ErrorEnvelope
 from app.core.jobs import job_context
 from app.core.tokens import new_token
 from app.modules.accounts.dependencies import ActorDep
-from app.modules.bookings.schemas import BookingOut, CalendarOut, CalendarView, JobsOut
+from app.modules.bookings.schemas import BookingOut, CalendarOut, CalendarView, JobsOut, JobStepOut
 from app.modules.business.dependencies import ChatBusinessDep
 from app.modules.inbox import poll, reply_dispatch, service
 from app.modules.inbox.conversation import ReplyJob
@@ -61,6 +62,7 @@ from app.modules.inbox.schemas import (
     ConversationStateOut,
     CustomerOut,
     InboxPage,
+    JobStepIn,
     MessageOut,
     NeedsHumanCount,
     PhoneBookingIn,
@@ -289,6 +291,17 @@ def get_calendar(
 )
 def get_jobs(session: SessionDep, actor: ActorDep) -> JobsOut:
     return service.own_jobs(session, actor)
+
+
+# One tap on a job (Story 9.2, FR-33). 404 = not the Actor's own job, for every Role. 409 = this
+# step is not possible now; the message says why. The same tap twice is a 200 both times.
+@router.post(
+    "/jobs/{booking_id}/steps",
+    operation_id="save_job_step",
+    responses={401: _ERROR, 403: _ERROR, 404: _ERROR, 409: _ERROR, 422: _ERROR},
+)
+def save_job_step(booking_id: uuid.UUID, body: JobStepIn, session: SessionDep, actor: ActorDep) -> JobStepOut:
+    return service.save_job_step(session, actor, booking_id, body.step)
 
 
 # Booking Requests (story 6.8, FR-25). Here, not in bookings: inbox adds the Customer facts to the

@@ -3,6 +3,7 @@
 import uuid
 from collections.abc import Collection
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.orm import Session
@@ -43,14 +44,40 @@ class BookingRepository(TenantRepository[Booking]):
         key = func.hashtext(str(current_business_id()))
         self.session.execute(select(func.pg_advisory_xact_lock(BOOKINGS_LOCK_NAMESPACE, key)))
 
-    def move_state(self, booking_id: uuid.UUID, from_state: str, to_state: str) -> bool:
+    def move_state(
+        self, booking_id: uuid.UUID, from_state: str, to_state: str, values: dict[str, object] | None = None
+    ) -> bool:
         """Move ONE Booking from `from_state` to `to_state`. True if it moved (AR-14, AR-15).
 
         UPDATE bookings SET state = :to WHERE id = :id AND state = :from. If two requests run
         it at once, Postgres makes the second wait for the first one's row lock. Then it checks
         the WHERE again, sees the new state, and changes 0 rows. So only one of them wins.
+        `values`: more columns to write in the SAME UPDATE, e.g. completed_at (Story 9.2).
         """
-        return self.update_where({"state": to_state}, Booking.id == booking_id, Booking.state == from_state) == 1
+        # The dict stays inside the call: the state guard test reads it here.
+        changed = self.update_where(
+            {**(values or {}), "state": to_state}, Booking.id == booking_id, Booking.state == from_state
+        )
+        return changed == 1
+
+    def save_step(
+        self, booking_id: uuid.UUID, technician_id: uuid.UUID, step: Literal["on_the_way", "started"], now: datetime
+    ) -> bool:
+        """Save the time of one step (Story 9.2). True if it was saved. "Done" uses move_state.
+
+        One guarded UPDATE, like move_state: only this Technician's confirmed job, only the first
+        time (its column is still NULL), and never "On the way" after "Started".
+        """
+        column = Booking.on_the_way_at if step == "on_the_way" else Booking.started_at
+        changed = self.update_where(
+            {column.key: now},
+            Booking.id == booking_id,
+            Booking.technician_membership_id == technician_id,
+            Booking.state == "confirmed",
+            Booking.started_at.is_(None),
+            column.is_(None),
+        )
+        return changed == 1
 
     def settle_request(self, booking_id: uuid.UUID, now: datetime, values: dict[str, object]) -> bool:
         """Write `values` onto ONE live Booking Request. True if it changed (Story 6.8, AR-14).
