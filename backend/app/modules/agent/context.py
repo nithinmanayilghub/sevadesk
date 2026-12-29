@@ -198,6 +198,19 @@ def tapped_chip(history: list[MessageOut]) -> ChatAction | None:
     return None
 
 
+def only_tapped(turns: list[Turn]) -> bool:
+    """Did the Customer ONLY tap Accept or a time since our last Message, and type nothing?
+
+    Then code has done the work already (settle.py), and the AI only words the reply. The turn gives
+    it no tools: with tools, the model sometimes handed such a Customer to a person."""
+    new: list[str] = []
+    for turn in reversed(turns):
+        if turn.role != "customer":
+            break
+        new.append(turn.text)
+    return bool(new) and all(text in (TAPPED_ACCEPT_TEXT, TAPPED_SLOT_TEXT) for text in new)
+
+
 def _price_chip(message: MessageOut) -> PriceChip | None:
     """The Accept chip a Customer Message carries (copied by inbox from our own reply), or None."""
     return next((chip for chip in message.actions if isinstance(chip, PriceChip)), None)

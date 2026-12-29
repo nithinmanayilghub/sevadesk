@@ -107,8 +107,8 @@ development_status:
   epic-8-retrospective: optional
 
   # P2, first part (PRD 7.2)
-  epic-9: backlog
-  9-1-a-technician-sees-their-own-jobs: backlog
+  epic-9: in-progress
+  9-1-a-technician-sees-their-own-jobs: done
   9-2-a-technician-updates-job-progress: backlog
   9-3-the-team-and-the-customer-see-the-progress: backlog
   epic-9-retrospective: optional

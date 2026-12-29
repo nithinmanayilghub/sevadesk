@@ -80,6 +80,9 @@ class BookingFor:
 
     customer_id: uuid.UUID
     conversation_id: uuid.UUID | None = None  # None for a phone-in Booking (FR-27)
+    # What the chat says about the job (Story 9.1). The Booking keeps its own copy.
+    address: str | None = None
+    problem: str | None = None
 
 
 class RequestChoice(BaseModel):
@@ -101,6 +104,7 @@ class RequestFor:
     customer_id: uuid.UUID
     conversation_id: uuid.UUID
     address: str | None
+    problem: str | None  # what is wrong, in the Customer's words (Story 9.1)
     visitor_token_id: uuid.UUID
     client_ip_hash: str | None  # None for a chat saved before Story 6.6
 
@@ -122,7 +126,7 @@ class BookingOut(BaseModel):
 
 @dataclass(frozen=True)
 class CustomerFacts:
-    """What the Calendar shows about a Customer. The caller (inbox) owns Customers, so it gives these."""
+    """What the Calendar and the Jobs page show about a Customer. inbox owns Customers, so it gives these."""
 
     name: str | None
     phone: str | None
@@ -155,6 +159,29 @@ class CalendarOut(BaseModel):
     start: date  # the first day shown (a Monday in the week view)
     days: int  # 1 (day view) or 7 (week view)
     bookings: list[CalendarBooking]
+
+
+class JobOut(BaseModel):
+    """One job on the Jobs page (Story 9.1): all a Technician needs to go there and do it.
+
+    None = nothing was saved; the page shows "Not given"."""
+
+    booking_id: uuid.UUID
+    starts_at: datetime  # UTC; show it in JobsOut.timezone
+    ends_at: datetime  # UTC
+    service_name: str
+    price_paise: int  # the Price agreed for this job, not the Service's Price today
+    customer_name: str | None
+    customer_phone: str | None
+    address: str | None  # the Booking's own copy, like problem
+    problem: str | None
+
+
+class JobsOut(BaseModel):
+    """The jobs assigned to the person who asked, earliest first."""
+
+    timezone: str  # the Business timezone: draw every time in it (UX-DR4)
+    jobs: list[JobOut]
 
 
 class BookingOptionsOut(BaseModel):

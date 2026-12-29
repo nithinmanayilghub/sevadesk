@@ -1,6 +1,6 @@
 # Unit tests for the versioned reply prompt (stories 6.1, 6.4, 6.11, AR-17, FR-16, FR-19).
 from app.modules.agent.prompts import REPLY_PROMPT, REWRITE_PROMPT
-from app.modules.agent.tools import HANDOFF_REASONS
+from app.modules.agent.tools import HANDOFF_REASONS, TOOLS
 
 BLANKS = {
     "business_name": "Test Shop",
@@ -13,9 +13,9 @@ BLANKS = {
 }
 
 
-def test_reply_prompt_is_v8():
+def test_reply_prompt_is_v9():
     # Behaviour: a changed prompt is a new file, so each trace names the prompt that made it (AR-17).
-    assert REPLY_PROMPT.version == "reply.v8"
+    assert REPLY_PROMPT.version == "reply.v9"
 
 
 def test_render_fills_every_blank():
@@ -73,6 +73,20 @@ def test_prompt_names_every_handoff_reason():
     # Behaviour (Story 6.7, FR-21): the prompt says when to use each hand_off reason.
     for reason in HANDOFF_REASONS:
         assert reason in REPLY_PROMPT.template
+
+
+def test_price_question_and_goodbye_are_not_a_handoff():
+    # Regression: "out_of_scope" was so wide that the AI gave a discount question and
+    # "I will message later" to a person. The prompt and the tool must both say that these are not one.
+    # (A button tap is code's job: see context.only_tapped.)
+    text = REPLY_PROMPT.template
+    rule = text[text.index("Do not call hand_off for these.") :]
+    assert "asks for a discount" in rule
+    assert "Call hand_off only after they say yes to that offer." in rule
+    assert "write again later" in rule
+    [hand_off] = [tool for tool in TOOLS if tool.name == "hand_off"]
+    reason = hand_off.parameters["properties"]["reason"]["description"]
+    assert "never a price question or a goodbye" in reason
 
 
 def test_unknown_questions_offer_a_handoff():

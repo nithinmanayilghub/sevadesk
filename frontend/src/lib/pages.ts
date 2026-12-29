@@ -7,7 +7,7 @@
 //
 // This only decides what to SHOW. The backend sends the User's permissions (GET /api/v1/me)
 // and still answers 403 to any forbidden call (AD-5).
-import { CalendarDays, Ellipsis, Inbox, LayoutDashboard, type LucideIcon } from "lucide-react";
+import { CalendarDays, Ellipsis, Inbox, LayoutDashboard, type LucideIcon, Wrench } from "lucide-react";
 import type { components } from "@/api/schema";
 
 export type Permission = components["schemas"]["Permission"];
@@ -28,6 +28,7 @@ type Page = { href: string; label: string; needs?: Permission } & (
 export const PAGES: readonly Page[] = [
   { href: "/app", label: "Dashboard", place: "tab", icon: LayoutDashboard, needs: "see_dashboard" },
   { href: "/app/inbox", label: "Inbox", place: "tab", icon: Inbox, needs: "use_inbox_and_bookings" },
+  { href: "/app/jobs", label: "Jobs", place: "tab", icon: Wrench },
   { href: "/app/calendar", label: "Calendar", place: "tab", icon: CalendarDays },
   { href: "/app/more", label: "More", place: "tab", icon: Ellipsis, alsoActiveUnder: ["/app/settings"] },
   { href: "/app/settings/services", label: "Services", place: "settings", needs: "manage_setup" },
@@ -69,8 +70,8 @@ export function settingsLinks(permissions: Permission[]): SettingsLink[] {
 }
 
 // The first page after log-in: the first tab this User may open. Owner and Staff get the
-// Dashboard; Technician-only Users get the Calendar. Calendar has no needs, so the
+// Dashboard; Technician-only Users get Jobs (Story 9.1). Jobs has no needs, so the
 // fallback is only a safety net.
 export function landingPath(permissions: Permission[]): string {
-  return tabs(permissions)[0]?.href ?? "/app/calendar";
+  return tabs(permissions)[0]?.href ?? "/app/jobs";
 }

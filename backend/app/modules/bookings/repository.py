@@ -112,6 +112,18 @@ class BookingRepository(TenantRepository[Booking]):
             query = query.where(Booking.technician_membership_id == technician_id)
         return list(self.session.scalars(query.order_by(Booking.starts_at, Booking.id)))
 
+    def confirmed_jobs_before(self, technician_id: uuid.UUID, end: datetime) -> list[Booking]:
+        """This Technician's CONFIRMED jobs that start before `end`, earliest first (Story 9.1).
+
+        No start limit on purpose: an old job that nobody completed is still work to do.
+        """
+        query = self._select().where(
+            Booking.technician_membership_id == technician_id,
+            Booking.state == "confirmed",
+            Booking.starts_at < end,
+        )
+        return list(self.session.scalars(query.order_by(Booking.starts_at, Booking.id)))
+
     def by_quote(self, quote_id: uuid.UUID) -> Booking | None:
         """The Booking made from this quote, or None (Story 6.6). UNIQUE (quote_id): at most one."""
         return self.session.scalars(self._select().where(Booking.quote_id == quote_id)).first()

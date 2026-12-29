@@ -1,5 +1,5 @@
 // UJ-1 (Story 8.4, NFR-10): the Customer books in the chat, the Owner confirms, and the Chat Page
-// shows "Confirmed" within 5 s. Two browser contexts = two people on two devices.
+// shows "Confirmed" within 5 s. Then the job is on the Jobs page (Story 9.1). Two browser contexts = two people on two devices.
 import { expect, test } from "@playwright/test";
 import { readyBusiness, SERVICE_NAME } from "../support/api";
 import { customerSends, openFirstChat } from "../support/chat";
@@ -41,4 +41,27 @@ test("customer books, owner confirms, chat shows Confirmed", async ({ page: owne
   //    CI retries could let a slower poll pass by luck; the 5 s interval itself is pinned by the
   //    unit tests in src/lib/useLiveThread.test.ts.
   await expect(customer.getByRole("log").getByText(/^Confirmed:/)).toBeVisible({ timeout: 6_000 });
+
+  // 7. Story 9.1: the Owner is the one Technician, so the job is on their Jobs page, with the
+  //    address and the problem that the Customer gave in the chat.
+  await owner.goto("/app/jobs");
+  const job = owner.getByRole("article");
+  await expect(job).toContainText("12 MG Road, Kochi");
+  await expect(job).toContainText("AC not cooling");
+  await expect(job.getByRole("link", { name: "Call Asha" })).toBeVisible();
+  await expect(job.getByRole("link", { name: "Open map for Asha" })).toBeVisible();
+
+  // 8. The five tabs fit (NFR-6): each one is inside the screen, and no label is wider than its
+  //    tab. The phone projects are 360px wide.
+  const tabs = owner.getByRole("link", { name: /^(Dashboard|Inbox|Jobs|Calendar|More)/ }).filter({ visible: true });
+  await expect(tabs).toHaveCount(5);
+  const screenWidth = owner.viewportSize()!.width;
+  for (const tab of await tabs.all()) {
+    const box = (await tab.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(screenWidth);
+    // + 1: browsers round part-pixel widths in different ways.
+    expect(await tab.evaluate((link) => link.scrollWidth <= link.clientWidth + 1)).toBe(true);
+  }
+  expect(await owner.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(screenWidth);
 });

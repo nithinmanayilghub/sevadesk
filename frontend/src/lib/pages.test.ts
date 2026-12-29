@@ -18,13 +18,14 @@ test("a Technician-only User cannot open the Dashboard or the Inbox", () => {
   expect(canOpen("/app/inbox/123", TECHNICIAN)).toBe(false);
 });
 
-test("a Technician-only User can open the Calendar and More", () => {
+test("a Technician-only User can open Jobs, the Calendar and More", () => {
+  expect(canOpen("/app/jobs", TECHNICIAN)).toBe(true);
   expect(canOpen("/app/calendar", TECHNICIAN)).toBe(true);
   expect(canOpen("/app/more", TECHNICIAN)).toBe(true);
 });
 
-test("Staff can open all four tab pages", () => {
-  for (const path of ["/app", "/app/inbox", "/app/calendar", "/app/more"]) {
+test("Staff can open all five tab pages", () => {
+  for (const path of ["/app", "/app/inbox", "/app/jobs", "/app/calendar", "/app/more"]) {
     expect(canOpen(path, STAFF)).toBe(true);
   }
 });
@@ -62,17 +63,23 @@ test("/app matches only itself; other links also match their sub-pages", () => {
 
 // --- tabs ---
 
-test("Owner and Staff see Dashboard, Inbox, Calendar, More", () => {
-  expect(tabLabels(OWNER)).toEqual(["Dashboard", "Inbox", "Calendar", "More"]);
-  expect(tabLabels(STAFF)).toEqual(["Dashboard", "Inbox", "Calendar", "More"]);
+test("Owner and Staff see Dashboard, Inbox, Jobs, Calendar, More", () => {
+  expect(tabLabels(OWNER)).toEqual(["Dashboard", "Inbox", "Jobs", "Calendar", "More"]);
+  expect(tabLabels(STAFF)).toEqual(["Dashboard", "Inbox", "Jobs", "Calendar", "More"]);
 });
 
-test("Technician-only Users see Calendar and More", () => {
-  expect(tabLabels(TECHNICIAN)).toEqual(["Calendar", "More"]);
+test("Technician-only Users see Jobs, Calendar and More", () => {
+  expect(tabLabels(TECHNICIAN)).toEqual(["Jobs", "Calendar", "More"]);
 });
 
 test("each tab links to its page", () => {
-  expect(tabs(OWNER).map((tab) => tab.href)).toEqual(["/app", "/app/inbox", "/app/calendar", "/app/more"]);
+  expect(tabs(OWNER).map((tab) => tab.href)).toEqual([
+    "/app",
+    "/app/inbox",
+    "/app/jobs",
+    "/app/calendar",
+    "/app/more",
+  ]);
 });
 
 // --- settingsLinks ---
@@ -113,8 +120,8 @@ test("Owner and Staff land on the Dashboard", () => {
   expect(landingPath(STAFF)).toBe("/app");
 });
 
-test("Technician-only Users land on the Calendar", () => {
-  expect(landingPath(TECHNICIAN)).toBe("/app/calendar");
+test("Technician-only Users land on Jobs", () => {
+  expect(landingPath(TECHNICIAN)).toBe("/app/jobs");
 });
 
 // --- the registry itself ---

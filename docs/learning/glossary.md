@@ -373,3 +373,6 @@ Plain-word meanings. Newest terms at the bottom.
 - **Exit code** - The number a program returns when it ends. `0` = success; anything else = failure. AWS shows `None` when the container never ran.
 - **Sensitive variable (Terraform)** - A variable Terraform never prints in its output, for example the OpenAI key. It is still stored in the state file, so the state must be private.
 - **Least privilege** - Give each person or program only the rights its job needs, and nothing it could use to grow its own rights.
+- **Snapshot (data)** - A copy of a fact, saved at the moment it matters. A Booking keeps its own address and problem, because the chat can change later.
+- **URL encoding** - Changing special characters into safe codes for a link. `+` becomes `%2B`, because a plain `+` in the query part of a link means a space.
+- **Plus Code** - A short map address from Google, for a place with no clear street address. Example: `7J4R+5V Kochi, Kerala`.

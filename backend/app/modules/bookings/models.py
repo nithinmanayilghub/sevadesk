@@ -79,9 +79,13 @@ class Booking(TenantModel):
     # Only for requests: after this moment the request no longer holds its Slot (AD-9).
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # The job's own copy of what the chat said (Story 9.1): the chat can change later, and a second
+    # booking in it clears its problem. NULL = nothing was saved (e.g. a phone-in Booking).
+    # Both are personal data: never in a log or trace (AD-13).
+    address: Mapped[str | None] = mapped_column(Text)
+    problem: Mapped[str | None] = mapped_column(Text)
     # Story 6.6, only on a Booking Request (NULL on phone-in and team Bookings):
     quote_id: Mapped[uuid.UUID | None]  # the accepted Price quote; its Price is price_paise
-    address: Mapped[str | None] = mapped_column(Text)  # copied from the chat; personal data (AD-13)
     visitor_token_id: Mapped[uuid.UUID | None]  # the browser that asked
     client_ip_hash: Mapped[str | None] = mapped_column(Text)  # SHA-256 of its IP, never the IP
 
