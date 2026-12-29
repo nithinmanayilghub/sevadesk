@@ -111,6 +111,27 @@ def test_tap_accept_marks_quote_accepted(chat, caplog):
     assert not any(action["type"] == "price" for action in newest(chat).actions)
 
 
+def test_accept_tap_gives_the_ai_no_tools(chat):
+    # Regression: the AI handed a Customer who only tapped Accept to a person. Code already did the
+    # work of the tap, so the AI only words the reply. Typed words in the same turn keep the tools.
+    at_price(chat)
+    ai = RecordingAI()
+    chat.send("Accept ₹499", chip=ChipRef(seq=newest(chat).seq, index=0))
+    chat.answer(newest(chat).seq, ai=ai)
+    assert ai.may_call_tools == [False]
+    assert newest(chat).author_type == "agent"
+
+
+def test_accept_tap_with_typed_words_keeps_the_tools(chat):
+    # Behaviour: a Customer who also asks for a person must still get one.
+    at_price(chat)
+    ai = RecordingAI()
+    chat.send("Accept ₹499", chip=ChipRef(seq=newest(chat).seq, index=0))
+    chat.send("I want to talk to a person")
+    chat.answer(newest(chat).seq, ai=ai)
+    assert ai.may_call_tools == [True]
+
+
 def test_typed_accept_text_does_not_accept(chat):
     # Behaviour: typing the words is not a tap: nothing is accepted (AR-13).
     at_price(chat)

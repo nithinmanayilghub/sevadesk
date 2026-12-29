@@ -78,7 +78,8 @@ TOOLS: tuple[ToolSpec, ...] = (
                     "enum": list(HANDOFF_REASONS),
                     "description": (
                         "Why: asked_for_person (they asked for a person), out_of_scope (a complaint, a "
-                        "refund, or not about booking a visit), not_understood (you failed to understand "
+                        "refund, or nothing to do with booking a visit; "
+                        "never a price question or a goodbye), not_understood (you failed to understand "
                         "them twice in a row), other_language (not English or Hindi)."
                     ),
                 },

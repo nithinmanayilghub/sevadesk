@@ -227,7 +227,7 @@ Why this shape:
 | The current step and the missing details | Other businesses |
 | The chat so far (capped) | Keys or secrets |
 
-The prompt is a versioned file: `agent/prompts/reply.v8.md`. A changed prompt is a **new** file, and old ones stay. So every trace says which prompt made a reply.
+The prompt is a versioned file: `agent/prompts/reply.v9.md`. A changed prompt is a **new** file, and old ones stay. So every trace says which prompt made a reply.
 
 ### 4. The three tools
 

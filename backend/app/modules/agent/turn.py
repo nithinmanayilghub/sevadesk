@@ -24,6 +24,7 @@
 # Limits, so a turn always ends on time and on budget:
 # - FINAL_RESERVE_SECONDS: when less time than this is left, call 1 has tools OFF: there would be
 #   no time left for the speak call.
+# - A turn with only a tapped Accept or time: tools OFF too (context.only_tapped). Code did the work.
 # - Every write is a code action (actions.run_action). A database error there (e.g. a lock wait
 #   over 2 s) ends the turn with the FR-22 fallback; a take-over mid-turn ends it with no reply.
 import time
@@ -31,7 +32,7 @@ import uuid
 from dataclasses import dataclass
 
 from app.modules.agent.ai import AIModel, AIReply, ToolStep
-from app.modules.agent.context import TurnFacts, system_prompt
+from app.modules.agent.context import TurnFacts, only_tapped, system_prompt
 from app.modules.agent.flow import BookingFlow, Step
 from app.modules.agent.guardrails import check_reply, has_devanagari, other_script
 from app.modules.agent.metered import NoAIReply, metered_reply
@@ -134,8 +135,9 @@ def run_turn(
             raise NoAIReply("guardrail")  # failed twice: a person takes over, with the Handoff copy
         return TurnResult(again.text.strip(), current.chips())
 
-    # AI call 1: act.
-    may_call_tools = turn_deadline - time.monotonic() > FINAL_RESERVE_SECONDS
+    # AI call 1: act. No tools after a tap alone: the Customer asked for nothing else.
+    enough_time = turn_deadline - time.monotonic() > FINAL_RESERVE_SECONDS
+    may_call_tools = enough_time and not only_tapped(facts.turns)
     acted = call(flow, [], may_call_tools)
     if acted.tool_call is None:
         # Never blank: metered_reply raises for a reply with no text and no tool call.

@@ -15,6 +15,7 @@ from app.modules.agent.context import (
     as_turns,
     cap_history,
     offered_until,
+    only_tapped,
     system_prompt,
     tapped_chip,
 )
@@ -113,6 +114,20 @@ def test_no_tap_is_not_an_accept():
     no = ActionChip(type="action", action="no", label="No")
     history = [msg(1, "agent", "Price?"), msg(2, "customer", "No", [no])]
     assert not isinstance(tapped_chip(history), PriceChip)
+
+
+def test_only_tapped():
+    # Regression: after a tapped Accept the AI sometimes called hand_off. A tap alone never asks for a
+    # person, so the turn gives the AI no tools then. Typed words in the same turn keep them.
+    accept, time = Turn("customer", TAPPED_ACCEPT_TEXT), Turn("customer", TAPPED_SLOT_TEXT)
+    typed, reply = Turn("customer", "I want a person"), Turn("business", "Please tap Accept.")
+    assert only_tapped([typed, reply, accept])
+    assert only_tapped([reply, time])
+    assert not only_tapped([reply, typed, accept])
+    assert not only_tapped([reply, accept, typed])
+    assert not only_tapped([accept, reply, typed])
+    assert not only_tapped([accept, reply])  # nothing new from the Customer
+    assert not only_tapped([])
 
 
 def test_newest_tap_wins():
