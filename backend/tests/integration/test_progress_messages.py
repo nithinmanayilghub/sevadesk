@@ -11,13 +11,14 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from tests.integration.booking_helpers import MON_10, fixed_clock, make_shop
+from tests.integration.booking_helpers import MON_10, fixed_clock, make_shop, owner_actor
 from tests.integration.test_agent_reply import FakeAI
 from tests.integration.test_chat_messages import post
 from tests.integration.test_chat_poll import conversation_of, poll
 from tests.integration.test_chip_tap import PRICE_CHIP, agent_reply
 from tests.integration.test_inbox_reply import messages, row, take_over
 from tests.integration.test_jobs_api import _step, ravis_job
+from tests.integration.test_new_booking_round import booked
 from tests.integration.test_tenant_isolation import _setup
 
 from app.core.db import get_engine
@@ -204,3 +205,18 @@ def test_a_step_starts_no_agent_reply(chat_job, job_queue):
     job_queue.calls.clear()
     assert chat_job.tap("on_the_way").status_code == 200
     assert job_queue.calls == []
+
+
+# --- The Agent after a step ------------------------------------------------------------------
+
+
+def test_thanks_after_a_done_job_gets_no_price(fixed_clock, chat):
+    # Regression: "Thanks!" after a done job got a new "Accept ₹499" button for the same job.
+    booking = booked(chat)
+    with Session(get_engine()) as session, session.begin(), tenant_scope(chat.business_id):
+        inbox_service.complete_booking(session, owner_actor(chat.business_id), booking.id)
+    assert messages(chat.conversation_id)[-1].body.startswith("Done: ")
+    chat.send("Thanks!")
+    reply = chat.answer(messages(chat.conversation_id)[-1].seq)
+    assert reply is not None and reply.author_type == "agent"
+    assert reply.actions == []

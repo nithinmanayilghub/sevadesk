@@ -234,6 +234,25 @@ _PART_OF_DAY = re.compile(
 )
 _WEEK = re.compile(_words("next week", "this week", "weekend", "agle hafte", "is hafte", "अगले हफ्ते", "इस हफ्ते"))
 
+# A promise of "how soon" (Story 9.3, FR-20): "in ten minutes", "ek ghante mein". The AI knows that
+# the technician is on the way, so a Customer asks when. The in / within / mein is needed: "an hour
+# ago" is not a promise.
+_SOME = _words("a", "an", "half an", "a few", "few", "a couple of", "aadhe", "adhe", "kuch", "आधे", "कुछ")
+_AMOUNT = f"(?:{_CLOCK_NUMBERS}|{_SOME})"
+_ARRIVAL = re.compile(
+    _words("in", "within", "after")
+    + r"\s+(?:(?:about|around|the next)\s+)?"
+    + _AMOUNT
+    + r"\s+"
+    + _words("minute", "minutes", "hour", "hours")
+    + "|"
+    + _AMOUNT
+    + r"\s+"
+    + _words("minute", "minutes", "ghanta", "ghante", "ghanton", "मिनट", "घंटा", "घंटे", "घंटों")
+    + r"\s+"
+    + _words("mein", "me", "main", "ke andar", "में", "के अंदर")
+)
+
 
 def check_reply(text: str, allowed: tuple[str, ...] = (), devanagari_ok: bool = True) -> Failure | None:
     """The first rule the draft breaks, or None when it may be sent. Order: digit, money, time, date,
@@ -249,7 +268,7 @@ def check_reply(text: str, allowed: tuple[str, ...] = (), devanagari_ok: bool = 
         return "digit"
     if _MONEY.search(text):
         return "money"
-    if _TIME.search(text) or _PART_OF_DAY.search(text):
+    if _TIME.search(text) or _PART_OF_DAY.search(text) or _ARRIVAL.search(text):
         return "time"
     if _DATE.search(text) or _WEEK.search(text):
         return "date"

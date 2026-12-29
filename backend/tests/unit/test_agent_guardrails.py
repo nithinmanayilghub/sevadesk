@@ -151,3 +151,37 @@ def test_check_reply_allows_devanagari_for_a_hindi_customer_and_latin_for_all():
 def test_check_reply_reports_a_facts_rule_before_the_script():
     # The facts rules matter more: a promise the Business may not keep.
     assert check_reply("कल आएंगे", devanagari_ok=False) == "date"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "He will reach you in ten minutes.",
+        "The technician will come within an hour.",
+        "He will be there in half an hour.",
+        "He will arrive in about two hours.",
+        "In a few minutes.",
+        "Technician ek ghante mein pahunch jayega.",
+        "Woh aadhe ghante me aayenge.",
+        "वह एक घंटे में पहुंचेंगे।",
+        "दस मिनट में",
+    ],
+)
+def test_check_reply_rejects_an_arrival_promise(text):
+    # Behaviour (Story 9.3, FR-20): the AI knows the technician is on the way. It must not say when.
+    assert check_reply(text) == "time"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The technician is on the way.",
+        "I do not know the arrival time. The team can tell you.",
+        "You wrote to us an hour ago.",
+        "Technician raste mein hai.",
+        "तकनीशियन रास्ते में है।",
+    ],
+)
+def test_job_progress_words_pass(text):
+    # Behaviour: saying what happened is fine; only a promise of a time fails.
+    assert check_reply(text) is None

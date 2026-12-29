@@ -211,9 +211,10 @@ def slot_chip(time: SlotTime) -> SlotChip:
     return SlotChip(type="slot", starts_at=time.starts_at, label=time.label)
 
 
-@pytest.mark.parametrize("state", ["requested", "confirmed"])
+@pytest.mark.parametrize("state", ["requested", "confirmed", "completed"])
 def test_requested_booking_is_sent_step(state):
     # Behaviour: once a Request is open (or confirmed), the team owns the job: step "sent", no chips.
+    # A done job too (Story 9.3): "Thanks!" after it must not show a new Price.
     sent = flow(missing=(), quote=quote(accepted=True)).with_booking(state)
     assert sent.step == "sent"
     assert sent.with_slots(slot_times(2)).chips() == []

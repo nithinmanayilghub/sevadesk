@@ -34,9 +34,10 @@ Step = Literal["collect", "price", "slot", "sent"]
 SLOT_CHIPS = 4
 
 
-# A Booking in these states means the team owns the job now: the chat is at "sent".
+# A Booking in these states means the team owns the job now, or has done it: the chat is at "sent".
+# "completed" too (Story 9.3): "Thanks!" after a done job must not show a new Price for it.
 # An expired, declined or cancelled one does not: the Customer may pick a time again.
-_SENT_STATES: frozenset[BookingState] = frozenset({"requested", "confirmed"})
+_SENT_STATES: frozenset[BookingState] = frozenset({"requested", "confirmed", "completed"})
 
 # A Booking in these states is CLOSED: that job is settled, so the Customer may start another one
 # in this chat (issue #125). An open request ("requested") is not: the team decides it first.
@@ -87,7 +88,7 @@ class BookingFlow:
 
     @property
     def step(self) -> Step:
-        # An open (or confirmed) Request comes FIRST: the team owns the job now, whatever else.
+        # An open, confirmed or done Request comes FIRST: the team owns the job now, whatever else.
         if self.booking_state in _SENT_STATES:
             return "sent"
         # Then missing details: a Service turned off after an accept is missing again.
