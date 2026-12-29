@@ -1,6 +1,6 @@
 // Tests for JobSteps (Story 9.2, FR-33): the step buttons of one job, and the Done dialog.
 // The API is mocked. The server decides which steps are possible (job.steps).
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
@@ -167,4 +167,16 @@ test("a 401 shows no message: the browser is on its way to log-in", async () => 
   await tap("Started for Asha");
   expect(onProblem).not.toHaveBeenCalled();
   expect(onSaved).not.toHaveBeenCalled();
+});
+
+test("when the dialog closes and the job stays, the focus goes back to Done", async () => {
+  render(steps());
+  await tap("Done for Asha");
+  await tap("No");
+  await waitFor(() => expect(button("Done for Asha")).toHaveFocus());
+
+  answer(500);
+  await tap("Done for Asha");
+  await tap("Yes");
+  await waitFor(() => expect(button("Done for Asha")).toHaveFocus());
 });

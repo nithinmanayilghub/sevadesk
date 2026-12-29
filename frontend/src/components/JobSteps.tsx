@@ -49,6 +49,7 @@ export function JobSteps({
   const [busy, setBusy] = useState(false);
   // A ref, not only state: two quick taps can both run before React shows "busy".
   const saving = useRef(false);
+  const doneButton = useRef<HTMLButtonElement>(null);
 
   async function save(step: JobStep) {
     if (saving.current) return;
@@ -87,6 +88,7 @@ export function JobSteps({
           // aria-disabled, not disabled: a disabled button loses keyboard focus. save() ignores taps.
           <Button
             key={step}
+            ref={step === "done" ? doneButton : undefined}
             variant="outline"
             className={`min-h-11 px-2 ${column}`}
             aria-label={`${label} for ${who}`}
@@ -101,7 +103,8 @@ export function JobSteps({
         ))}
       </div>
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent>
+        {/* The dialog has no Trigger of its own, so it does not know where the focus came from. */}
+        <AlertDialogContent onCloseAutoFocus={() => doneButton.current?.focus()}>
           <AlertDialogHeader>
             <AlertDialogTitle>Mark this job as done?</AlertDialogTitle>
             <AlertDialogDescription>This cannot be undone.</AlertDialogDescription>

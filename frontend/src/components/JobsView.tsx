@@ -47,7 +47,7 @@ export function JobsView() {
   const [problem, setProblem] = useState(""); // why the last tap was refused
   const [announcement, setAnnouncement] = useState(""); // the last saved step, for a screen reader
   const pageHeading = useRef<HTMLHeadingElement>(null);
-  const tapped = useRef<string | null>(null); // the job whose step was tapped last
+  const tapped = useRef<string | null>(null); // the job whose tap was just answered
 
   const refresh = useCallback(async () => {
     if (status !== "ready") {
@@ -91,13 +91,13 @@ export function JobsView() {
     tapped.current = null;
   }, [list]);
 
-  function onStart(job: Job) {
-    tapped.current = job.booking_id;
+  function onStart() {
     setProblem("");
     setAnnouncement("");
   }
 
   function onSaved(job: Job, saved: JobStepOut) {
+    tapped.current = job.booking_id;
     replace((current) => ({
       ...current,
       jobs:
@@ -114,9 +114,11 @@ export function JobsView() {
     if (refreshing.current) void refresh();
   }
 
-  function onProblem(message: string, reloadList: boolean) {
+  function onProblem(job: Job, message: string, reloadList: boolean) {
     setProblem(message);
-    if (reloadList) void refresh();
+    if (!reloadList) return;
+    tapped.current = job.booking_id;
+    void refresh();
   }
 
   return (
@@ -156,9 +158,9 @@ export function JobsView() {
             <JobCard key={job.booking_id} job={job} timeZone={jobs.data.timezone}>
               <JobSteps
                 job={job}
-                onStart={() => onStart(job)}
+                onStart={onStart}
                 onSaved={(saved) => onSaved(job, saved)}
-                onProblem={onProblem}
+                onProblem={(message, reloadList) => onProblem(job, message, reloadList)}
               />
             </JobCard>
           ))}

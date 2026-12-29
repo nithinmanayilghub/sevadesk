@@ -2,7 +2,8 @@
 # - Only the assigned User may tap, for EVERY Role. Anyone else gets a 404, before any 409.
 # - Each step saves its time once. A repeated tap is a success and changes nothing.
 # - "On the way" and "Started" keep the Booking confirmed, so its Slot stays held.
-# - Each write is a guarded UPDATE, so of two taps at the same moment exactly one wins (AR-14).
+# - Each write is a guarded UPDATE: of two equal taps at the same moment exactly one writes, and
+#   of a cancel and a "Done" exactly one wins (AR-14).
 #
 # In most tests the shop has one member: the Owner, who is also the Technician. "Now" is
 # Mon 30 Nov 2026 00:00 IST. In UTC that is still 29 Nov, so a "today" taken from the server's

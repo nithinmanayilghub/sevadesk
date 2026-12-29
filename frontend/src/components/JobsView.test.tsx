@@ -395,3 +395,28 @@ test("coming back never takes the focus when nobody tapped a step", async () => 
   await comeBack();
   expect(document.body).toHaveFocus();
 });
+
+test("a list that arrives between the tap and its answer does not lose the focus", async () => {
+  await renderWith(JOB, BINA);
+  const answerList = hold();
+  await comeBack();
+  let answerStep!: (value: unknown) => void;
+  POST.mockReturnValueOnce(new Promise((resolve) => (answerStep = resolve)) as never);
+  await tap("On the way for Asha");
+  await answerList(good(JOB, BINA)); // the button is still there, and has the focus
+  await act(async () => answerStep(saved("b-1", "on_the_way", ["started", "done"])));
+  expect(within(card(/Asha/)).getByRole("heading")).toHaveFocus();
+});
+
+test("the same for a refused tap: the focus goes to the page heading when the card goes away", async () => {
+  await renderWith(JOB, BINA);
+  const answerList = hold();
+  await comeBack();
+  let answerStep!: (value: unknown) => void;
+  POST.mockReturnValueOnce(new Promise((resolve) => (answerStep = resolve)) as never);
+  await tap("Started for Asha");
+  await answerList(good(JOB, BINA));
+  answerOnce(good(BINA));
+  await act(async () => answerStep(refused(CANCELLED)));
+  expect(screen.getByRole("heading", { name: "Jobs" })).toHaveFocus();
+});
