@@ -25,6 +25,7 @@ const JOB: Row = {
   technician_email: "ravi@example.com",
   customer_name: "Asha",
   customer_phone: "+919876543210",
+  progress: "not_started",
 };
 
 const TEAM: Permission[] = ["use_inbox_and_bookings", "see_own_bookings"];
@@ -60,6 +61,12 @@ test("shows the details", () => {
   expect(sheet).toHaveTextContent("ravi@example.com");
   expect(sheet).toHaveTextContent("₹499");
   expect(sheet).toHaveTextContent("Confirmed");
+});
+
+test("shows how far the job is", () => {
+  renderSheet({ ...JOB, progress: "started" });
+  expect(screen.getByRole("dialog")).toHaveTextContent("Started");
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("Confirmed");
 });
 
 test("closed when no job is picked", () => {

@@ -97,6 +97,7 @@ def test_jobs_to_do_keeps_only_confirmed_jobs_in_order():
             technician_email=None,
             customer_name=None,
             customer_phone=None,
+            progress="not_started",
         )
 
     first, done, cancelled, second = job("confirmed"), job("completed"), job("cancelled"), job("confirmed")

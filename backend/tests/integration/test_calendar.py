@@ -23,6 +23,7 @@ from tests.integration.booking_helpers import (
     member_actor,
     owner_actor,
 )
+from tests.integration.test_booking_requests import sql
 
 from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
@@ -214,3 +215,15 @@ def test_staff_and_technician_sees_all(sign_up_owner, invite_member):
     actor = member_actor(member.membership_id)
     assert actor.roles == {Role.STAFF, Role.TECHNICIAN}
     assert set(_ids(_calendar(business_id, "day", MON, actor))) == {owners_job, members_job}
+
+
+def test_each_job_carries_its_progress(sign_up_owner):
+    # Behaviour (Story 9.3): the team sees how far the Technician is, on the same row as the state.
+    _, business_id, service_id = make_shop(sign_up_owner)
+    waiting = book(business_id, service_id, MON_10, "confirmed")
+    moving = book(business_id, service_id, MON_10 + 2 * HOUR, "confirmed")
+    sql("UPDATE bookings SET on_the_way_at = :t WHERE id = :b", t=NOW, b=moving)
+
+    rows = {row.booking_id: row for row in _calendar(business_id, "day", MON).bookings}
+
+    assert (rows[waiting].progress, rows[moving].progress) == ("not_started", "on_the_way")

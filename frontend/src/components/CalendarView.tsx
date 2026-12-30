@@ -209,7 +209,7 @@ function Block({ row, timeZone, onOpen }: { row: Row; timeZone: string; onOpen: 
       <span className="w-full truncate">{row.service_name}</span>
       <span className="w-full truncate">{row.customer_name ?? row.customer_phone ?? "Customer"}</span>
       <span className="inline-flex items-center gap-1 text-xs">
-        <BookingStatusLabel state={row.state} />
+        <BookingStatusLabel state={row.state} progress={row.progress} />
       </span>
     </button>
   );

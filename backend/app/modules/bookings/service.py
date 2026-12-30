@@ -482,6 +482,7 @@ def list_calendar(
                 technician_email=emails.get(row.technician_membership_id),
                 customer_name=customers.get(row.customer_id, no_facts).name,
                 customer_phone=customers.get(row.customer_id, no_facts).phone,
+                progress=job_progress(row),
             )
             for row in rows
         ],

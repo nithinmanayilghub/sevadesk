@@ -149,6 +149,7 @@ class CalendarBooking(BaseModel):
     technician_email: str | None  # None only for a request (Epic 6) that has no Technician yet
     customer_name: str | None  # a chat Customer may have no name or phone yet
     customer_phone: str | None
+    progress: JobProgress  # how far the job is (Story 9.3); it matters only while confirmed
 
 
 class CalendarOut(BaseModel):
