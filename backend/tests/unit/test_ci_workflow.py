@@ -1,6 +1,9 @@
 # Text checks on .github/workflows/ci.yml: job order and the safety rules for fork PRs.
 import re
+import subprocess
 from pathlib import Path
+
+import pytest
 
 # backend/tests/unit/<this file> -> parents[3] is the repo root.
 WORKFLOW = Path(__file__).resolve().parents[3] / ".github" / "workflows" / "ci.yml"
@@ -153,3 +156,96 @@ def test_e2e_stack_listens_on_one_address_only():
     override = WORKFLOW.parents[2] / "infra" / "compose" / "docker-compose.e2e.yml"
     ports = re.findall(r'^\s+- "([\d.:]+)"$', override.read_text(encoding="utf-8"), re.M)
     assert ports == ["127.0.0.1:443:443"]
+
+
+# --- A pull request with only planning documents skips the slow jobs ---
+DOCS_ONLY_SCRIPT = WORKFLOW.parents[1] / "scripts" / "docs-only.sh"
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=repo, check=True, capture_output=True
+    )
+
+
+def _write(repo: Path, name: str) -> None:
+    file = repo / name
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(f"text of {name}\n", encoding="utf-8")
+
+
+def _run_docs_only(repo: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["bash", str(DOCS_ONLY_SCRIPT)], cwd=repo, capture_output=True, text=True)
+
+
+# Behaviour: the script says "true" only when EVERY changed file is in docs/ or _bmad-output/.
+# HEAD is what GitHub checks out for a pull request: the merge of main (first parent) and the branch.
+@pytest.mark.parametrize(
+    ("changed", "answer"),
+    [
+        (["docs/learning/gaps.md", "_bmad-output/planning-artifacts/epics.md"], "true"),
+        (["docs/notes.md", "backend/app/main.py"], "false"),
+        (["README.md"], "false"),
+        (["backend/app/modules/agent/prompts/reply.v11.md"], "false"),  # a prompt is code, not a document
+        (["frontend/docs/page.tsx"], "false"),  # only the docs folder at the top counts
+        ([], "false"),  # nothing changed: run everything
+    ],
+)
+def test_docs_only_script_looks_at_every_changed_file(tmp_path: Path, changed: list[str], answer: str):
+    _git(tmp_path, "init", "-b", "main")
+    _write(tmp_path, "backend/old.py")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "start")
+    _git(tmp_path, "switch", "-c", "branch")
+    for name in changed:
+        _write(tmp_path, name)
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "--allow-empty", "-m", "change")
+    _git(tmp_path, "switch", "main")
+    _git(tmp_path, "merge", "--no-ff", "-m", "merge", "branch")
+
+    result = _run_docs_only(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"docs_only={answer}\n"
+
+
+# Behaviour: code that MOVES into docs/ is a code change (the old place loses a file).
+def test_docs_only_script_sees_code_moved_into_docs(tmp_path: Path):
+    _git(tmp_path, "init", "-b", "main")
+    _write(tmp_path, "backend/old.py")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "start")
+    (tmp_path / "docs").mkdir()
+    _git(tmp_path, "mv", "backend/old.py", "docs/old.py")
+    _git(tmp_path, "commit", "-m", "move")
+
+    assert _run_docs_only(tmp_path).stdout == "docs_only=false\n"
+
+
+# Behaviour: when git cannot compare (no parent commit), the script fails. So lint fails and the PR
+# stays blocked: it never guesses "documents only".
+def test_docs_only_script_fails_when_it_cannot_compare(tmp_path: Path):
+    _git(tmp_path, "init", "-b", "main")
+    _git(tmp_path, "commit", "--allow-empty", "-m", "start")
+
+    result = _run_docs_only(tmp_path)
+
+    assert result.returncode != 0
+    assert "docs_only" not in result.stdout
+
+
+# Behaviour: lint always runs, and it decides. Only "test" reads the answer; e2e, eval, and build
+# need the job before them, so they skip too. GitHub counts a skipped required job as passed, so the
+# answer must come from a job that blocks the PR when it fails.
+def test_ci_skips_the_slow_jobs_only_for_docs_only_prs():
+    lint = _job_block("lint")
+    assert not re.search(r"^    if:", lint, re.M)
+    assert "docs_only: ${{ steps.changes.outputs.docs_only }}" in lint
+    assert "fetch-depth: 2" in lint  # the script needs the first parent of the merge commit
+    step = lint[lint.index("id: changes") :].split("- uses:", 1)[0]
+    assert "if: github.event_name == 'pull_request'" in step  # main and hand-started runs: never skip
+    assert 'run: bash .github/scripts/docs-only.sh >> "$GITHUB_OUTPUT"' in step
+    assert re.search(r"^    if: needs\.lint\.outputs\.docs_only != 'true'$", _job_block("test"), re.M)
+    for job in ("e2e", "eval", "build"):
+        assert not re.search(r"^    if:", _job_block(job), re.M)
