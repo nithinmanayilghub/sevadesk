@@ -18,6 +18,7 @@ import { formatClockRange, formatListTime } from "@/lib/time";
 import { useLoad } from "@/lib/useLoad";
 import { type BookingChange, BookingDetailSheet } from "./BookingDetailSheet";
 import { BookingRequestDetails } from "./BookingRequestCard";
+import { BookingStatus } from "./BookingStatus";
 import { LoadFailed } from "./LoadFailed";
 import { BookingRequestBadge, StatusBadge } from "./StatusBadge";
 
@@ -124,6 +125,8 @@ export function Dashboard() {
                   </span>
                   <span className="font-medium">{job.service_name}</span>
                   <span className="truncate text-sm">{job.customer_name ?? job.customer_phone ?? "Customer"}</span>
+                  {/* Every job here is confirmed, so only a job that moved needs a pill (Story 9.3). */}
+                  {job.progress !== "not_started" && <BookingStatus state={job.state} progress={job.progress} />}
                 </button>
               </li>
             ))}

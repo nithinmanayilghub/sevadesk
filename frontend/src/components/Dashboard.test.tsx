@@ -45,6 +45,7 @@ const JOB: DashboardOut["jobs_today"][number] = {
   technician_email: "ravi@example.com",
   customer_name: "Asha",
   customer_phone: "9876543210",
+  progress: "not_started",
 };
 
 const HANDOFF: DashboardOut["handoffs"][number] = {
@@ -169,6 +170,20 @@ describe("polling", () => {
 
     expect(GET).toHaveBeenLastCalledWith("/api/v1/dashboard", { signal: expect.any(AbortSignal) });
     expect(screen.getByText(/13 Chats this week/)).toBeInTheDocument();
+  });
+
+  test("a job that is on the way gets its pill with the next poll", async () => {
+    const moving = dashboard({ jobs_today: [{ ...JOB, progress: "on_the_way" }] });
+    GET.mockResolvedValueOnce(answer(dashboard())).mockResolvedValue(answer(moving));
+    render(<Dashboard />);
+    await wait();
+    // Every job here is confirmed, so a "Confirmed" pill on each row would say nothing.
+    const row = screen.getByRole("button", { name: /AC service/ });
+    expect(row).not.toHaveTextContent(/On the way|Confirmed/);
+
+    await wait(5000);
+
+    expect(screen.getByRole("button", { name: /AC service/ })).toHaveTextContent("On the way");
   });
 
   test("shows Reconnecting… after 3 failed polls", async () => {

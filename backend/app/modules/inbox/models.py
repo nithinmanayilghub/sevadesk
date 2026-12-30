@@ -21,6 +21,7 @@ from sqlalchemy import (
     Index,
     Text,
     UniqueConstraint,
+    false,
     func,
     literal_column,
 )
@@ -160,4 +161,7 @@ class Message(TenantModel):
     client_message_id: Mapped[uuid.UUID | None]  # made by the browser; None for Agent rows
     # UI chips (AD-8), e.g. "Accept ₹499". Empty for now; the Agent stories fill it.
     actions: Mapped[list[Any]] = mapped_column(JSONB, server_default="[]")
+    # A system line that tells the Customer something but answers nothing (Story 9.3), e.g.
+    # "On the way: AC service.". It never counts as a reply: see MessageRepository.newest_seqs.
+    is_notice: Mapped[bool] = mapped_column(server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

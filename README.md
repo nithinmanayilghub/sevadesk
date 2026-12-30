@@ -400,7 +400,7 @@ Playwright drives Chromium, WebKit, and Firefox, at phone and desktop width.
 
 | Journey | What it proves |
 |---|---|
-| UJ-1 | A customer books; the owner confirms; the Chat Page shows "Confirmed" within 5 s |
+| UJ-1 | A customer books; the owner confirms; the Chat Page shows "Confirmed" within 5 s, and then each job step |
 | UJ-2 | A customer asks for a person; staff take over, book by hand, and give the chat back |
 | UJ-3 | An owner signs up, adds Services and working hours, and copies the chat link |
 

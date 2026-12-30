@@ -46,3 +46,21 @@ test("completed is a green outline, so a done job does not look like a coming on
   expect(completed).toHaveClass("text-brand", "border", "border-brand", "bg-transparent"); // outline
   expect(completed).not.toHaveClass("bg-brand-soft");
 });
+
+// Story 9.3: while a job is confirmed, its progress says more than "Confirmed".
+test.each([
+  ["confirmed", "not_started", "Confirmed"],
+  ["confirmed", "on_the_way", "On the way"],
+  ["confirmed", "started", "Started"],
+  ["completed", "started", "Completed"], // the state wins once the job is over
+  ["cancelled", "on_the_way", "Cancelled"],
+] as const)("state %s with progress %s shows %s with a hidden icon", (state, progress, label) => {
+  const { container } = render(<BookingStatus state={state} progress={progress} />);
+  expect(container).toHaveTextContent(new RegExp(`^${label}$`));
+  expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+});
+
+test("a job on the way keeps the green of a confirmed job", () => {
+  render(<BookingStatus state="confirmed" progress="on_the_way" />);
+  expect(screen.getByText("On the way")).toHaveClass("bg-brand-soft", "text-brand");
+});

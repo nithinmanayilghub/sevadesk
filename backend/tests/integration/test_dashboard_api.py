@@ -52,6 +52,18 @@ def test_today_and_week_follow_business_clock(sign_up_owner):
     assert body["confirmed_bookings_this_week"] == 1
 
 
+def test_jobs_today_carry_their_progress(sign_up_owner):
+    # Story 9.3: the 5 s poll reads this, so the team sees each step without a reload.
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    moving = book(business_id, service_id, MON_10, "confirmed")
+    done = book(business_id, service_id, MON_10 + 2 * HOUR, "completed")
+    sql("UPDATE bookings SET on_the_way_at = :t WHERE id IN (:a, :b)", t=NOW, a=moving, b=done)
+
+    jobs = owner.get(URL).json()["jobs_today"]
+
+    assert [(job["booking_id"], job["progress"]) for job in jobs] == [(str(moving), "on_the_way")]
+
+
 def test_staff_sees_the_dashboard(sign_up_owner, invite_member):
     owner, _, _ = make_shop(sign_up_owner)
     staff = invite_member(owner, ["staff"])

@@ -25,6 +25,7 @@ const JOB: Row = {
   technician_email: "ravi@example.com",
   customer_name: "Asha",
   customer_phone: "+919876543210",
+  progress: "not_started",
 };
 
 function calendar(changes: Partial<Calendar> = {}): Calendar {
@@ -211,6 +212,19 @@ test("tapping a block opens its detail sheet", async () => {
   renderView();
   fireEvent.click(await screen.findByRole("button", { name: /Fan repair/ }));
   expect(await screen.findByRole("dialog")).toHaveTextContent("ravi@example.com");
+});
+
+test("a block shows how far the job is, and Completed after a complete", async () => {
+  serve(calendar({ bookings: [{ ...JOB, progress: "on_the_way" }] }));
+  POST.mockImplementation((() =>
+    Promise.resolve({ data: { ...JOB, state: "completed", actions: [] }, response: new Response() })) as never);
+  renderView(TEAM);
+  const block = await screen.findByRole("button", { name: /Fan repair/ });
+  expect(block).toHaveTextContent("On the way");
+  fireEvent.click(block);
+  fireEvent.click(await screen.findByRole("button", { name: "Mark completed" }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("button", { name: /Fan repair/ })).toHaveTextContent("Completed");
 });
 
 test("after a complete, the block shows the new state without a reload", async () => {

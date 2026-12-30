@@ -4,9 +4,12 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from app.modules.agent.ai import Turn
 from app.modules.agent.context import (
     HISTORY_CHAR_LIMIT,
+    PROGRESS_TEXTS,
     TAPPED_ACCEPT_TEXT,
     TAPPED_SLOT_TEXT,
     TEAM_CONFIRMED_TEXT,
@@ -14,13 +17,14 @@ from app.modules.agent.context import (
     TurnFacts,
     as_turns,
     cap_history,
+    notices_first,
     offered_until,
     only_tapped,
     system_prompt,
     tapped_chip,
 )
 from app.modules.agent.flow import BookingFlow, ServiceFact
-from app.modules.inbox.schemas import ActionChip, MessageOut, PriceChip, SlotChip
+from app.modules.inbox.schemas import PROGRESS_PREFIXES, ActionChip, MessageOut, PriceChip, SlotChip
 
 SERVICE_ID = uuid.UUID(int=1)
 FAN = ServiceFact(SERVICE_ID, "Fan repair")
@@ -78,7 +82,7 @@ QUOTE_ID = uuid.uuid4()
 ACCEPT = PriceChip(type="price", quote_id=QUOTE_ID, label="Accept ₹499")
 
 
-def msg(seq: int, author: str, body: str, actions=()) -> MessageOut:
+def msg(seq: int, author: str, body: str, actions=(), is_notice: bool = False) -> MessageOut:
     return MessageOut(
         seq=seq,
         author_type=author,
@@ -87,6 +91,7 @@ def msg(seq: int, author: str, body: str, actions=()) -> MessageOut:
         client_message_id=None,
         actions=list(actions),
         created_at="2026-12-07T10:00:00Z",
+        is_notice=is_notice,
     )
 
 
@@ -177,3 +182,59 @@ def test_other_system_lines_are_unchanged():
     fallback = msg(1, "system", "We got your message. The team will reply soon.")
     typed = msg(2, "customer", "Confirmed: I will be home.")  # a Customer can type the same words
     assert [turn.text for turn in as_turns([fallback, typed])] == [fallback.body, typed.body]
+
+
+# ---------------------------------------------------------------- job progress (Story 9.3)
+def notice(seq: int, step: str = "on_the_way") -> MessageOut:
+    return msg(seq, "system", f"{PROGRESS_PREFIXES[step]}Fan repair.", is_notice=True)
+
+
+@pytest.mark.parametrize("step", ["on_the_way", "started", "done"])
+def test_progress_lines_reach_the_ai_as_neutral_lines(step):
+    # Behaviour: the AI learns what happened, from words we chose, with no time in them (FR-20).
+    # The Service name says WHICH job: one chat may hold two (Story 9.3 review).
+    assert as_turns([notice(1, step)]) == [Turn("business", PROGRESS_TEXTS[step].format(service="Fan repair"))]
+    assert not any(char.isdigit() for char in PROGRESS_TEXTS[step])
+
+
+def test_a_progress_line_names_its_service():
+    assert as_turns([notice(1, "started")])[0].text == "(Fan repair: the technician started the job.)"
+
+
+def test_the_ai_is_told_that_no_arrival_time_is_known():
+    assert "arrival time is not known" in PROGRESS_TEXTS["on_the_way"]
+
+
+def test_the_same_words_without_the_flag_stay_as_typed():
+    # Behaviour: only OUR notice becomes a neutral line, never a Customer's words or another line.
+    typed, other = msg(1, "customer", "Done: thanks"), msg(2, "system", "Done: Fan repair.")
+    assert [turn.text for turn in as_turns([typed, other])] == [typed.body, other.body]
+
+
+def test_a_notice_goes_before_the_open_questions():
+    # Behaviour: a notice between or after unanswered Messages would look like the answer. It moves
+    # before them; nothing is lost, and the Customer has the last word.
+    first, second = msg(2, "customer", "Can you check the fan?"), msg(4, "customer", "ok")
+    reply = msg(1, "agent", "Hello")
+    assert notices_first([reply, first, notice(3), second]) == [reply, notice(3), first, second]
+    assert notices_first([first, notice(3)]) == [notice(3), first]
+
+
+def test_an_answered_part_of_the_chat_keeps_its_order():
+    old, reply = msg(1, "customer", "Hi"), msg(3, "agent", "Hello")
+    assert notices_first([old, notice(2), reply, notice(4)]) == [old, notice(2), reply, notice(4)]
+    assert notices_first([]) == []
+
+
+def test_a_notice_does_not_hide_a_tap_or_a_question():
+    # Behaviour: chips, typed question, notice, tap: the tap counts, and the question is still open.
+    history = notices_first(
+        [
+            msg(1, "agent", "Price?", [ACCEPT]),
+            msg(2, "customer", "Do you also clean filters?"),
+            notice(3),
+            msg(4, "customer", "Accept ₹499", [ACCEPT]),
+        ]
+    )
+    assert tapped_chip(history) == ACCEPT
+    assert not only_tapped(as_turns(history))

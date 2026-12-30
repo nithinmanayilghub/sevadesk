@@ -2,8 +2,10 @@
 # - GET /api/v1/bookings/slots: the free Slots of one Service (story 5.1, FR-17).
 #   Owner and Staff only; the Role check lives in service.py.
 # - GET /api/v1/bookings/options: the booking form's Services and Technicians (story 5.2).
-# - POST /api/v1/bookings/{id}/cancel and /complete: move a confirmed Booking (story 5.3, FR-27).
+# - POST /api/v1/bookings/{id}/cancel: cancel a confirmed Booking (story 5.3, FR-27).
 #   409 = it was already cancelled or completed (AR-14).
+# POST /api/v1/bookings/{id}/complete is in inbox/router.py: it also tells the Customer (Story 9.3),
+# and bookings never imports inbox.
 import uuid
 
 from fastapi import APIRouter
@@ -45,12 +47,3 @@ def get_booking_options(session: SessionDep, actor: ActorDep) -> BookingOptionsO
 )
 def cancel_booking(booking_id: uuid.UUID, session: SessionDep, actor: ActorDep) -> BookingOut:
     return service.cancel_booking(session, actor, booking_id)
-
-
-@router.post(
-    "/{booking_id}/complete",
-    operation_id="complete_booking",
-    responses={401: _ERROR, 403: _ERROR, 404: _ERROR, 409: _ERROR, 422: _ERROR},
-)
-def complete_booking(booking_id: uuid.UUID, session: SessionDep, actor: ActorDep) -> BookingOut:
-    return service.complete_booking(session, actor, booking_id)

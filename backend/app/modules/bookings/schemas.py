@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator
 from pydantic_core import PydanticCustomError
 
 from app.modules.accounts.schemas import TechnicianOut
@@ -149,6 +149,7 @@ class CalendarBooking(BaseModel):
     technician_email: str | None  # None only for a request (Epic 6) that has no Technician yet
     customer_name: str | None  # a chat Customer may have no name or phone yet
     customer_phone: str | None
+    progress: JobProgress  # how far the job is (Story 9.3); it matters only while confirmed
 
 
 class CalendarOut(BaseModel):
@@ -195,6 +196,17 @@ class JobStepOut(BaseModel):
     steps: list[JobStep]  # the steps still possible
 
 
+@dataclass(frozen=True)
+class SavedStep:
+    """What one tap did (Story 9.3). The page gets only `answer`; inbox reads the rest to tell
+    the Customer."""
+
+    answer: JobStepOut
+    written: bool  # False for a repeated tap: nothing changed, so there is nothing to tell
+    service_id: uuid.UUID
+    conversation_id: uuid.UUID | None  # None for a phone-in Booking: no chat, nobody to tell
+
+
 class BookingOptionsOut(BaseModel):
     """What the booking form needs before the Slots (story 5.2). The Slots come per Service."""
 
@@ -217,6 +229,8 @@ class ChatBooking(BaseModel):
     # Set ONLY while the request is open. The poll's "no change" path never reads Postgres, so
     # the Chat Page cannot learn the expiry from a poll: it flips by itself at this moment.
     expires_at: datetime | None
+    # How far the job is (Story 9.3): for the Agent's code only. The Customer reads it in the chat.
+    progress: JobProgress = Field(default="not_started", exclude=True)
 
 
 # The Inbox row's Booking pill (Stories 6.8, 6.9): an open request, or the newest one expired.

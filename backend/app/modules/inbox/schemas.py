@@ -146,6 +146,8 @@ class MessageOut(BaseModel):
     # copied by the server (Story 6.5). [] otherwise.
     actions: list[ChatAction]
     created_at: datetime
+    # Story 9.3, for the Agent's code only. exclude: never in an HTTP answer or the API schema.
+    is_notice: bool = Field(default=False, exclude=True)
 
 
 class ChatSnapshot(BaseModel):
@@ -453,6 +455,13 @@ class BookingRequestCard(BookingRequestOut):
 # reads them (agent/context.py) to show the AI a neutral line instead (the AI never sees a Slot time).
 CONFIRMED_PREFIX = "Confirmed: "
 DECLINED_MARKER = " can't take this request. Reason: "
+
+# How the line about each job step starts (Story 9.3, FR-34): "On the way: AC service.".
+PROGRESS_PREFIXES: dict[JobStep, str] = {
+    "on_the_way": "On the way: ",
+    "started": "Started: ",
+    "done": "Done: ",
+}
 
 
 class JobStepIn(BaseModel):

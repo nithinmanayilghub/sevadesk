@@ -104,6 +104,7 @@ def test_prompt_blanks_list_step_missing_and_services_without_price():
         "missing_details": "phone, address",
         "services": f"\n- {SERVICE_ID}: Fan repair",
         "new_booking": "not needed",
+        "booking": "none",
     }
 
 
@@ -114,7 +115,32 @@ def test_prompt_blanks_when_nothing_missing_and_no_services():
         "services": "none (do not ask which Service)",
         "new_booking": "not needed",
         "free_times": "none",
+        "booking": "none",
     }
+
+
+@pytest.mark.parametrize(
+    ("state", "progress", "words"),
+    [
+        ("requested", "not_started", "waiting for the team to confirm"),
+        ("confirmed", "not_started", "confirmed by the team"),
+        ("confirmed", "on_the_way", "confirmed, and the technician is on the way"),
+        ("confirmed", "started", "confirmed, and the technician started the job"),
+        ("completed", "started", "finished"),
+        ("cancelled", "on_the_way", "none"),
+    ],
+)
+def test_prompt_says_where_the_booking_stands(state, progress, words):
+    # Behaviour (Story 9.3 review): CODE says how far THIS job is. A line in the chat may be about
+    # another job, or may be missing.
+    known = BookingFlow(missing=(), services=(FAN,), booking_state=state, progress=progress)
+    assert known.prompt_blanks()["booking"] == words
+
+
+def test_a_new_request_forgets_the_old_progress():
+    moving = BookingFlow(missing=(), services=(FAN,), booking_state="confirmed", progress="on_the_way")
+    assert moving.with_booking("requested").prompt_blanks()["booking"] == "waiting for the team to confirm"
+    assert moving.new_round([]).prompt_blanks()["booking"] == "none"
 
 
 # ---------------------------------------------------------------- the Price quote (Story 6.5)
@@ -211,9 +237,10 @@ def slot_chip(time: SlotTime) -> SlotChip:
     return SlotChip(type="slot", starts_at=time.starts_at, label=time.label)
 
 
-@pytest.mark.parametrize("state", ["requested", "confirmed"])
+@pytest.mark.parametrize("state", ["requested", "confirmed", "completed"])
 def test_requested_booking_is_sent_step(state):
     # Behaviour: once a Request is open (or confirmed), the team owns the job: step "sent", no chips.
+    # A done job too (Story 9.3): "Thanks!" after it must not show a new Price.
     sent = flow(missing=(), quote=quote(accepted=True)).with_booking(state)
     assert sent.step == "sent"
     assert sent.with_slots(slot_times(2)).chips() == []

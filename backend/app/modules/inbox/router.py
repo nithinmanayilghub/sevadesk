@@ -38,6 +38,8 @@
 # The Jobs page (Story 9.1, FR-32), every Role, only the asker's OWN jobs:
 # - GET /api/v1/jobs: today, the next 7 days, and every older job still confirmed.
 # - POST /api/v1/jobs/{booking_id}/steps: On the way, Started or Done (Story 9.2, FR-33).
+# - POST /api/v1/bookings/{booking_id}/complete: Owner and Staff mark a job as done (FR-27).
+# Both also tell the Customer in the chat (Story 9.3, FR-34), so they are here, not in bookings.
 import uuid
 from datetime import date
 from typing import Annotated
@@ -302,6 +304,15 @@ def get_jobs(session: SessionDep, actor: ActorDep) -> JobsOut:
 )
 def save_job_step(booking_id: uuid.UUID, body: JobStepIn, session: SessionDep, actor: ActorDep) -> JobStepOut:
     return service.save_job_step(session, actor, booking_id, body.step)
+
+
+@router.post(
+    "/bookings/{booking_id}/complete",
+    operation_id="complete_booking",
+    responses={401: _ERROR, 403: _ERROR, 404: _ERROR, 409: _ERROR, 422: _ERROR},
+)
+def complete_booking(booking_id: uuid.UUID, session: SessionDep, actor: ActorDep) -> BookingOut:
+    return service.complete_booking(session, actor, booking_id)
 
 
 # Booking Requests (story 6.8, FR-25). Here, not in bookings: inbox adds the Customer facts to the

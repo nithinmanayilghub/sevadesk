@@ -1,6 +1,7 @@
 // UJ-1 (Story 8.4, NFR-10): the Customer books in the chat, the Owner confirms, and the Chat Page
-// shows "Confirmed" within 5 s. Then the job is on the Jobs page (Story 9.1). Two browser contexts = two people on two devices.
-import { expect, test } from "@playwright/test";
+// shows "Confirmed" within 5 s. Then the job is on the Jobs page (Story 9.1), and the Customer sees
+// each job step in the chat (Story 9.3). Two browser contexts = two people on two devices.
+import { expect, test, type Locator } from "@playwright/test";
 import { readyBusiness, SERVICE_NAME } from "../support/api";
 import { customerSends, openFirstChat } from "../support/chat";
 
@@ -21,10 +22,9 @@ test("customer books, owner confirms, chat shows Confirmed", async ({ page: owne
   const chips = customer.getByRole("group", { name: "Quick replies" });
   await chips.getByRole("button", { name: /^Accept ₹/ }).click();
   // Time labels: "Today 4:30 pm", "Tomorrow 10:00 am", "Thu 10 Dec, 12:00 pm" (never "Other times").
-  await chips
-    .getByRole("button", { name: /^(Today|Tomorrow|Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/ })
-    .first()
-    .click();
+  const firstTime = chips.getByRole("button", { name: /^(Today|Tomorrow|Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/ }).first();
+  const pickedTime = await firstTime.innerText();
+  await firstTime.click();
 
   // 4. The request is sent.
   await expect(customer.getByRole("status", { name: "Booking request" })).toContainText("Request sent");
@@ -64,4 +64,24 @@ test("customer books, owner confirms, chat shows Confirmed", async ({ page: owne
     expect(await tab.evaluate((link) => link.scrollWidth <= link.clientWidth + 1)).toBe(true);
   }
   expect(await owner.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(screenWidth);
+
+  // 9. Story 9.3: each step of the job reaches the Customer's chat within one poll.
+  //    A step works only from the job's day on. Late in the evening no 60-minute job fits today, so
+  //    the first free time is tomorrow, and there is no step to tap.
+  if (!pickedTime.startsWith("Today")) {
+    test.info().annotations.push({ type: "job steps not tested", description: `The first free time was "${pickedTime}".` });
+    return;
+  }
+  async function saveStep(tap: Locator, chatLine: RegExp) {
+    // Listen before the tap: a fast answer must not come first.
+    await Promise.all([
+      owner.waitForResponse((r) => r.url().endsWith("/steps") && r.request().method() === "POST" && r.ok()),
+      tap.click(),
+    ]);
+    await expect(customer.getByRole("log").getByText(chatLine)).toBeVisible({ timeout: 6_000 });
+  }
+  await saveStep(job.getByRole("button", { name: "On the way for Asha" }), /^On the way: AC service\.$/);
+  await saveStep(job.getByRole("button", { name: "Started for Asha" }), /^Started: AC service\.$/);
+  await job.getByRole("button", { name: "Done for Asha" }).click(); // asks first, so it saves nothing yet
+  await saveStep(owner.getByRole("button", { name: "Yes", exact: true }), /^Done: AC service\.$/);
 });

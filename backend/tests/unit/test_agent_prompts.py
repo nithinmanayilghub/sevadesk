@@ -10,12 +10,13 @@ BLANKS = {
     "open_days": "Mon: open",
     "free_times": "shown as buttons",
     "new_booking": "allowed",
+    "booking": "confirmed by the team",
 }
 
 
-def test_reply_prompt_is_v9():
+def test_reply_prompt_is_v10():
     # Behaviour: a changed prompt is a new file, so each trace names the prompt that made it (AR-17).
-    assert REPLY_PROMPT.version == "reply.v9"
+    assert REPLY_PROMPT.version == "reply.v10"
 
 
 def test_render_fills_every_blank():
@@ -120,3 +121,14 @@ def test_named_service_is_saved_in_the_same_save():
     assert "do not guess: leave service_id out" in text
     # The rule comes BEFORE "ask which Service": the AI reads that it may skip the question.
     assert text.index("send its service_id in that same save") < text.index("ask which Service they need. The Customer")
+
+
+def test_sent_step_follows_the_job():
+    # Behaviour (Story 9.3): "the team will confirm it soon" is right only while the request waits.
+    # Code says how far the job is (the Booking line). The AI never says when someone arrives.
+    text = REPLY_PROMPT.template
+    rule = text[text.index("At step sent:") : text.index("Never write a visit time or date.")]
+    assert "Booking: {booking}" in text
+    assert "Go by the Booking line above" in rule
+    assert "If the Booking is waiting" in rule
+    assert "Never say when the technician will arrive" in rule

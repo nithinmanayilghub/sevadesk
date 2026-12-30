@@ -24,7 +24,7 @@ from datetime import date, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from app.modules.bookings.schemas import BookingState, QuoteOut
+from app.modules.bookings.schemas import BookingState, JobProgress, QuoteOut
 from app.modules.bookings.service import MONTHS, WEEKDAYS, clock_text
 from app.modules.inbox.schemas import ActionChip, ChatAction, PriceChip, ServiceChip, SlotChip
 
@@ -34,13 +34,26 @@ Step = Literal["collect", "price", "slot", "sent"]
 SLOT_CHIPS = 4
 
 
-# A Booking in these states means the team owns the job now: the chat is at "sent".
+# A Booking in these states means the team owns the job now, or has done it: the chat is at "sent".
+# "completed" too (Story 9.3): "Thanks!" after a done job must not show a new Price for it.
 # An expired, declined or cancelled one does not: the Customer may pick a time again.
-_SENT_STATES: frozenset[BookingState] = frozenset({"requested", "confirmed"})
+_SENT_STATES: frozenset[BookingState] = frozenset({"requested", "confirmed", "completed"})
 
 # A Booking in these states is CLOSED: that job is settled, so the Customer may start another one
 # in this chat (issue #125). An open request ("requested") is not: the team decides it first.
 _NEW_ROUND_STATES: frozenset[BookingState] = frozenset({"confirmed", "completed", "declined", "expired", "cancelled"})
+
+# Where the job stands, in words for the prompt (Story 9.3). Only while a Booking is confirmed does
+# its progress count. A closed one with no job (declined, expired, cancelled) is "none".
+_BOOKING_WORDS: dict[BookingState, str] = {
+    "requested": "waiting for the team to confirm",
+    "confirmed": "confirmed by the team",
+    "completed": "finished",
+}
+_PROGRESS_WORDS: dict[JobProgress, str] = {
+    "on_the_way": "confirmed, and the technician is on the way",
+    "started": "confirmed, and the technician started the job",
+}
 
 # Which tools the AI may ask for at each step (AR-13). The turn offers only these, and run_tool
 # refuses any other. hand_off is always allowed: the Customer may ask for a person at any time.
@@ -77,17 +90,19 @@ class BookingFlow:
     quote: the open Price quote for the chosen Service, or None (Story 6.5). It feeds the step
       and the Price chip only, never the prompt: the model never sees the Price (AR-13).
     booking_state: the effective state of the chat's newest Booking, or None (Story 6.6).
+    progress: how far that Booking's job is (Story 9.3).
     slot_times: the free times to offer at the slot step, soonest first (Story 6.6)."""
 
     missing: tuple[str, ...]
     services: tuple[ServiceFact, ...]
     quote: QuoteOut | None = None
     booking_state: BookingState | None = None
+    progress: JobProgress = "not_started"
     slot_times: tuple[SlotTime, ...] = ()
 
     @property
     def step(self) -> Step:
-        # An open (or confirmed) Request comes FIRST: the team owns the job now, whatever else.
+        # An open, confirmed or done Request comes FIRST: the team owns the job now, whatever else.
         if self.booking_state in _SENT_STATES:
             return "sent"
         # Then missing details: a Service turned off after an accept is missing again.
@@ -146,7 +161,7 @@ class BookingFlow:
     def new_round(self, missing: list[str]) -> BookingFlow:
         """The flow after start_new_booking (issue #125). missing: the details still missing now
         (the job's problem and Service). The old Booking, quote, and times belong to the old job."""
-        return replace(self, missing=tuple(missing), quote=None, booking_state=None, slot_times=())
+        return replace(self, missing=tuple(missing), quote=None, slot_times=()).with_booking(None)
 
     def with_quote(self, quote: QuoteOut | None) -> BookingFlow:
         """The flow after code made or accepted a quote (Story 6.5)."""
@@ -157,8 +172,8 @@ class BookingFlow:
         return replace(self, slot_times=slot_times)
 
     def with_booking(self, state: BookingState | None) -> BookingFlow:
-        """The flow after code made a Booking Request, or read the chat's newest Booking (Story 6.6)."""
-        return replace(self, booking_state=state)
+        """The flow after code made a Booking Request (Story 6.6). Its job has not started."""
+        return replace(self, booking_state=state, progress="not_started")
 
     def prompt_blanks(self) -> dict[str, str]:
         """The flow's blanks in the reply prompt (context.system_prompt adds the Business facts).
@@ -172,7 +187,17 @@ class BookingFlow:
             "free_times": "shown as buttons" if self.step == "slot" and self.slot_times else "none",
             # May the AI start a booking for another job (issue #125)? "not yet": a Request is open.
             "new_booking": self._new_booking_word(),
+            # How far THIS job is (Story 9.3). From the Booking, never from a line in the chat: that
+            # line may be about another job.
+            "booking": self._booking_words(),
         }
+
+    def _booking_words(self) -> str:
+        if self.booking_state is None:
+            return "none"
+        if self.booking_state == "confirmed" and self.progress in _PROGRESS_WORDS:
+            return _PROGRESS_WORDS[self.progress]
+        return _BOOKING_WORDS.get(self.booking_state, "none")
 
     def _new_booking_word(self) -> str:
         if "start_new_booking" in self.allowed_tools:

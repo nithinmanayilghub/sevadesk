@@ -19,12 +19,14 @@ from app.modules.agent.ai import Turn
 from app.modules.agent.flow import BookingFlow, ServiceFact, SlotTime, slot_label
 from app.modules.agent.prompts import REPLY_PROMPT
 from app.modules.bookings import service as bookings_service
+from app.modules.bookings.schemas import JobStep
 from app.modules.bookings.service import WEEKDAYS
 from app.modules.business import service as business_service
 from app.modules.inbox import agent_chat
 from app.modules.inbox.schemas import (
     CONFIRMED_PREFIX,
     DECLINED_MARKER,
+    PROGRESS_PREFIXES,
     ActionChip,
     ChatAction,
     MessageOut,
@@ -66,6 +68,14 @@ TAPPED_SLOT_TEXT = "(tapped a time button)"
 # holds a time, and a decline holds the team's own words. The AI only needs to know what happened.
 TEAM_CONFIRMED_TEXT = "(The team confirmed the booking.)"
 TEAM_DECLINED_TEXT = "(The team declined the request.)"
+# The same for the lines about the job (Story 9.3). The AI may say what happened, never when the
+# technician arrives (FR-20): nobody told us, so it would be a guess. {service} says which job: one
+# chat may hold two.
+PROGRESS_TEXTS: dict[JobStep, str] = {
+    "on_the_way": "({service}: the technician is on the way. The arrival time is not known.)",
+    "started": "({service}: the technician started the job.)",
+    "done": "({service}: the technician finished the job.)",
+}
 
 
 def _turn_text(message: MessageOut) -> str:
@@ -73,12 +83,32 @@ def _turn_text(message: MessageOut) -> str:
         return TAPPED_ACCEPT_TEXT
     if message.author_type == "customer" and any(isinstance(chip, SlotChip) for chip in message.actions):
         return TAPPED_SLOT_TEXT
+    if message.is_notice:
+        for step, prefix in PROGRESS_PREFIXES.items():
+            if message.body.startswith(prefix):
+                service = message.body.removeprefix(prefix).removesuffix(".")
+                return PROGRESS_TEXTS[step].replace("{service}", service)
     # Only a system line can be a decision line: a Customer may type the same words.
     if message.author_type == "system" and message.body.startswith(CONFIRMED_PREFIX):
         return TEAM_CONFIRMED_TEXT
     if message.author_type == "system" and DECLINED_MARKER in message.body:
         return TEAM_DECLINED_TEXT
     return message.body
+
+
+def notices_first(history: list[MessageOut]) -> list[MessageOut]:
+    """The history with each new notice BEFORE the Customer Messages that still wait for an answer.
+
+    "Check the fan too?", "On the way: ...", "ok": the AI would take the notice for our answer and
+    skip the question. So in the open part of the chat (after our last real reply) the notices go
+    first, then the Customer's Messages. Nothing is dropped here, and the Customer has the last word.
+    (With no real reply before it, a notice comes first of all, and ai.as_chat drops it. The AI still
+    knows how far the job is: the prompt's Booking line comes from the Booking itself.)"""
+    start = len(history)  # where the open part begins
+    while start > 0 and (history[start - 1].author_type == "customer" or history[start - 1].is_notice):
+        start -= 1
+    # sorted() keeps the order of equal keys. False sorts before True: the notices come first.
+    return history[:start] + sorted(history[start:], key=lambda message: not message.is_notice)
 
 
 def cap_history(turns: list[Turn]) -> list[Turn]:
@@ -99,6 +129,7 @@ def read_facts(session: Session, conversation_id: uuid.UUID, history: list[Messa
     history: inbox.agent_chat.agent_history's Messages (already at most 30)."""
     today = business_service.business_clock(session).today
     days = [today + timedelta(days=offset) for offset in range(7)]
+    history = notices_first(history)  # before anything reads the order (the turns, the tapped chip)
     hours = business_service.open_hours(session, days)
     tapped = tapped_chip(history)
     # "Other times" shows the times after the ones the last reply offered.
@@ -133,6 +164,7 @@ def read_flow(session: Session, conversation_id: uuid.UUID, after: datetime | No
         services=tuple(ServiceFact(s.service_id, s.name) for s in business_service.list_active_services(session)),
         quote=quote,
         booking_state=None if booking is None else booking.state,
+        progress="not_started" if booking is None else booking.progress,
     )
     # The free times, read only at step slot (every detail saved, so the Service is chosen AND still
     # active; an accepted quote; no open Request).

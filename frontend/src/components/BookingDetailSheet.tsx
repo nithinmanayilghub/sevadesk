@@ -110,7 +110,7 @@ function Details({
   const day = formatDate(localDate(booking.starts_at, timeZone));
   return (
     <div className="flex flex-col gap-4 px-4">
-      <BookingStatus state={booking.state} />
+      <BookingStatus state={booking.state} progress={booking.progress} />
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
         <dt className="text-muted-foreground">When</dt>
         <dd>

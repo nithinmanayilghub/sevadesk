@@ -234,6 +234,42 @@ _PART_OF_DAY = re.compile(
 )
 _WEEK = re.compile(_words("next week", "this week", "weekend", "agle hafte", "is hafte", "अगले हफ्ते", "इस हफ्ते"))
 
+# A promise of "how soon" (Story 9.3, FR-20): "in ten minutes", "ek ghante mein", "ten minutes away",
+# "it takes an hour". The AI knows that the technician is on the way, so a Customer asks when.
+# An amount alone is fine: "an hour ago" is not a promise.
+_SOME = _words(
+    "a", "an", "half an", "a few", "few", "a couple of",
+    "aadhe", "adhe", "kuch", "dedh", "dhai", "pandrah", "bees", "tees",
+    "आधे", "कुछ", "डेढ़", "ढाई", "पंद्रह", "बीस", "तीस",
+)  # fmt: skip
+_ONE_AMOUNT = f"(?:{_CLOCK_NUMBERS}|{_SOME})"
+# Also two joined numbers: "five to ten", "one or two", "das se pandrah". (_MONEY refuses "fifteen", "twenty" and up.)
+_AMOUNT = rf"{_ONE_AMOUNT}(?:(?:\s*[-–]\s*|\s+{_words('or', 'to', 'ya', 'se', 'या', 'से')}\s+){_ONE_AMOUNT})?"
+# Small words between "in" / "takes" and the amount: "in just about ten minutes", "in less than an hour".
+_ABOUT = rf"(?:{_words('just', 'only', 'about', 'around', 'less than', 'under', 'another', 'the next', 'the')}\s+)*"
+_UNIT = _words("minute", "minutes", "min", "mins", "hour", "hours")
+_UNIT_HINDI = _words(
+    "minute", "minutes", "min", "ghanta", "ghante", "ghanton", "मिनट", "मिनटों", "घंटा", "घंटे", "घंटों"
+)  # fmt: skip
+_COMES = _words("come", "comes", "coming", "reach", "arrive", "arrives", "be there", "be here")
+_HOW_SOON = re.compile(
+    "|".join(
+        [
+            # "in ten minutes", "within the hour"
+            rf"{_words('in', 'within')}\s+{_ABOUT}(?:{_AMOUNT}\s+)?{_UNIT}",
+            # "he will come after an hour". Not every "after": "does the AC stop after an hour?"
+            rf"{_COMES}[^.?!]*\s{_words('after')}\s+{_ABOUT}{_AMOUNT}\s+{_UNIT}",
+            # "ten minutes away"
+            rf"{_AMOUNT}\s+{_UNIT}\s+{_words('away')}",
+            # "it will take about an hour"
+            rf"{_words('take', 'takes')}\s+{_ABOUT}{_AMOUNT}\s+{_UNIT}",
+            # "kuch hi minute mein". Not "main": it is also "I" ("ek minute main check karta hoon").
+            rf"{_AMOUNT}\s+(?:{_words('hi', 'ही')}\s+)?{_UNIT_HINDI}\s+"
+            + _words("mein", "me", "ke andar", "ke bheetar", "में", "के अंदर", "के भीतर"),
+        ]
+    )
+)
+
 
 def check_reply(text: str, allowed: tuple[str, ...] = (), devanagari_ok: bool = True) -> Failure | None:
     """The first rule the draft breaks, or None when it may be sent. Order: digit, money, time, date,
@@ -249,7 +285,7 @@ def check_reply(text: str, allowed: tuple[str, ...] = (), devanagari_ok: bool = 
         return "digit"
     if _MONEY.search(text):
         return "money"
-    if _TIME.search(text) or _PART_OF_DAY.search(text):
+    if _TIME.search(text) or _PART_OF_DAY.search(text) or _HOW_SOON.search(text):
         return "time"
     if _DATE.search(text) or _WEEK.search(text):
         return "date"
