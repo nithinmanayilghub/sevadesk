@@ -4,6 +4,8 @@
 # The free, same-every-run checks go first; eval (paid OpenAI calls) runs only when they are green.
 # AWS staging is a separate, hand-started workflow (aws-staging.yml).
 # If one job fails, the next ones do not run, and the PR cannot be merged.
+# A PR that changes only planning documents (docs/, _bmad-output/) runs lint only. The other jobs skip,
+# and GitHub counts a skipped job as passed. A push to main always runs everything.
 name: CI
 
 on:
@@ -33,11 +35,22 @@ env:
 
 jobs:
   # Job 1: style and rule checks. No tests yet. This is the fastest job.
+  # It always runs, and it decides if the slow jobs can skip. That decision lives here, not in its own
+  # job: if it fails, lint is red and the PR is blocked. (A failed extra job would only make the
+  # others skip, and skipped counts as passed.)
   lint:
     name: lint
     runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2 # the merge commit and its parents, so the next step can compare
+      - name: Does this PR change only planning documents?
+        id: changes
+        if: github.event_name == 'pull_request'
+        run: bash .github/scripts/docs-only.sh >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@v10.3.3
         with:
           version: "0.13.6"
@@ -89,6 +102,8 @@ jobs:
   test:
     name: test
     needs: lint
+    # Skipped for a documents-only PR. Then e2e, eval, and build skip too: each needs the job before it.
+    if: needs.lint.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
