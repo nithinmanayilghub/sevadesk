@@ -379,3 +379,5 @@ Plain-word meanings. Newest terms at the bottom.
 - **Job Progress** - How far a confirmed job is: not started, on the way, or started. The code works it out from the saved step times. It is not a Booking state.
 - **Derived value** - A value that code works out from saved facts each time it reads them. It is not saved, so it can never disagree with the facts.
 - **Stale copy** - A copy in memory that is older than the database. `session.refresh(row)` reads the row again.
+- **Notice** - A chat line that tells the Customer something but answers nothing, like "On the way: AC service." It does not count as a reply (`Message.is_notice`).
+- **Neutral line** - The words that the AI reads in place of a real chat line, with no time and no Price in them. The Customer still sees the real line.

@@ -242,3 +242,9 @@ def test_the_browser_gets_no_new_booking_field(chat_job):
     chat_job.tap("on_the_way")
     booking = poll(chat_job.customer, chat_job.slug, None)["snapshot"]["booking"]
     assert set(booking) == {"state", "expires_at"}
+
+
+def test_three_taps_on_a_slow_network(chat_job):
+    answers = [chat_job.tap("started").status_code for _ in range(3)]
+    assert answers == [200, 200, 200]
+    assert len(chat_job.lines()) == 1

@@ -1,4 +1,4 @@
-# SevaDesk architecture map (end of Epic 8, after Story 8.5)
+# SevaDesk architecture map (end of Epic 9, after Story 9.3)
 
 Epic 1 built the **skeleton**: every part exists and talks to the others, but the app only says
 "Namaste". Epics 2+ put real features into this skeleton.
@@ -443,3 +443,41 @@ flowchart LR
 Epic 8 in one line: a visitor lands on a fast page, tries the real product with fake data, the
 journeys are tested in real browsers, and the whole app can stand up on AWS for one interview and
 vanish again.
+
+## 15. Epic 9 complete: the Technician's day (Stories 9.1–9.3)
+
+```mermaid
+flowchart LR
+    T([Technician]) -->|"tap: On the way"| JP["Jobs page 9.1<br/>JobSteps 9.2"]
+    O([Owner or Staff]) -->|Mark completed| CAL[Calendar / Dashboard]
+    JP --> IN
+    CAL --> IN
+
+    subgraph TX["one request, one transaction, no worker"]
+        IN["inbox.service<br/>save_job_step / complete_booking"] -->|"1. first"| BK["bookings<br/>lock, check, save the time"]
+        IN -->|"2. only if it changed"| LINE["chat line<br/>is_notice = true"]
+    end
+
+    BK --> DB[(Postgres)]
+    LINE --> DB
+    DB -->|"poll, 5 s"| CP["Chat Page<br/>On the way: AC service."]
+    DB -->|"poll, 5 s"| DASH["Dashboard<br/>truck or wrench pill"]
+    CP --> C([Customer])
+
+    C -->|asks a question| Q[(Valkey queue)]
+    Q --> W["Worker: the AI reply"]
+    DB -->|"neutral lines + Booking stage"| W
+    W -->|"time check, then save"| DB
+```
+
+| Part | Lives in | What it guarantees |
+|---|---|---|
+| Jobs page | `frontend/src/components/JobsView.tsx` | a Technician sees only their own jobs (9.1) |
+| Step rules | `backend/app/modules/bookings/status.py` | the server decides which buttons show (9.2) |
+| Safe save | `bookings/service.py` `save_own_step` | the same tap twice is a success and changes nothing (9.2) |
+| Chat line | `inbox/service.py` `_tell_progress` | step and line are saved together, or not at all (9.3) |
+| Notice | `inbox/repository.py` `newest_seqs` | a progress line never ends a reply that we still owe (9.3) |
+| What the AI knows | `agent/context.py`, `agent/flow.py`, `agent/guardrails.py` | the AI knows the job's stage, and code refuses a promised arrival time (9.3) |
+
+Epic 9 in one line: the Technician taps a step, one transaction saves the step and the chat line, and
+polls show it to the Customer and the team; the worker takes part only when the AI must answer.
