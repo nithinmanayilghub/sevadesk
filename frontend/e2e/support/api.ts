@@ -49,9 +49,9 @@ export async function addService(
   await expectStatus(response, 201, "add service");
 }
 
-/** Open 06:00–22:00 every day, so free times exist whenever the test runs. */
+/** Open all day, every day: a job today is possible at almost any hour (UJ-1 taps its steps). */
 export async function openEveryDay(request: APIRequestContext): Promise<void> {
-  const day = { start_time: "06:00", end_time: "22:00" };
+  const day = { start_time: "00:00", end_time: "23:59" };
   const days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
   const response = await request.put("/api/v1/working-hours", {
     ...WRITE,
