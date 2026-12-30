@@ -144,3 +144,12 @@ def test_ci_can_build_a_branch_by_hand():
     assert re.search(r"^  workflow_dispatch:", on_part, re.M)
     assert f"if: {PUSH_CONDITION}\n" in _job_block("deploy")
     assert "workflow_dispatch" not in _job_block("deploy")
+
+
+# Regression (2026-12-30, the run on main after PR #141): some GitHub machines have their own program
+# on 127.0.0.2:443. Then "443:443" (all addresses) fails with "address already in use", and no
+# journey runs. One exact address, 127.0.0.1, does not clash with it.
+def test_e2e_stack_listens_on_one_address_only():
+    override = WORKFLOW.parents[2] / "infra" / "compose" / "docker-compose.e2e.yml"
+    ports = re.findall(r'^\s+- "([\d.:]+)"$', override.read_text(encoding="utf-8"), re.M)
+    assert ports == ["127.0.0.1:443:443"]
