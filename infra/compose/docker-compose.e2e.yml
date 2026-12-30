@@ -11,7 +11,9 @@ services:
     volumes:
       - ./Caddyfile.e2e:/etc/caddy/Caddyfile:ro
     ports: !override
-      - "443:443"
+      # Only this machine, not all addresses: some GitHub machines have their own program on
+      # 127.0.0.2:443, and then "443:443" cannot start (actions/runner-images issue 15496).
+      - "127.0.0.1:443:443"
 
   worker:
     environment:
