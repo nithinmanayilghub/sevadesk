@@ -20,6 +20,7 @@ import { mapLink } from "@/lib/mapLink";
 import { formatRupees } from "@/lib/money";
 import { formatClockRange, formatDate, localDate } from "@/lib/time";
 import { useLoad } from "@/lib/useLoad";
+import { type JobProgress, PROGRESS_BADGES } from "./BookingStatus";
 import { type JobStepOut, JobSteps } from "./JobSteps";
 import { LoadFailed } from "./LoadFailed";
 
@@ -30,10 +31,10 @@ type Job = Jobs["jobs"][number];
 // list on screen with no warning.
 const REFRESH_TIMEOUT_MS = 10_000;
 
-const PROGRESS_LABEL: Record<Job["progress"], string> = {
+const PROGRESS_LABEL: Record<JobProgress, string> = {
   not_started: "Not started",
-  on_the_way: "On the way",
-  started: "Started",
+  on_the_way: PROGRESS_BADGES.on_the_way.label,
+  started: PROGRESS_BADGES.started.label,
 };
 const headingId = (bookingId: string) => `job-${bookingId}`;
 

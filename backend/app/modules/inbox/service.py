@@ -592,8 +592,9 @@ def _confirmed_text(session: Session, booking: BookingOut) -> str:
 def _tell_customer(session: Session, conversation_id: uuid.UUID | None, body: str, *, is_notice: bool = False) -> None:
     """Save one system line in the Booking's chat, under the chat row lock.
 
-    The chat state does not change (a decision or a job step is not a Handoff). A missing chat
-    means it was deleted meanwhile, which rolls everything back (404)."""
+    The chat state does not change (a decision or a job step is not a Handoff). A request always has
+    a chat, and _tell_progress skips a phone-in job. So a missing chat means it was deleted
+    meanwhile, which rolls everything back (404)."""
     conversation = ConversationRepository(session).lock(conversation_id) if conversation_id else None
     if conversation is None:
         raise NotFound()

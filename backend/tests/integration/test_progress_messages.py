@@ -18,7 +18,7 @@ from tests.integration.test_chat_poll import conversation_of, poll
 from tests.integration.test_chip_tap import PRICE_CHIP, agent_reply
 from tests.integration.test_inbox_reply import messages, row, take_over
 from tests.integration.test_jobs_api import _step, ravis_job
-from tests.integration.test_new_booking_round import booked
+from tests.integration.test_new_booking_round import booked, flow_of, new_round
 from tests.integration.test_tenant_isolation import _setup
 
 from app.core.db import get_engine
@@ -100,7 +100,7 @@ class ChatJob:
     customer: TestClient  # the Customer's browser: polls the Chat Page
     slug: str
     business_id: uuid.UUID
-    chat: uuid.UUID
+    conversation_id: uuid.UUID
     booking_id: str
     cursor: str  # the Customer's poll cursor from BEFORE any step
 
@@ -112,7 +112,7 @@ class ChatJob:
         return self.owner.post(f"/api/v1/bookings/{self.booking_id}/{action}")
 
     def lines(self) -> list[str]:
-        return [m.body for m in messages(self.chat) if m.author_type == "system"]
+        return [m.body for m in messages(self.conversation_id) if m.author_type == "system"]
 
 
 @pytest.fixture
@@ -194,9 +194,9 @@ def test_no_line_no_step(chat_job, monkeypatch):
 
 def test_a_step_keeps_a_handoff(chat_job):
     # Behaviour: a person has the chat. A step adds its line and leaves the state alone (AR-15).
-    take_over(chat_job.business_id, chat_job.chat)
+    take_over(chat_job.business_id, chat_job.conversation_id)
     assert chat_job.tap("on_the_way").status_code == 200
-    assert row(chat_job.chat).state == "handoff"
+    assert row(chat_job.conversation_id).state == "handoff"
     assert chat_job.lines() == ["On the way: Fan repair."]
 
 
@@ -220,3 +220,25 @@ def test_thanks_after_a_done_job_gets_no_price(fixed_clock, chat):
     reply = chat.answer(messages(chat.conversation_id)[-1].seq)
     assert reply is not None and reply.author_type == "agent"
     assert reply.actions == []
+
+
+def test_the_agent_knows_how_far_this_job_is(chat_job):
+    # Behaviour (Story 9.3 review): the fact comes from the Booking, not from a line in the chat.
+    assert flow_of(chat_job).prompt_blanks()["booking"] == "confirmed by the team"
+    chat_job.tap("on_the_way")
+    assert flow_of(chat_job).prompt_blanks()["booking"] == "confirmed, and the technician is on the way"
+
+
+def test_an_old_jobs_step_says_nothing_about_the_new_job(chat_job):
+    # Regression (Story 9.3 review): job A is on the way while the Customer asks for job B. The AI
+    # must not read A's step as B's.
+    new_round(chat_job)
+    chat_job.tap("on_the_way")
+    assert flow_of(chat_job).prompt_blanks()["booking"] == "none"
+
+
+def test_the_browser_gets_no_new_booking_field(chat_job):
+    # Behaviour: the progress in the Booking snapshot is for the Agent only (the chat has the line).
+    chat_job.tap("on_the_way")
+    booking = poll(chat_job.customer, chat_job.slug, None)["snapshot"]["booking"]
+    assert set(booking) == {"state", "expires_at"}

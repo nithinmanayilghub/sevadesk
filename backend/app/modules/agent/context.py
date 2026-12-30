@@ -69,11 +69,12 @@ TAPPED_SLOT_TEXT = "(tapped a time button)"
 TEAM_CONFIRMED_TEXT = "(The team confirmed the booking.)"
 TEAM_DECLINED_TEXT = "(The team declined the request.)"
 # The same for the lines about the job (Story 9.3). The AI may say what happened, never when the
-# technician arrives (FR-20): nobody told us, so it would be a guess.
+# technician arrives (FR-20): nobody told us, so it would be a guess. {service} says which job: one
+# chat may hold two.
 PROGRESS_TEXTS: dict[JobStep, str] = {
-    "on_the_way": "(The technician is on the way. The arrival time is not known.)",
-    "started": "(The technician started the job.)",
-    "done": "(The technician finished the job.)",
+    "on_the_way": "({service}: the technician is on the way. The arrival time is not known.)",
+    "started": "({service}: the technician started the job.)",
+    "done": "({service}: the technician finished the job.)",
 }
 
 
@@ -85,7 +86,8 @@ def _turn_text(message: MessageOut) -> str:
     if message.is_notice:
         for step, prefix in PROGRESS_PREFIXES.items():
             if message.body.startswith(prefix):
-                return PROGRESS_TEXTS[step]
+                service = message.body.removeprefix(prefix).removesuffix(".")
+                return PROGRESS_TEXTS[step].replace("{service}", service)
     # Only a system line can be a decision line: a Customer may type the same words.
     if message.author_type == "system" and message.body.startswith(CONFIRMED_PREFIX):
         return TEAM_CONFIRMED_TEXT
@@ -99,7 +101,9 @@ def notices_first(history: list[MessageOut]) -> list[MessageOut]:
 
     "Check the fan too?", "On the way: ...", "ok": the AI would take the notice for our answer and
     skip the question. So in the open part of the chat (after our last real reply) the notices go
-    first, then the Customer's Messages. Nothing is dropped, and the Customer has the last word."""
+    first, then the Customer's Messages. Nothing is dropped here, and the Customer has the last word.
+    (With no real reply before it, a notice comes first of all, and ai.as_chat drops it. The AI still
+    knows how far the job is: the prompt's Booking line comes from the Booking itself.)"""
     start = len(history)  # where the open part begins
     while start > 0 and (history[start - 1].author_type == "customer" or history[start - 1].is_notice):
         start -= 1
@@ -160,6 +164,7 @@ def read_flow(session: Session, conversation_id: uuid.UUID, after: datetime | No
         services=tuple(ServiceFact(s.service_id, s.name) for s in business_service.list_active_services(session)),
         quote=quote,
         booking_state=None if booking is None else booking.state,
+        progress="not_started" if booking is None else booking.progress,
     )
     # The free times, read only at step slot (every detail saved, so the Service is chosen AND still
     # active; an accepted quote; no open Request).

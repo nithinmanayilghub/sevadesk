@@ -165,6 +165,26 @@ def test_check_reply_reports_a_facts_rule_before_the_script():
         "Woh aadhe ghante me aayenge.",
         "वह एक घंटे में पहुंचेंगे।",
         "दस मिनट में",
+        # Story 9.3 review: ways to say the same that the first version let through.
+        "He is ten minutes away.",
+        "He will arrive in ten mins.",
+        "In just a few minutes.",
+        "He will be there within the hour.",
+        "He will arrive in the next hour.",
+        "In less than an hour.",
+        "In one or two hours.",
+        "He will arrive in five to ten minutes.",
+        "He will reach you after an hour.",
+        "It will take about an hour.",
+        "The job takes two hours.",
+        "Kuch hi minute mein aa jayega.",
+        "Dedh ghante mein.",
+        "Paanch min mein.",
+        "Bees minute mein.",
+        "दस मिनटों में",
+        "कुछ ही मिनटों में",
+        "एक घंटे के भीतर",
+        "डेढ़ घंटे में",
     ],
 )
 def test_check_reply_rejects_an_arrival_promise(text):
@@ -179,6 +199,9 @@ def test_check_reply_rejects_an_arrival_promise(text):
         "I do not know the arrival time. The team can tell you.",
         "You wrote to us an hour ago.",
         "Technician raste mein hai.",
+        "Ek minute main check karta hoon.",  # "main" is "I" here
+        "Does the AC stop after a few minutes?",  # the Customer's problem, said back
+        "Is it the one in the hall?",
         "तकनीशियन रास्ते में है।",
     ],
 )

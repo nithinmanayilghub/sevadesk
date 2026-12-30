@@ -32,7 +32,7 @@ def _load(version: str) -> Prompt:
 # v7 (issue #125): start_new_booking for another job after a closed Booking (the {new_booking} blank).
 # v8 (issue #114): a Service the Customer names or clearly describes is saved at once; no guess.
 # v9: a price question or a goodbye is never a hand_off.
-# v10 (Story 9.3): at step sent the AI goes by the job's newest line; it never says when someone arrives.
+# v10 (Story 9.3): at step sent the AI goes by the {booking} blank; it never says when someone arrives.
 REPLY_PROMPT = _load("reply.v10")
 # The note added to the system prompt for the one rewrite call (Story 6.7, AD-8): the first draft
 # failed the post-check (guardrails.check_reply). Its own file, so Langfuse shows the call was a rewrite.

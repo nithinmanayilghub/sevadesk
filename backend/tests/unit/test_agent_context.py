@@ -192,8 +192,13 @@ def notice(seq: int, step: str = "on_the_way") -> MessageOut:
 @pytest.mark.parametrize("step", ["on_the_way", "started", "done"])
 def test_progress_lines_reach_the_ai_as_neutral_lines(step):
     # Behaviour: the AI learns what happened, from words we chose, with no time in them (FR-20).
-    assert as_turns([notice(1, step)]) == [Turn("business", PROGRESS_TEXTS[step])]
+    # The Service name says WHICH job: one chat may hold two (Story 9.3 review).
+    assert as_turns([notice(1, step)]) == [Turn("business", PROGRESS_TEXTS[step].format(service="Fan repair"))]
     assert not any(char.isdigit() for char in PROGRESS_TEXTS[step])
+
+
+def test_a_progress_line_names_its_service():
+    assert as_turns([notice(1, "started")])[0].text == "(Fan repair: the technician started the job.)"
 
 
 def test_the_ai_is_told_that_no_arrival_time_is_known():

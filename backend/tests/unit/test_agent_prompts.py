@@ -10,6 +10,7 @@ BLANKS = {
     "open_days": "Mon: open",
     "free_times": "shown as buttons",
     "new_booking": "allowed",
+    "booking": "confirmed by the team",
 }
 
 
@@ -124,9 +125,10 @@ def test_named_service_is_saved_in_the_same_save():
 
 def test_sent_step_follows_the_job():
     # Behaviour (Story 9.3): "the team will confirm it soon" is right only while the request waits.
-    # After "on the way" or "finished" the AI goes by the chat, and never says when someone arrives.
+    # Code says how far the job is (the Booking line). The AI never says when someone arrives.
     text = REPLY_PROMPT.template
     rule = text[text.index("At step sent:") : text.index("Never write a visit time or date.")]
-    assert "If the request still waits" in rule
-    assert "on the way" in rule and "finished" in rule
+    assert "Booking: {booking}" in text
+    assert "Go by the Booking line above" in rule
+    assert "If the Booking is waiting" in rule
     assert "Never say when the technician will arrive" in rule

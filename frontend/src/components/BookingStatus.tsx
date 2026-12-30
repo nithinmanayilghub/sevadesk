@@ -27,14 +27,15 @@ export const BOOKING_BADGES: Record<BookingState, { label: string; icon: LucideI
   expired: { label: "Expired", icon: TimerOff, className: ZINC },
 };
 
-const PROGRESS_LABELS: Record<Exclude<JobProgress, "not_started">, { label: string; icon: LucideIcon }> = {
+// Also the words of the Jobs page (JobsView).
+export const PROGRESS_BADGES: Record<Exclude<JobProgress, "not_started">, { label: string; icon: LucideIcon }> = {
   on_the_way: { label: "On the way", icon: Truck },
   started: { label: "Started", icon: Wrench },
 };
 
 // The one rule: progress counts only while the job is confirmed. After that the state says it all.
 function labelOf(state: BookingState, progress: JobProgress): { label: string; icon: LucideIcon } {
-  return state === "confirmed" && progress !== "not_started" ? PROGRESS_LABELS[progress] : BOOKING_BADGES[state];
+  return state === "confirmed" && progress !== "not_started" ? PROGRESS_BADGES[progress] : BOOKING_BADGES[state];
 }
 
 type StatusProps = { state: BookingState; progress?: JobProgress };

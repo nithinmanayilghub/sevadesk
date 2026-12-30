@@ -710,7 +710,8 @@ def chat_booking(session: Session, conversation_id: uuid.UUID, since: datetime |
     if row is None:
         return None
     state = status_of(row, business_service.business_clock(session).now, ()).state
-    return ChatBooking(state=state, expires_at=row.expires_at if state == "requested" else None)
+    expires_at = row.expires_at if state == "requested" else None
+    return ChatBooking(state=state, expires_at=expires_at, progress=job_progress(row))
 
 
 def create_request(session: Session, choice: RequestChoice, lock_chat: Callable[[], RequestFor]) -> BookingOut:
