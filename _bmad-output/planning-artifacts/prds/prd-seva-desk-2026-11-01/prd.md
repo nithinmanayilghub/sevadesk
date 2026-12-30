@@ -70,6 +70,8 @@ The MVP proves the core loop: **a customer message becomes an approved job on th
 - **Message** — One piece of text in a Conversation. From P2, it can also carry a photo (FR-38). It comes from the Customer, the Agent, or a User.
 - **Agent** — The AI that replies to Customers on behalf of a Business.
 - **Owner Assistant** (P2) — The AI that answers the Owner's questions about their own Business. It only reads data. It is not the Agent, and Customers never talk to it.
+- **Saved Answer** (P2) — One question that the Owner Assistant answered, with its answer and its date and time. It never changes. It is not a Message, and it is not part of a Conversation.
+- **Value of finished jobs** (P2) — The sum of the Prices of the completed Bookings in a period. It is not revenue: nobody has recorded a payment, and the final amount can differ.
 - **Handoff** — The state where a User, not the Agent, answers a Conversation.
 - **Inbox** — The list of all Conversations of a Business, for Owner and Staff.
 - **Service** — A job type that a Business offers, with a name, a duration, and a Price.
@@ -320,29 +322,37 @@ Owner and Staff see the Job Progress on the Calendar and the Dashboard. The Cust
 **Description:** The Owner asks a question in plain words, such as "What was the value of finished jobs this week?", and gets a short, correct answer from their own data. Code calculates every number. The AI only understands the question and words the answer.
 
 #### FR-35: Ask about the Business
-An Owner can type a question in English or Hindi and get an answer in the same language. Staff and Technicians cannot use it. [ASSUMPTION: Owner only]
+An Owner can type a question in English or Hindi and get an answer in the same language. Staff and Technicians cannot use it. (Decided 2026-12-30)
 - It can answer about: the number and total Price of completed Bookings, Bookings by status, new Conversations, and waiting Booking Requests.
-- It can split Booking answers by Service or by Technician, and compare two periods.
+- It can split Booking answers by Service or by Technician, and compare two periods. A question about one Technician gets the full split by Technician: a User has an email and no name, so the AI cannot know who "Ravi" is. Code adds the emails after the AI call. (Decided 2026-12-30)
+- It can answer about one Customer. Code finds the Customers whose name matches the typed name, and shows each one as a button with the name and the last 4 digits of the phone number. The Owner taps the right one, and then code calculates the answer. (Decided 2026-12-30)
+- A name matches when the saved name contains the typed word; capital letters do not matter. Other spellings and scripts do not match. The Owner can also type the full phone number or its last 4 digits. The picker shows at most 5 Customers, the newest Booking first, and asks for the last 4 digits when there are more. With no match, the answer says so and asks for the last 4 digits. (Decided 2026-12-30)
+- An answer about one Customer also lists their Bookings: the date, the Service, the status, the problem saved with the Booking, and a link to the Conversation when there is one. Code writes this list from the database. The AI never reads or sums up the Conversation, so it cannot invent a complaint. (Decided 2026-12-30)
 - It understands periods such as today, this week, and last month, in the Business timezone. A week starts on Monday.
-- A Booking counts on the day of its Slot. [ASSUMPTION]
+- A Booking counts on the day its Slot starts, whatever its status. So a job planned for Sunday and marked done on Monday counts for Sunday, as on the Calendar. (Decided 2026-12-30)
 - It only reads. It cannot change a Booking, a Price, or any other data.
+- Each answered question is saved with its answer, and the newest 100 are kept. A question without an answer is not saved. The page lists the saved ones as short lines (when, about what, the main result), and a tap opens the full answer. Code writes each line. The Owner can read them again on another day. A follow-up question such as "And last month?" uses only the question just before it, and only from the same day in the Business timezone. Without one, the answer asks for the full question and shows example questions. (Decided 2026-12-30)
+- It has its own page. A button on the Dashboard, "Ask about your Business", opens it. Only an Owner sees the button. The navigation keeps its five tabs. (Decided 2026-12-30)
 - The page works on a 360-pixel-wide phone screen.
 
 #### FR-36: Numbers come from code
 Every number in an answer comes from a calculation that code ran on the Business's data. The AI never calculates or guesses a number.
-- Each answer shows the period and the numbers it used, so the Owner can check it.
+- Each answer shows what it counted (for example, only one Service), the period, and the numbers it used, so the Owner can check it.
 - If the AI's text has a number that is not in the calculated result, the Owner sees the plain calculated result instead.
 - The answer says "value of finished jobs", never "earned" or "revenue", because there are no payments before P3. The Price is a "starting from" amount, so the answer says that the final amount can differ.
+- A saved answer never changes. It shows the date and time of the question. "Ask again" calculates the same question for today and adds a new answer; it needs no AI call to understand the question again. (Decided 2026-12-30)
 - With no data for the period, the answer says so. For a question it cannot answer, it says so and shows example questions.
 
 #### FR-37: Private and capped
 The Owner Assistant follows the same safety and cost rules as the Agent.
 - It reads only the Owner's own Business (NFR-1).
-- Customer names, phone numbers, addresses, and Messages are never sent to the AI for this feature.
+- Our code never sends saved Customer names, phone numbers, addresses, Messages, or the emails of Users to the AI for this feature. A Customer name that the Owner types is part of the question, so the AI reads it. The matching Customers and the picker are never sent.
+- If the Owner types a phone number, code hides all but its last 4 digits before the AI call and before saving. So the Owner can still see which Customer the question was about. (Decided 2026-12-30)
+- A question about a Customer is saved only after the Owner taps one in the picker. Deleting that Customer also deletes every saved question and answer about them, in the same step (NFR-8). (Decided 2026-12-30)
 - Its AI calls count in the daily cap and the monthly AI budget (NFR-7). At the limit, or if the AI fails, the Owner sees a fixed message, and the Dashboard still works.
-- Evals cover at least 15 questions, about half in Hindi or Hinglish. A wrong number fails the Eval. [ASSUMPTION: 15]
+- Evals cover 20 questions, about half in Hindi or Hinglish: 15 about totals, 3 about one Customer, and 2 follow-up questions. They run on every pull request. A wrong number, period, or filter fails the Eval. (Decided 2026-12-30)
 
-**Not in this section:** charts, exports, forecasts, advice, scheduled reports, and actions such as cancelling a Booking.
+**Not in this section:** summaries of Conversations, charts, exports, forecasts, advice, scheduled reports, and actions such as cancelling a Booking.
 
 ### 4.13 Photo Input (P2)
 
