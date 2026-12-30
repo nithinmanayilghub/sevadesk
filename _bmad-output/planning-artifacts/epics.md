@@ -1742,7 +1742,7 @@ So that I report my work without a phone call to the office.
 **When** the Technician taps "Done"
 **Then** a dialog asks "Mark this job as done? This cannot be undone." first
 **And** after "Yes", the Booking becomes `completed`, its time is saved, and the job leaves the list (FR-33)
-**And** the time is also saved when Owner or Staff complete a Booking from the Calendar, because the Owner Assistant needs it (FR-35)
+**And** the time is also saved when Owner or Staff complete a Booking from the Calendar, so the finish time is always known (the Owner Assistant counts by the Slot day, not by this time; decided 2026-12-30, FR-35)
 
 **Given** a job that is not started
 **When** the Technician taps "Started" or "Done" directly
