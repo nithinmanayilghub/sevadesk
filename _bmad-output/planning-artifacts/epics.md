@@ -79,6 +79,12 @@ This document provides the complete epic and story breakdown for SevaDesk, decom
 - FR-33: A Technician marks their own confirmed Booking On the way, Started, then Done (= completed). Each step's time is saved. Steps can be skipped, never undone. Done asks first. Steps work only for jobs of today or earlier. A repeated tap changes nothing; a cancelled Booking refuses the tap with a clear message. On the way and Started keep the Slot held.
 - FR-34: Owner and Staff see the Job Progress on the Calendar and the Dashboard. The Customer sees "On the way", "Started", and "Done" on the Chat Page within 5 seconds, inside the page's size limit. A phone-in Customer sees nothing until P3.
 
+**P2 — Owner Assistant**
+
+- FR-35: An Owner (only) asks questions about their Business in English or Hindi on their own page: completed Bookings and their total Price, Bookings by status, new Conversations, waiting requests; split by Service or Technician; two periods; one Customer through a picker, with a job list. Bookings count on their Slot day. The newest 100 answers are saved. A follow-up uses only the question just before it, same day. Read-only.
+- FR-36: Code calculates every number. Each answer shows what it counted, the period, and the numbers. AI text with another number is replaced by the plain result. "Value of finished jobs", never "earned". A Saved Answer never changes; "Ask again" needs no AI call to understand the question.
+- FR-37: Own Business only. No saved Customer or User personal data goes to the AI; a typed phone number is hidden except its last 4 digits. Deleting a Customer deletes the Saved Answers about them. AI calls count in the daily cap and the monthly budget. 20 Eval questions run on every pull request.
+
 ### NonFunctional Requirements
 
 - NFR-1 Tenant isolation: no API endpoint or background job reads or writes across Businesses. FR-11 tests run in CI on every PR.
@@ -215,6 +221,9 @@ FR-31: Epic 8 - Landing page
 FR-32: Epic 9 - My jobs (Story 9.1)
 FR-33: Epic 9 - Update Job Progress (Story 9.2)
 FR-34: Epic 9 - Others see the progress (Story 9.3)
+FR-35: Epic 10 - Ask about the Business (totals, split, compare 10.1; Saved Answers and follow-up 10.2; one Customer 10.3)
+FR-36: Epic 10 - Numbers come from code (10.1; AI text check and Ask again 10.2)
+FR-37: Epic 10 - Private and capped (every story; Customer delete 10.3)
 
 NFRs are cross-cutting. First home: NFR-1 Epic 2 (then every epic); NFR-2 Epic 7 (placeholder in Epic 1); NFR-3 Epic 4 (polling) and Epic 6 (agent); NFR-4 Epic 1 (baseline) and Epic 6 (LLM tracing); NFR-5 Epic 2 (log-in) and Epic 4 (public chat); NFR-6 Epic 4 (Chat Page budget); NFR-7 Epic 1 (cost guardrails) and Epic 6 (daily cap); NFR-8 Epic 1 (masking) and Epic 4 (notice, delete Customer); NFR-9 Epic 4 (channel port) and Epic 6 (AI port); NFR-10 every epic.
 
@@ -255,6 +264,10 @@ The Owner sees today at a glance. Demo and AWS start with seeded solo and team B
 ### Epic 9: Technician Job Page
 A Technician sees their own jobs on a phone, calls the Customer or opens the map with one tap, and marks each job On the way, Started, and Done. Owner, Staff, and the Customer see the progress.
 **FRs covered:** FR-32, FR-33, FR-34
+
+### Epic 10: Owner Assistant
+An Owner types a question about their Business in English or Hindi and gets an exact answer. Code calculates every number. The answers are saved, and the Owner can ask about one Customer or ask a follow-up.
+**FRs covered:** FR-35, FR-36, FR-37
 
 ## Epic 1: Walking Skeleton
 
@@ -1817,3 +1830,225 @@ So that I do not have to call and ask.
 **Given** a Playwright test with the `FakeAI` adapter
 **When** CI runs it at a 360px phone width
 **Then** a Technician marks a chat job On the way, Started, and Done, and the Customer's Chat Page shows each step within 5 seconds (NFR-10)
+
+## Epic 10: Owner Assistant
+
+An Owner types a question about their Business in English or Hindi and gets an exact answer. Code calculates every number. The answers are saved, and the Owner can ask about one Customer or ask a follow-up.
+
+**Notes for all Epic 10 stories (checked against the code, 2026-12-30):**
+- Build in order: 10.1, 10.2, 10.3. Each one works without the next one. The rules are in PRD §4.12.
+- A new module `assistant` owns this feature. It sits above `agent` in the import order: it uses the metered AI call of `agent`, and the front doors of `inbox`, `bookings`, `business`, and `accounts`. Nothing except `demo` calls it (AR-1, AR-2).
+- The API request does the work itself, not the worker. A question without an answer is not saved, so there is no row for a worker to fill. No database transaction is open during an AI call: read, close, call the AI, then open a new one (AR-4).
+- The AI only turns the question into a **report request** (topic, filters, period, split) through one tool, and later words the result. It never writes SQL. Code checks the report request like any untrusted input.
+- Every read is read-only and goes through the owning module. New counts live in `bookings` and `inbox`, not in `assistant`.
+
+### Story 10.1: An Owner asks a question and gets exact numbers
+
+As an Owner,
+I want to type a question about my Business and get exact numbers, also split or compared,
+So that I do not count jobs by hand, and I see what changed and where.
+
+**Acceptance Criteria:**
+
+**Given** a logged-in Owner on the Dashboard
+**When** they tap "Ask about your Business"
+**Then** a new page `/app/ask` opens, with a question box and example questions (FR-35)
+**And** the navigation keeps its five tabs, and the page works at 360px (NFR-6)
+
+**Given** a User who is not an Owner
+**When** they open the Dashboard or the page's URL
+**Then** they see no button, the page says "You don't have access to this page.", and the API answers 403 (FR-10, FR-35, UX-DR27)
+
+**Given** a question in English, Hindi, or Hinglish about one topic
+**When** the Owner sends it
+**Then** the AI returns a report request, code checks it, and code calculates the result (FR-35, FR-36)
+**And** the topics are: the number and total Price of completed Bookings, Bookings by status, new Conversations, and waiting Booking Requests
+**And** a question about one Service counts only that Service
+
+**Given** a period such as today, this week, last month, or a date
+**When** code turns it into dates
+**Then** it uses the Business timezone, and a week starts on Monday (FR-35, AR-5)
+**And** a Booking counts on the day its Slot starts, whatever its status
+**And** an expired request counts as expired, also before the hourly sweep saves it (AR-14)
+**And** a question with no period counts all time, and waiting Booking Requests with no period means waiting now
+
+**Given** a result
+**When** the page shows it
+**Then** code writes the text from a fixed English or Hindi template, in the language of the question (FR-35)
+**And** it shows what it counted, the period with its dates, and the numbers it used (FR-36)
+**And** it says "value of finished jobs", never "earned" or "revenue", and says that the final amount can differ (FR-36)
+**And** with no data for the period, it says so
+
+**Given** a question that it cannot answer, or a report request that fails the check
+**When** the answer comes back
+**Then** it says so and shows example questions, with no number (FR-36)
+**And** a question about one Customer gets this answer until Story 10.3 is built
+
+**Given** a question with a phone number in it, in any common format
+**When** the server gets it
+**Then** code hides all but the last 4 digits before the AI call, in logs, and in traces (FR-37, NFR-8)
+**And** a test reads what the AI got, and finds no saved Customer name, phone, address, Message, or User email
+
+**Given** the daily cap or the monthly budget is reached, Redis is down, or the AI fails or is too slow
+**When** the Owner asks
+**Then** they see one fixed message, their typed question stays in the box, and the Dashboard still works (FR-37, UX-DR13)
+**And** each AI call goes through `metered_reply`, so it counts in both limits and has a trace with its prompt version (NFR-7, AR-17)
+**And** a per-member limit stops too many questions in a short time
+
+**Given** the isolation suite
+**When** it runs
+**Then** it proves that a question never counts another Business's data (NFR-1)
+
+**Given** a question such as "Which Service had the most jobs last month?"
+**When** the answer is shown
+**Then** it lists each Service with its count and its value of finished jobs, biggest first (FR-35)
+**And** the parts add up to the total
+
+**Given** a question about Technicians, also about one by name ("How many jobs did Ravi do?")
+**When** the answer is shown
+**Then** it shows the full split by Technician, and code adds each User's email after the AI call (FR-35, FR-37)
+**And** a deactivated Technician stays in the split, and Bookings with no Technician get their own line
+
+**Given** a question that compares two periods
+**When** the answer is shown
+**Then** it shows both numbers, both periods, and the difference, all calculated by code (FR-35, FR-36)
+**And** when a period is not finished, the answer shows its dates, so the Owner sees it is shorter
+
+**Given** a split that a topic does not have, such as new Conversations by Technician
+**When** code checks the report request
+**Then** the answer says it cannot answer, and shows example questions (FR-36)
+
+**Given** the 15 Eval questions about totals, about half of them in Hindi or Hinglish
+**When** CI runs on a pull request
+**Then** they run in the existing `eval` job, after the smoke set, on the real AI (FR-37, AR-18)
+**And** a wrong number, period, or filter fails the job, with no tolerance
+
+### Story 10.2: Answers in words, saved, with follow-ups
+
+As an Owner,
+I want a short answer in plain words that is saved, and to ask "And last month?" after it,
+So that I understand the result at once, read it again on another day, and do not type everything again.
+
+**Acceptance Criteria:**
+
+**Given** a calculated result
+**When** a second AI call words it
+**Then** the page shows 1 to 3 short sentences in the language of the question, above what it counted, the period, and the numbers (FR-35, FR-36)
+**And** this call gets only the calculated result and the question, with no User email and no saved Customer detail (FR-37)
+
+**Given** the AI's text
+**When** code checks it
+**Then** each number in it, in digits of any script or in words, must be in the calculated result (FR-36)
+**And** "₹1,499", "1499", and "१४९९" count as the same number
+**And** text with another number, or with a word like "earned" or "revenue", is dropped, and the Owner sees the plain result of Story 10.1
+
+**Given** the second AI call fails, is too slow, or is over a limit
+**When** the result is already calculated
+**Then** the Owner sees the plain result, not an error (FR-37)
+
+**Given** a question that got an answer
+**When** the answer is ready
+**Then** it is saved in a new table `saved_answers`, owned by `assistant`: the question (with a hidden phone number), the report request, the result, the text, the time, and which Owner asked (FR-35)
+**And** a question without an answer is not saved
+**And** the report request keeps the words of the period ("last month"), not only its dates
+
+**Given** more than 100 Saved Answers in a Business
+**When** a new one is saved
+**Then** the oldest are deleted in the same transaction, so the newest 100 stay (FR-35)
+
+**Given** the page
+**When** the Owner opens it
+**Then** it lists the Saved Answers, newest first, as short lines that code writes: when, about what, and the main result (FR-35)
+**And** a tap opens the full answer with the date and time of the question (FR-36)
+**And** all Owners of the Business see the same list; Staff and Technicians get 403
+
+**Given** data that changed after an answer was saved
+**When** the Owner opens the Saved Answer
+**Then** it still shows the old numbers, because a Saved Answer never changes (FR-36)
+
+**Given** a Saved Answer from last month about "this week"
+**When** the Owner taps "Ask again"
+**Then** code calculates the same report request for the current week and saves a new answer (FR-36)
+**And** no AI call is made to understand the question again; the old answer stays
+
+**Given** the page states
+**When** the list loads, fails, or is empty
+**Then** it shows Skeleton rows, "Try again", or example questions (UX-DR25)
+
+**Given** the demo reset
+**When** it runs
+**Then** it also deletes the demo Businesses' Saved Answers (FR-29)
+
+**Given** a Playwright test with the `FakeAI` adapter at 360px
+**When** CI runs it
+**Then** an Owner asks a question, sees the answer, loads the page again, and opens the Saved Answer (NFR-10)
+
+**Given** a Saved Answer that the same Owner asked today in the Business timezone
+**When** they ask "And last month?" or "और पिछले महीने?"
+**Then** the AI gets the question and the report request of only that newest one, and returns a full new report request (FR-35)
+**And** the answer shows what it counted and the period, so the Owner can check what was kept (FR-36)
+
+**Given** a full question after another question
+**When** the Owner sends it
+**Then** nothing from the question before changes its topic, filter, or period
+
+**Given** no question from today, also when the last one was just before midnight
+**When** the Owner asks "And last month?"
+**Then** the answer asks for the full question and shows example questions, and nothing is saved (FR-35)
+
+**Given** the Evals
+**When** CI runs
+**Then** 2 follow-up questions also run, so 17 questions run on every pull request (FR-37)
+**And** the Evals also check the numbers in the text that the Owner sees
+
+### Story 10.3: Ask about one Customer
+
+As an Owner,
+I want to ask about one Customer and see their jobs,
+So that I am ready when they call.
+
+**Acceptance Criteria:**
+
+**Given** a question with a Customer's name, a full phone number, or its last 4 digits
+**When** code looks for the Customer
+**Then** it finds the Customers whose saved name contains the typed word (capital letters do not matter), or whose phone matches (FR-35)
+**And** a typed "%" or "_" is a normal character, not a wildcard
+**And** code looks up a full number itself; the AI gets only the last 4 digits (FR-37)
+
+**Given** one or more matches
+**When** the page shows the picker
+**Then** each Customer is a button with the name and the last 4 digits of the phone, at most 5, the newest Booking first (FR-35)
+**And** with more than 5 it also asks for the last 4 digits; with none it says so and asks for them
+**And** the picker shows also for one match, and it is never sent to the AI (FR-37)
+
+**Given** the picker
+**When** the Owner taps a Customer
+**Then** code calculates the answer with no new AI call to understand the question (FR-35)
+**And** the server checks the sent report request and the Customer again, hides a phone number again, and answers 404 for another Business's Customer (NFR-1)
+
+**Given** an answer about one Customer
+**When** it is shown
+**Then** it lists their Bookings: date, Service, status, the problem saved with the Booking, and a link to the Conversation when there is one (FR-35)
+**And** code writes this list, and no AI call gets the Customer's saved name, phone, address, problem, or Messages (FR-37)
+
+**Given** a question about a Customer
+**When** the Owner does not tap a button
+**Then** nothing is saved (FR-37)
+**And** after a tap, the Saved Answer keeps a link to that Customer
+
+**Given** a Customer with Saved Answers
+**When** the Owner deletes the Customer
+**Then** those Saved Answers are deleted in the same transaction (FR-37, NFR-8)
+**And** the database does it, with `ON DELETE CASCADE` on the link, because `inbox` may not call `assistant` (the same way as `price_quotes`; add it to AD-13)
+**And** the confirm dialog also names the saved questions (UX-DR28)
+**And** when a chat Customer is joined with an existing one (same phone), the Saved Answers about the removed record are deleted too
+
+**Given** a newest question about one Customer
+**When** the Owner asks a follow-up
+**Then** code keeps the same Customer with no new picker, and the AI does not get who it is (FR-37)
+**And** a follow-up that names another Customer shows the picker
+
+**Given** the Evals and the Playwright tests
+**When** CI runs
+**Then** 3 Eval questions about one Customer also pass, so all 20 questions run on every pull request (FR-37)
+**And** one Playwright test asks, taps the picker, and sees the job list (NFR-10)
