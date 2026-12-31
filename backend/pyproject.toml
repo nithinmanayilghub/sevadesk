@@ -200,6 +200,14 @@ name = "assistant uses other modules only through their front doors"
 type = "forbidden"
 source_modules = ["app.modules.assistant"]
 forbidden_modules = [
+    "app.modules.agent.actions",
+    "app.modules.agent.context",
+    "app.modules.agent.flow",
+    "app.modules.agent.guardrails",
+    "app.modules.agent.reply",
+    "app.modules.agent.settle",
+    "app.modules.agent.tools",
+    "app.modules.agent.turn",
     "app.modules.dashboard",
     "app.modules.inbox.models",
     "app.modules.inbox.repository",

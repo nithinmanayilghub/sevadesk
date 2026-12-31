@@ -13,6 +13,7 @@
       "count": 3,
       "compare_count": null,
       "value_paise": 74700,
+      "compare_value_paise": null,
       "lines": {}
     }
   },
@@ -30,6 +31,7 @@
       "count": 7,
       "compare_count": null,
       "value_paise": 314300,
+      "compare_value_paise": null,
       "lines": {}
     }
   },
@@ -47,6 +49,7 @@
       "count": 2,
       "compare_count": 7,
       "value_paise": 54800,
+      "compare_value_paise": 314300,
       "lines": {}
     }
   },
@@ -64,10 +67,11 @@
       "count": 3,
       "compare_count": null,
       "value_paise": 204700,
+      "compare_value_paise": null,
       "lines": {
-        "tech1": 2,
-        "tech2": 1,
-        "owner": 0
+        "tech1": [2, 54800],
+        "tech2": [1, 149900],
+        "owner": [0, 0]
       }
     }
   },
@@ -85,6 +89,7 @@
       "count": 3,
       "compare_count": null,
       "value_paise": 104700,
+      "compare_value_paise": null,
       "lines": {}
     }
   },
@@ -102,6 +107,7 @@
       "count": 2,
       "compare_count": null,
       "value_paise": null,
+      "compare_value_paise": null,
       "lines": {}
     }
   },
@@ -119,6 +125,7 @@
       "count": 3,
       "compare_count": null,
       "value_paise": null,
+      "compare_value_paise": null,
       "lines": {}
     }
   },
@@ -142,10 +149,11 @@
       "count": 7,
       "compare_count": null,
       "value_paise": 314300,
+      "compare_value_paise": null,
       "lines": {
-        "Tap repair": 3,
-        "Fan installation": 3,
-        "Bathroom deep cleaning": 1
+        "Tap repair": [3, 59700],
+        "Fan installation": [3, 104700],
+        "Bathroom deep cleaning": [1, 149900]
       }
     }
   },
@@ -163,6 +171,7 @@
       "count": 2,
       "compare_count": null,
       "value_paise": null,
+      "compare_value_paise": null,
       "lines": {}
     }
   },
@@ -180,6 +189,7 @@
       "count": 2,
       "compare_count": null,
       "value_paise": null,
+      "compare_value_paise": null,
       "lines": {}
     }
   },
@@ -197,6 +207,7 @@
       "count": 1,
       "compare_count": null,
       "value_paise": 34900,
+      "compare_value_paise": null,
       "lines": {}
     }
   },
@@ -214,6 +225,7 @@
       "count": 0,
       "compare_count": 1,
       "value_paise": null,
+      "compare_value_paise": null,
       "lines": {}
     }
   },
@@ -231,6 +243,7 @@
       "count": 11,
       "compare_count": null,
       "value_paise": 538900,
+      "compare_value_paise": null,
       "lines": {}
     }
   },

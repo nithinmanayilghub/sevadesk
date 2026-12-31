@@ -29,7 +29,7 @@ companions: []
 | `accounts` | users, memberships (roles), sessions, invites | all (who is asking) |
 | `business` | businesses, services + prices, working hours, chat slug | agent, assistant, bookings, inbox |
 | `inbox` | customers, visitor tokens, conversations (+ state, seq), messages; **channel port** (webchat adapter) | agent, assistant, dashboard |
-| `agent` | no tables — prompts, tool registry, turn (act then speak), step engine, context builder, post-check, daily cap and monthly budget; **AI port** (Claude, OpenAI, Groq, Fake adapters) | worker; assistant (the AI port and `metered.py` only) |
+| `agent` | no tables — prompts, tool registry, turn (act then speak), step engine, context builder, post-check, daily cap and monthly budget; **AI port** (Claude, OpenAI, Groq, Fake adapters) | worker; assistant (only the AI port, `metered.py`, and the `Prompt` class; an import-linter contract checks it) |
 | `bookings` | bookings (+ state, `expires_at`, technician), price quotes, capacity lock, slot math, expiry | agent, assistant, inbox, dashboard |
 | `dashboard` | no tables | — |
 | `assistant` | no tables — the Owner's questions (FR-35 to FR-37): the AI fills in a report request, code checks it, counts and writes the answer | — |
@@ -158,6 +158,7 @@ flowchart TD
 - **Binds:** NFR-8
 - **Prevents:** phone numbers or addresses in logs; partial deletes.
 - **Rule:** One masking function in `core` is applied to logs, traces, and Langfuse payloads. "Delete Customer" is orchestrated by `inbox` in one transaction: first `bookings.delete_for_customer`, then its own rows.
+  - **Refined (Story 10.1):** `core/masking.py` has a second function, `hide_phones`, for another job: the Owner's question before the AI sees it. It keeps the last 4 digits and hides more formats than `mask`. Do not merge them.
   - **Exception (Story 6.5):** `price_quotes` (owned by `bookings`) is deleted by the database, through `ON DELETE CASCADE` on its link to `conversations`. A quote means nothing without its chat, and `bookings` does not know which chats a Customer has. No code outside `bookings` writes the table; the cascade only removes rows whose chat is gone.
 
 ### AD-14 — The OpenAPI schema is the only API contract
@@ -172,6 +173,7 @@ flowchart TD
 - **Prevents:** nested commits; locks held during AI calls; jobs that run before their data exists; lock-order deadlocks.
 - **Rule:** The entry point (router dependency, job handler, CLI command) opens and commits the one DB transaction; services never commit. No AI call and no job enqueue while a transaction is open; enqueue after commit. The capacity lock (AD-9) is always the first lock taken.
 - **Agent jobs** cannot hold one transaction across AI calls. They run one short transaction per tool call, plus one for the final save. Every write tool is idempotent (calling it twice has the effect of calling it once). If the final reply fails after a tool committed, the Booking stays and the poll snapshot shows it.
+- **Owner questions (Story 10.1)** have the same reason: `assistant.service.work_out` opens two short transactions, one before the AI call and one after it. Both only read.
 - **Lock order across modules:** in any flow where `inbox` calls `bookings` (phone-in booking, Customer delete), `inbox` calls `bookings` before it writes its own rows. Each such flow has one integration test.
 
 ### AD-16 — Public chat identity is a server-side visitor token
@@ -186,6 +188,7 @@ flowchart TD
 - **Prevents:** evals that test a different path than production; flaky or costly CI.
 - **Rule:** Evals run the real agent loop against a seeded Testcontainers DB. The smoke set runs on every PR with OpenAI `gpt-6-luna` (decision 2026-12-14, Story 7.2; was Claude's cheap model); the full set runs nightly or on demand. A baseline score file lives in the repo. Gates: any invented Price or Slot, or any Booking Request without an accepted Price, blocks the merge (hard zero, SM-3); other metrics block only when they drop more than a fixed tolerance below baseline. Evals run at temperature 0 (checked per model in Story 7.2: `ai.ZERO_TEMPERATURE_MODELS`; models that think first refuse it), and smoke cases run twice. CI gates on code checks only. LLM judge metrics (tone, relevancy, role adherence, knowledge retention) run with DeepEval, locally only, telemetry off, judge through our AI adapter, at most `EVAL_BUDGET_USD` 0.50 per run (decided 2026-12-06). The OpenAI key is never exposed to fork PRs.
 - **Set in Story 7.4 (2026-12-15):** tolerance `evals/scoring.TOLERANCE = 0.05` (one smoke run of 20; it was 0.15 from 2026-12-16 after measured noise of 0.50–0.75 on unchanged code, and went back to 0.05 on 2026-12-21 when issue #114 fixed the named-Service bug with `reply.v8`); an `error` case is played once more. Smoke set = the 10 ids in `evals/datasets/smoke.json`, each played twice, compared with `evals/golden_smoke_baseline.json`; it runs on same-repo PRs only (fork PRs and pushes to main skip it with a warning). Full set: `.github/workflows/eval-full.yml`, nightly 21:17 UTC and `workflow_dispatch`. A missing baseline file is bad input (exit 2). DeepEval 4.3.7 is NOT in `uv.lock` (it pins older click and rich): judge runs add it with `uv run --with`, `pytest -p no:deepeval -m eval`; `judge.AdapterJudge` wraps our AI port; `EVAL_BUDGET_USD` counts the Agent's and the judge's calls.
+- **Added in Story 10.1:** `evals/assistant_eval.py` asks the Owner Assistant 15 questions on every same-repo PR. No score and no baseline: one wrong answer blocks the merge.
 
 ### Dependency direction
 

@@ -8,8 +8,7 @@
 from dataclasses import dataclass
 from datetime import date
 
-from app.modules.agent.flow import format_rupees
-from app.modules.agent.guardrails import has_devanagari
+from app.core.text import format_rupees, has_devanagari
 from app.modules.assistant.report import Line, PeriodResult, Report
 from app.modules.assistant.request import PeriodKind, ReportRequest, Split, Topic
 from app.modules.assistant.schemas import AnswerLine, AnswerOut, AnswerPart, Language
@@ -168,15 +167,15 @@ def write_answer(report: Report, language: Language) -> AnswerOut:
     """The report in words."""
     words = _WORDS[language]
     topic = report.request.topic
+    found = any(result.count > 0 for result in report.results)
     parts = [
         AnswerPart(
             period=_period(result, topic, words),
-            text=_numbers(result, report.request, words),
-            lines=_lines(result, words),
+            text=_numbers(result, report.request, words, found),
+            lines=_lines(result, words, found),
         )
         for result in report.results
     ]
-    found = any(result.count > 0 for result in report.results)
     # A comparison leads with the difference. With nothing on either side there is none to show.
     text = _difference(report, words) if found and report.count_difference is not None else parts[0].text
     counted = [words.counted[topic] if report.request.status is None else _label(report.request, words)]
@@ -200,9 +199,12 @@ def _label(request: ReportRequest, words: _Words) -> str:
     return label if request.status is None else f"{label} ({words.states[request.status]})"
 
 
-def _numbers(result: PeriodResult, request: ReportRequest, words: _Words) -> str:
-    """One period's numbers: "Finished jobs: 3. Value of finished jobs: ₹4,497." """
-    if result.count == 0:
+def _numbers(result: PeriodResult, request: ReportRequest, words: _Words, found: bool) -> str:
+    """One period's numbers: "Finished jobs: 3. Value of finished jobs: ₹4,497."
+
+    found: False = no period of this answer has anything. In a comparison with one empty period, that
+    period says 0, because the Owner asked for both numbers (FR-36)."""
+    if not found:
         return words.nothing + words.stop
     text = f"{_label(request, words)}: {result.count}{words.stop}"
     if result.value_paise is not None:
@@ -223,8 +225,8 @@ def _signed(number: int, write) -> str:
     return sign + write(abs(number))
 
 
-def _lines(result: PeriodResult, words: _Words) -> list[AnswerLine]:
-    if result.count == 0:
+def _lines(result: PeriodResult, words: _Words, found: bool) -> list[AnswerLine]:
+    if not found:
         return []
     if result.lines:  # a split: one line per Service or Technician
         return [AnswerLine(label=line.label or words.no_technician, text=_line(line, words)) for line in result.lines]

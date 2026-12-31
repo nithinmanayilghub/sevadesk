@@ -113,7 +113,9 @@ class Answer(BaseModel):
     count: int  # of the first period
     compare_count: int | None  # of the second period
     value_paise: int | None
-    lines: dict[str, int]  # the split: a Service name, or "owner" / "tech1" / "tech2" -> the count
+    compare_value_paise: int | None
+    # The split: a Service name, or "owner" / "tech1" / "tech2" -> the count and the value.
+    lines: dict[str, tuple[int, int | None]]
 
 
 class Case(BaseModel):
@@ -244,7 +246,11 @@ def _answer(shop: Shop, report: Report | None) -> Answer | None:
         count=first.count,
         compare_count=second.count if second else None,
         value_paise=first.value_paise,
-        lines={shop.people.get(line.label or "", line.label or "nobody"): line.count for line in first.lines},
+        compare_value_paise=second.value_paise if second else None,
+        lines={
+            shop.people.get(line.label or "", line.label or "nobody"): (line.count, line.value_paise)
+            for line in first.lines
+        },
     )
 
 

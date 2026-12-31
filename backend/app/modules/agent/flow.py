@@ -24,6 +24,7 @@ from datetime import date, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
+from app.core.text import format_rupees
 from app.modules.bookings.schemas import BookingState, JobProgress, QuoteOut
 from app.modules.bookings.service import MONTHS, WEEKDAYS, clock_text
 from app.modules.inbox.schemas import ActionChip, ChatAction, PriceChip, ServiceChip, SlotChip
@@ -217,17 +218,3 @@ def slot_label(starts_at: datetime, tz: ZoneInfo, today: date) -> str:
     if local.date() == today + timedelta(days=1):
         return f"Tomorrow {clock}"
     return f"{WEEKDAYS[local.weekday()]} {local.day} {MONTHS[local.month - 1]}, {clock}"
-
-
-def format_rupees(paise: int) -> str:
-    """Money the Indian way: ₹1,499 and ₹1,00,000 (last 3 digits, then groups of 2).
-
-    No ".00" for whole rupees, like the frontend's formatRupees (frontend/src/lib/money.ts)."""
-    rupees, rest = divmod(paise, 100)
-    digits = str(rupees)
-    head, groups = digits[:-3], [digits[-3:]]
-    while head:
-        groups.insert(0, head[-2:])
-        head = head[:-2]
-    text = "₹" + ",".join(groups)
-    return text if rest == 0 else f"{text}.{rest:02d}"

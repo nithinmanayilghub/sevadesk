@@ -112,6 +112,20 @@ def test_a_wrong_period_fails_and_names_the_case_and_the_field(world, tmp_path, 
     assert ai.asked.count("en-jobs-this-week") == 1  # a wrong answer is never tried again
 
 
+@pytest.mark.parametrize(
+    ("case_id", "change"),
+    [
+        ("en-compare-months", {"compare_value_paise": 1}),
+        ("hi-top-service", {"lines": {"Tap repair": [3, 1]}}),
+    ],
+)
+def test_every_number_is_compared(case_id, change):
+    # Behaviour: a wrong value in the second period, or in one line of a split, is a difference too.
+    want = next(case.expect for case in load_cases(DATASET) if case.id == case_id)
+    got = assistant_eval.Answer.model_validate({**want.model_dump(), **change})
+    assert len(assistant_eval.differences(want, got)) == 1
+
+
 def test_a_wrong_split_fails(world, tmp_path):
     # Behaviour: every field counts, also when the total is right.
     ai = PerfectAI(wrong={"en-jobs-this-week": {"split_by": "service"}})

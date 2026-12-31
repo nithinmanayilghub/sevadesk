@@ -184,7 +184,18 @@ def test_signed_money(paise, text):
 def test_comparison_with_one_empty_side_shows_the_difference():
     answer = write_answer(_comparison(0, 2, -99800), "en")
     assert answer.text == "Difference: -2. Difference in value: -₹998."
-    assert answer.parts[0].text == "Nothing found for this period."
+    # Both numbers (FR-36): with one empty side the Owner still sees its 0.
+    assert answer.parts[0].text == "Finished jobs: 0. Value of finished jobs: ₹0."
+
+
+def test_comparison_with_one_empty_side_keeps_its_split():
+    # "Who did more than last week?": in the empty week each Technician still has a line, with 0.
+    results = (
+        _result(0, 0, lines=[Line("a@example.com", 0, 0, None)]),
+        _result(1, 49900, lines=[Line("a@example.com", 1, 49900, None)], kind="last_week", dates=LAST_WEEK),
+    )
+    report = _report("completed_jobs", *results, split_by="technician", count_difference=-1, value_difference=-49900)
+    assert [part.lines[0].text for part in write_answer(report, "en").parts] == ["0 · ₹0", "1 · ₹499"]
 
 
 def test_comparison_with_two_empty_sides_says_nothing_found():
@@ -198,7 +209,7 @@ def test_one_status_is_named_in_every_line():
     report = _report("bookings_by_status", *results, status="cancelled", count_difference=-1)
     answer = write_answer(report, "en")
     assert (answer.text, answer.counted) == ("Difference: -1.", "Bookings (Cancelled)")
-    assert [part.text for part in answer.parts] == ["Nothing found for this period.", "Bookings (Cancelled): 1."]
+    assert [part.text for part in answer.parts] == ["Bookings (Cancelled): 0.", "Bookings (Cancelled): 1."]
     hindi = write_answer(report, "hi")
     assert (hindi.counted, hindi.parts[1].text) == ("बुकिंग (रद्द)", "बुकिंग (रद्द): 1।")
 
