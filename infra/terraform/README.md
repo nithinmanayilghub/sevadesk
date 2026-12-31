@@ -255,7 +255,7 @@ budget is the only cap that lasts.
 - The database password is in the Terraform state (S3 bucket: private, encrypted, versioned) and in
   Secrets Manager. It is never in git or in a log.
 - The OpenAI key (interview mode only) is in the Terraform state and in Secrets Manager, like the
-  database password. Only the worker can read it.
+  database password. The worker and the backend can read it.
 - Accepted risk: the load balancer accepts every CloudFront server (AWS's prefix list), so another AWS
   customer's CloudFront distribution could reach it and send any Host, Origin or X-Forwarded-For.
   Browser cookies stay bound to our CloudFront address, so that gives no one a log-in. A secret

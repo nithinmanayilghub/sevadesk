@@ -22,9 +22,9 @@ locals {
     { name = "AI_PROVIDER", value = var.ai_provider },
     { name = "AI_MODEL", value = var.ai_provider == "openai" ? "gpt-6-luna" : "fake" },
   ]
-  backend_secrets = [{ name = "DATABASE_URL", valueFrom = aws_secretsmanager_secret.database_url.arn }]
-  # Only the worker calls the AI, so only the worker gets the key (none in fake mode).
-  worker_secrets = concat(local.backend_secrets, [
+  # Both call the AI: the worker (the Agent) and the backend (the Owner Assistant, story 10.1).
+  # No key in fake mode.
+  backend_secrets = concat([{ name = "DATABASE_URL", valueFrom = aws_secretsmanager_secret.database_url.arn }], [
     for secret in aws_secretsmanager_secret.openai_api_key : { name = "OPENAI_API_KEY", valueFrom = secret.arn }
   ])
 }
@@ -213,7 +213,7 @@ resource "aws_ecs_task_definition" "worker" {
     essential        = true
     command          = ["saq", "app.worker.settings"]
     environment      = local.backend_environment
-    secrets          = local.worker_secrets
+    secrets          = local.backend_secrets
     logConfiguration = local.log_options.worker
   }])
 }

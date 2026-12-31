@@ -86,7 +86,7 @@ resource "aws_secretsmanager_secret_version" "database_url" {
 }
 
 # Story 8.5: the OpenAI key, only in openai mode ("count = 0" = this resource does not exist).
-# Only the worker reads it (app.tf).
+# The worker and the backend read it (app.tf).
 resource "aws_secretsmanager_secret" "openai_api_key" {
   count                   = var.ai_provider == "openai" ? 1 : 0
   name                    = "sevadesk-staging/openai-api-key"
