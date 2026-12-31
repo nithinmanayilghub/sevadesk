@@ -101,7 +101,9 @@ NO_TRACE = {"traceparent": None, "request_id": None}
 def test_send_enqueues_reply_job_and_guard_with_their_settings(job_queue):
     # The interface: send(job, context). It turns one ReplyJob into the two queue jobs.
     job = a_reply_job()
+    before = int(time.time())
     asyncio.run(reply_dispatch.send(job, NO_TRACE))
+    after = int(time.time())
     [reply_job] = job_queue.jobs(AGENT_REPLY_JOB)
     [guard] = job_queue.jobs(AGENT_REPLY_GUARD_JOB)
     assert reply_job["key"] == f"{job.conversation_id}:3"
@@ -109,7 +111,9 @@ def test_send_enqueues_reply_job_and_guard_with_their_settings(job_queue):
     assert guard["key"] == f"guard:{job.conversation_id}:3"
     assert guard["retries"] == 3  # a rerun is safe: the shared check saves at most one fallback
     assert guard["timeout"] == 20  # not SAQ's 10 s default: room to wait for a database connection
-    assert abs(guard["scheduled"] - (time.time() + 36)) <= 1  # SAQ: epoch seconds
+    # SAQ: whole epoch seconds. Compared with the clock just before and just after the send, so a slow
+    # machine cannot fail it (CI run #257: "within 1 second of now" failed with 1.000006).
+    assert before + 36 <= guard["scheduled"] <= after + 36
     for kwargs in (reply_job, guard):
         assert (kwargs["business_id"], kwargs["conversation_id"], kwargs["seq"]) == (
             str(job.business_id),
