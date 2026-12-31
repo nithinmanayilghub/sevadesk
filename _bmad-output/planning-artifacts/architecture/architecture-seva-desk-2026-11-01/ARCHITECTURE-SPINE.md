@@ -27,11 +27,12 @@ companions: []
 | --- | --- | --- |
 | `core` | no business tables — DB session + unit of work, tenant context, tenant-scoped base repository, Actor, settings, telemetry + PII masking, rate limiting, error envelope, job names + enqueue helper | all modules |
 | `accounts` | users, memberships (roles), sessions, invites | all (who is asking) |
-| `business` | businesses, services + prices, working hours, chat slug | agent, bookings, inbox |
-| `inbox` | customers, visitor tokens, conversations (+ state, seq), messages; **channel port** (webchat adapter) | agent, dashboard |
-| `agent` | no tables — prompts, tool registry, turn (act then speak), step engine, context builder, post-check, daily cap and monthly budget; **AI port** (Claude, OpenAI, Groq, Fake adapters) | worker |
-| `bookings` | bookings (+ state, `expires_at`, technician), price quotes, capacity lock, slot math, expiry | agent, inbox, dashboard |
+| `business` | businesses, services + prices, working hours, chat slug | agent, assistant, bookings, inbox |
+| `inbox` | customers, visitor tokens, conversations (+ state, seq), messages; **channel port** (webchat adapter) | agent, assistant, dashboard |
+| `agent` | no tables — prompts, tool registry, turn (act then speak), step engine, context builder, post-check, daily cap and monthly budget; **AI port** (Claude, OpenAI, Groq, Fake adapters) | worker; assistant (the AI port and `metered.py` only) |
+| `bookings` | bookings (+ state, `expires_at`, technician), price quotes, capacity lock, slot math, expiry | agent, assistant, inbox, dashboard |
 | `dashboard` | no tables | — |
+| `assistant` | no tables — the Owner's questions (FR-35 to FR-37): the AI fills in a report request, code checks it, counts and writes the answer | — |
 | `demo` | seed + reset command only | — |
 
 ```mermaid
@@ -150,6 +151,7 @@ flowchart TD
 - **Binds:** NFR-4, NFR-7
 - **Prevents:** untracked cost; evals unable to compare prompt versions.
 - **Rule:** Prompts are versioned files in `agent/prompts/` with a version id. Each AI call records prompt version, model, tokens, cost, and latency in Langfuse, linked to the OTel trace. Before each call the worker runs an atomic `INCR` on the per-Business per-day Redis counter, then compares; over the cap → Handoff. (Never read-then-call.) A global monthly budget (Redis `spend:global:<YYYY-MM>`, micro-dollars, UTC month) is reserved before each call and settled after it from real token usage; 80 % → one warning log line and a Grafana alert; 100 % → Handoff (`monthly_budget`). A paid model with no price refuses to start. Each turn writes one "agent turn finished" log line, with no text (Stories 6.10, 6.11).
+- **Refined 2026-12-31 (Story 10.1):** the API process also calls the AI, for one case: an Owner's question (`assistant`). It uses the same metered call, so the daily cap and the monthly budget count it too. Over a limit there is no Handoff: the Owner gets one fixed message (HTTP 503). No transaction is open during the call. The prompt is in `assistant/prompts/`. Every number comes from code, never from the AI.
 
 ### AD-13 — Personal data is masked at one point and deleted by owners
 
@@ -192,6 +194,7 @@ flowchart LR
   worker[worker.py - only composition root for jobs] --> agent & bookings
   dashboard --> bookings & inbox & business
   agent --> bookings & inbox & business
+  assistant --> agent & bookings & inbox & business & accounts
   inbox --> bookings
   inbox --> business & accounts
   bookings --> business & accounts
@@ -202,6 +205,7 @@ flowchart LR
   bookings --> core
   agent --> core
   dashboard --> core
+  assistant --> core
   demo -.seeds via front doors.-> accounts & business & inbox & bookings
 ```
 
@@ -270,7 +274,7 @@ seva-desk/
       worker.py            # SAQ worker: agent_reply, expire sweep (fan-out), demo reset
       core/                # db + unit of work, tenant context, base repo, actor, settings, telemetry, masking, jobs, errors
       modules/
-        accounts/ business/ inbox/ agent/ bookings/ dashboard/ demo/
+        accounts/ business/ inbox/ agent/ bookings/ dashboard/ assistant/ demo/
     migrations/            # Alembic
     tests/                 # unit, integration, isolation
   frontend/                # Next.js; src/api/ holds the generated client + poll hook
@@ -348,6 +352,7 @@ erDiagram
 | FR-28 dashboard | `dashboard` | AD-2 |
 | FR-29 demo mode | `demo` | AD-2, AD-3 |
 | FR-30 golden dataset | `evals/` | AD-17 |
+| FR-35–FR-37 Owner Assistant | `assistant`, `agent` (AI port), `evals/` | AD-2, AD-4, AD-12, AD-13 |
 | FR-31 landing page | `frontend/` | AD-6, AD-14 |
 | NFR-3 response time | worker, poll hook | AD-7 |
 | NFR-5 security | `core`, `accounts`, `inbox` | AD-3, AD-5, AD-6, AD-16 |
