@@ -5,7 +5,13 @@
 import { expect, test } from "vitest";
 import { canOpen, isUnder, landingPath, PAGES, settingsLinks, tabs, type Permission } from "./pages";
 
-const OWNER: Permission[] = ["manage_setup", "use_inbox_and_bookings", "see_own_bookings", "see_dashboard"];
+const OWNER: Permission[] = [
+  "manage_setup",
+  "use_inbox_and_bookings",
+  "see_own_bookings",
+  "see_dashboard",
+  "ask_about_business",
+];
 const STAFF: Permission[] = ["use_inbox_and_bookings", "see_own_bookings", "see_dashboard"];
 const TECHNICIAN: Permission[] = ["see_own_bookings"];
 const tabLabels = (permissions: Permission[]) => tabs(permissions).map((tab) => tab.label);
@@ -34,6 +40,14 @@ test("only the Owner (manage_setup) can open Settings → Team", () => {
   expect(canOpen("/app/settings/team", STAFF)).toBe(false);
   expect(canOpen("/app/settings/team", TECHNICIAN)).toBe(false);
   expect(canOpen("/app/settings/team", ["manage_setup"])).toBe(true);
+});
+
+test("only the Owner can open the Ask page, and it has no tab and no settings link", () => {
+  expect(canOpen("/app/ask", OWNER)).toBe(true);
+  expect(canOpen("/app/ask", STAFF)).toBe(false);
+  expect(canOpen("/app/ask", TECHNICIAN)).toBe(false);
+  const links = [...tabs(OWNER), ...settingsLinks(OWNER)].map((link) => link.href);
+  expect(links).not.toContain("/app/ask");
 });
 
 test("every User can open Settings → Appearance, even with no permissions", () => {
