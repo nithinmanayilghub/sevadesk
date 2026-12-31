@@ -13,6 +13,7 @@ Run from the repo root, in WSL, with Docker running and the AI env vars exported
 ```
 uv run --project backend python -m evals.runner             # the full set (30 cases), as the nightly run does
 uv run --project backend python -m evals.runner --smoke     # the smoke set (10 cases x 2), as CI does on a PR
+uv run --project backend python -m evals.assistant_eval     # 15 questions to the Owner Assistant, as CI does on a PR
 uv run --project backend pytest evals/tests                 # test the eval code itself (no AI, no cost)
 ```
 
@@ -35,7 +36,7 @@ uv run --project backend pytest evals/tests                 # test the eval code
 | `golden_smoke_baseline.json` | The smoke set's baseline scores (Story 7.4) |
 | `budget.py` | The dollar limit of a judge run (`EVAL_BUDGET_USD`) (Story 7.4) |
 | `judge.py` | The local DeepEval judge, through our AI adapter (Story 7.4) |
-| `results/` | The last runs (not in Git): `golden.json`, `golden_smoke.json`, `judge.json` |
+| `results/` | The last runs (not in Git): `golden.json`, `golden_smoke.json`, `assistant.json`, `judge.json` |
 | `golden.py` | The Golden case format and its rules; `reviewed_cases()` |
 | `golden_tool.py` | The `draft` and `review` commands |
 | `prompts/draft.v1.md` | The instructions for the AI that writes drafts |
@@ -46,6 +47,8 @@ uv run --project backend pytest evals/tests                 # test the eval code
 | `eval_businesses.py` | The Businesses evals seed: the two demo Businesses plus the fully booked `full` one (Story 7.3) |
 | `eval_world.py` | The test database for golden mode: Docker, migrations, seed |
 | `play.py` | Plays one case on the real Agent; reads what happened |
+| `assistant_eval.py` | The exam for the Owner Assistant (Story 10.1) |
+| `datasets/assistant.json` | Its 15 questions and the exact answers |
 
 ## Golden Dataset (Story 7.1)
 
@@ -188,6 +191,18 @@ The first smoke baseline (2026-12-15, `gpt-6-luna`, temperature 0, prompt `reply
 The current smoke baseline (2026-12-21, issue #114, prompt `reply.v8`, same dataset): `detail_extraction` 1.00, `correct_result_and_service` 0.90, both hard-zero checks 1.00, `language_match` 1.00. The only failed case is `solo-ac-service-en-discount-accepts` (both runs): the Agent hands off when the Customer asks for a discount. That bug is older than v8 (it failed on every v6 and v7 run).
 
 - **Read a failed case**: the run page keeps the result file as the artifact `eval-smoke-result` (`eval-full-result` for the nightly run), pass or fail, for 14 days. Each case (`id#run`) holds its `checks`, `result`, `missed_taps` and the real `chat`. Put the chat next to the case file in `datasets/golden/`: count the lines from 0 to find the message a missed tap points at, and read what the Agent said just before it.
+
+## The Owner Assistant questions (Story 10.1)
+
+`assistant_eval.py` asks the Owner Assistant 15 fixed questions on the real AI: 8 in English, 7 in Hindi or Hinglish. The CI `eval` job runs it after the smoke set, with the same key and the same rule for forks.
+
+- **Every field must be exact**: what is counted, the Service, the split, the days, the count, the value, and each line of the split. There is no score and no baseline: one wrong answer blocks the merge. A wrong number looks as good as a right one, so "mostly right" is not enough.
+- **The numbers never move**: "now" is always Wednesday 2 December 2026, 12:00 in India, and each run makes a new Business with the jobs in `BOOKINGS` and the chats in `CHATS`. If you change those rows, change the numbers in `assistant.json` too. A test checks that they match.
+- **`"expect": null`** means "the assistant must say that it cannot answer".
+- **Exit codes** are the same as above. A failed AI call is tried again after 10, 30 and 60 seconds. If it still fails, the run stops with `3`. A wrong answer is never tried again.
+- **Read a wrong answer**: the run prints the case and the field. `results/assistant.json` holds the full answers (in CI: the artifact `eval-smoke-result`).
+
+The first run (2026-12-31, `gpt-6-luna`, `ask.v1`) had 2 wrong: "Compare this month with last month", and "कल" with a verb in the present. Two new rules in the prompt fixed both; then 15 of 15 passed three times in a row.
 
 ## The full set, nightly or on demand (Story 7.4)
 

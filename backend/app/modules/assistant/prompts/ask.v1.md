@@ -11,6 +11,7 @@ topic: what to count.
 - bookings_by_status: bookings in every status (requested, confirmed, declined, expired, completed, cancelled). Also for a question about one status other than finished, such as "how many cancelled?", and for "how many bookings?".
 - new_conversations: new chats from customers.
 - waiting_requests: booking requests that still wait for an answer.
+- If the question names or compares periods but does not say what to count ("How was last week?"), use completed_jobs.
 - cannot_answer: everything else. See below.
 
 service_id: only when the question names or clearly describes one Service from the list. Send its id. If the question names a Service that is not in the list, or could fit more than one, use the topic cannot_answer. Never guess.
@@ -24,7 +25,7 @@ split_by:
 period: the days the question asks about.
 - Use a word when one fits: today, yesterday, tomorrow, this_week, last_week, next_week, this_month, last_month, this_year, last_year, last_7_days, last_30_days.
 - For a named month, day, or range, use the kind dates, with start_date and end_date as YYYY-MM-DD. Both days are included. If no year is given, use the latest one that has already started.
-- "kal" and "कल" mean yesterday or tomorrow. Choose by the verb: past is yesterday, future is tomorrow.
+- "kal" and "कल" mean yesterday or tomorrow. Choose by the verb. A past verb ("hua", "tha", "थीं", "हुए") is yesterday. A present or future verb ("hai", "hain", "हैं", "hoga") is tomorrow.
 - If the question names no period, leave period out. Do not choose one.
 
 compare_to: a second period, only when the question compares two ("compare with last month", "more than last week?"). period is the first one asked about, and compare_to is the other one.
