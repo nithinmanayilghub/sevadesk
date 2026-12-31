@@ -17,6 +17,8 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from app.modules.bookings.schemas import BookingState
+
 Topic = Literal["completed_jobs", "bookings_by_status", "new_conversations", "waiting_requests"]
 Split = Literal["service", "technician"]
 PeriodKind = Literal[
@@ -79,6 +81,7 @@ class ReportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     topic: Topic
+    status: BookingState | None = None  # count only the Bookings in this state
     service_id: uuid.UUID | None = None  # count only this Service
     split_by: Split | None = None
     period: Period | None = None  # None = all time (waiting requests: waiting now)
@@ -90,6 +93,8 @@ class ReportRequest(BaseModel):
             raise ValueError("this topic does not have this split")
         if self.topic == "new_conversations" and self.service_id is not None:
             raise ValueError("a Conversation has no Service")
+        if self.status is not None and self.topic != "bookings_by_status":
+            raise ValueError("only bookings_by_status takes a status")
         if self.compare_to is not None and self.period is None:
             raise ValueError("a comparison needs two periods")
         return self

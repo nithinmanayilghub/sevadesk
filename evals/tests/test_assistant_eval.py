@@ -19,6 +19,8 @@ def form_for(case, system: str) -> dict:
     form = {"topic": want.topic}
     if want.service:
         form["service_id"] = re.search(rf"^- (\S+): {re.escape(want.service)}$", system, re.MULTILINE).group(1)
+    if want.status:
+        form["status"] = want.status
     if want.split_by:
         form["split_by"] = want.split_by
     for field, dates in (("period", want.dates), ("compare_to", want.compare_dates)):
@@ -84,6 +86,7 @@ def test_dataset_covers_every_kind_of_question():
     }
     assert {want.split_by for want in answers} == {None, "service", "technician"}
     assert any(want.service for want in answers)
+    assert any(want.status for want in answers)
     assert sum(1 for want in answers if want.compare_dates) == 2
     assert any(want.dates is None and want.topic == "completed_jobs" for want in answers)  # all time
 
@@ -112,6 +115,12 @@ def test_a_wrong_period_fails_and_names_the_case_and_the_field(world, tmp_path, 
 def test_a_wrong_split_fails(world, tmp_path):
     # Behaviour: every field counts, also when the total is right.
     ai = PerfectAI(wrong={"en-jobs-this-week": {"split_by": "service"}})
+    assert run(tmp_path, ai, world)[0] == 1
+
+
+def test_counting_all_bookings_instead_of_one_status_fails(world, tmp_path):
+    # Regression (review of story 10.1): the exam passed "all Bookings" for "how many were cancelled?".
+    ai = PerfectAI(wrong={"hinglish-compare-weeks": {"status": None}})
     assert run(tmp_path, ai, world)[0] == 1
 
 

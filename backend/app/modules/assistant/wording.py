@@ -11,7 +11,7 @@ from datetime import date
 from app.modules.agent.flow import format_rupees
 from app.modules.agent.guardrails import has_devanagari
 from app.modules.assistant.report import Line, PeriodResult, Report
-from app.modules.assistant.request import PeriodKind, Split, Topic
+from app.modules.assistant.request import PeriodKind, ReportRequest, Split, Topic
 from app.modules.assistant.schemas import AnswerLine, AnswerOut, AnswerPart, Language
 from app.modules.bookings.schemas import BookingState
 
@@ -170,14 +170,16 @@ def write_answer(report: Report, language: Language) -> AnswerOut:
     topic = report.request.topic
     parts = [
         AnswerPart(
-            period=_period(result, topic, words), text=_numbers(result, topic, words), lines=_lines(result, words)
+            period=_period(result, topic, words),
+            text=_numbers(result, report.request, words),
+            lines=_lines(result, words),
         )
         for result in report.results
     ]
     found = any(result.count > 0 for result in report.results)
     # A comparison leads with the difference. With nothing on either side there is none to show.
     text = _difference(report, words) if found and report.count_difference is not None else parts[0].text
-    counted = [words.counted[topic]]
+    counted = [words.counted[topic] if report.request.status is None else _label(report.request, words)]
     if report.service_name is not None:
         counted.append(report.service_name)
     if report.request.split_by is not None:
@@ -192,11 +194,17 @@ def write_answer(report: Report, language: Language) -> AnswerOut:
     )
 
 
-def _numbers(result: PeriodResult, topic: Topic, words: _Words) -> str:
+def _label(request: ReportRequest, words: _Words) -> str:
+    """What the number counts: "Finished jobs", or with one status "Bookings (Cancelled)"."""
+    label = words.counts[request.topic]
+    return label if request.status is None else f"{label} ({words.states[request.status]})"
+
+
+def _numbers(result: PeriodResult, request: ReportRequest, words: _Words) -> str:
     """One period's numbers: "Finished jobs: 3. Value of finished jobs: ₹4,497." """
     if result.count == 0:
         return words.nothing + words.stop
-    text = f"{words.counts[topic]}: {result.count}{words.stop}"
+    text = f"{_label(request, words)}: {result.count}{words.stop}"
     if result.value_paise is not None:
         text += f" {words.value}: {format_rupees(result.value_paise)}{words.stop}"
     return text

@@ -42,6 +42,7 @@ from app.modules.assistant.report import Report
 from app.modules.assistant.request import DateRange, Split, Topic
 from app.modules.assistant.understand import ASK_PROMPT
 from app.modules.bookings.models import Booking
+from app.modules.bookings.schemas import BookingState
 from app.modules.business import service as business_service
 from app.modules.demo.data import TEAM
 from app.modules.demo.seed import SeededBusiness, seed_business
@@ -104,11 +105,13 @@ class Answer(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     topic: Topic
+    status: BookingState | None  # count only this status
     service: str | None  # the Service filter, by name
     split_by: Split | None
     dates: tuple[date, date] | None  # None = all time (waiting requests: now)
     compare_dates: tuple[date, date] | None
     count: int  # of the first period
+    compare_count: int | None  # of the second period
     value_paise: int | None
     lines: dict[str, int]  # the split: a Service name, or "owner" / "tech1" / "tech2" -> the count
 
@@ -233,11 +236,13 @@ def _answer(shop: Shop, report: Report | None) -> Answer | None:
     second = report.results[1] if len(report.results) == 2 else None
     return Answer(
         topic=report.request.topic,
+        status=report.request.status,
         service=report.service_name,
         split_by=report.request.split_by,
         dates=_days(first.dates),
         compare_dates=_days(second.dates) if second else None,
         count=first.count,
+        compare_count=second.count if second else None,
         value_paise=first.value_paise,
         lines={shop.people.get(line.label or "", line.label or "nobody"): line.count for line in first.lines},
     )

@@ -8,11 +8,13 @@ Today is {today}. A week starts on Monday.
 
 topic: what to count.
 - completed_jobs: finished jobs and their value. Also for "jobs done", "work done", "earned", "earnings", "sales", "revenue", "kaam", "kamai", "काम", "कमाई".
-- bookings_by_status: bookings in every status (requested, confirmed, declined, expired, completed, cancelled). Also for a question about one status other than finished, such as "how many cancelled?", and for "how many bookings?".
+- bookings_by_status: bookings in every status (requested, confirmed, declined, expired, completed, cancelled). Also for "how many bookings?", and for a question about one status other than finished (then set status too).
 - new_conversations: new chats from customers.
 - waiting_requests: booking requests that still wait for an answer.
 - If the question names or compares periods but does not say what to count ("How was last week?"), use completed_jobs.
 - cannot_answer: everything else. See below.
+
+status: only with bookings_by_status, and only when the question asks about one status ("how many were cancelled?", "kitni booking cancel hui?"). Leave it out when the question asks about bookings in general.
 
 service_id: only when the question names or clearly describes one Service from the list. Send its id. If the question names a Service that is not in the list, or could fit more than one, use the topic cannot_answer. Never guess.
 

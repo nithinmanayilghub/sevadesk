@@ -18,6 +18,7 @@ from app.modules.agent.ai import AIModel, ToolSpec, Turn
 from app.modules.agent.metered import metered_reply
 from app.modules.agent.prompts import Prompt
 from app.modules.assistant.request import PeriodKind, ReportRequest, Split, Topic
+from app.modules.bookings.schemas import BookingState
 from app.modules.business.schemas import ServiceOut
 
 # A changed prompt is a new file (AR-17), so each trace names the prompt that made it.
@@ -48,6 +49,7 @@ REPORT_TOOL = ToolSpec(
         "properties": {
             # cannot_answer is not a Topic, so ReportRequest refuses it like any unusable form.
             "topic": {"type": "string", "enum": [*get_args(Topic), "cannot_answer"]},
+            "status": {"type": "string", "enum": list(get_args(BookingState))},
             "service_id": {"type": "string", "description": "One Service's id from the list."},
             "split_by": {"type": "string", "enum": list(get_args(Split))},
             "period": _PERIOD,

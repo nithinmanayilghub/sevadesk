@@ -46,7 +46,7 @@ class Line:
     label: str | None  # the Service name, or the User's email; None = no Technician
     count: int
     value_paise: int | None  # only for completed_jobs
-    by_status: dict[BookingState, int] | None  # only for bookings_by_status
+    by_status: dict[BookingState, int] | None  # only for bookings_by_status, over all statuses
 
 
 @dataclass(frozen=True)
@@ -112,13 +112,13 @@ def _result(
         count = inbox_service.count_new_conversations(session, actor, start, end)
         return PeriodResult(period, dates, finished, count, None, None, ())
 
+    states = _STATES[request.topic] if request.status is None else {request.status}
     groups = [
         group
         for group in bookings_service.booking_totals(session, actor, clock.now, start, end)
-        if group.state in _STATES[request.topic]
-        and (request.service_id is None or group.service_id == request.service_id)
+        if group.state in states and (request.service_id is None or group.service_id == request.service_id)
     ]
-    total = _add_up(None, groups, request.topic)
+    total = _add_up(None, groups, request)
     lines = _split(session, request, groups, services)
     return PeriodResult(period, dates, finished, total.count, total.value_paise, total.by_status, lines)
 
@@ -131,15 +131,15 @@ def _moments(dates: DateRange | None, clock: BusinessClock) -> tuple[datetime | 
     return clock.midnight(dates.first), clock.midnight(dates.last + timedelta(days=1))
 
 
-def _add_up(label: str | None, groups: list[BookingTotal], topic: Topic) -> Line:
+def _add_up(label: str | None, groups: list[BookingTotal], request: ReportRequest) -> Line:
     by_status: dict[BookingState, int] | None = None
-    if topic == "bookings_by_status":
+    if request.topic == "bookings_by_status" and request.status is None:
         counts = {state: sum(g.count for g in groups if g.state == state) for state in get_args(BookingState)}
         by_status = {state: count for state, count in counts.items() if count > 0}
     return Line(
         label=label,
         count=sum(group.count for group in groups),
-        value_paise=sum(group.price_paise for group in groups) if topic == "completed_jobs" else None,
+        value_paise=sum(group.price_paise for group in groups) if request.topic == "completed_jobs" else None,
         by_status=by_status,
     )
 
@@ -171,7 +171,7 @@ def _split(
         labels = {**accounts_service.member_emails(session, {*active, *(i for i in used if i is not None)})}
         if None in used:
             labels[None] = None  # Bookings with no Technician get their own line
-    lines = [_add_up(label, [g for g in groups if key(g) == k], request.topic) for k, label in labels.items()]
+    lines = [_add_up(label, [g for g in groups if key(g) == k], request) for k, label in labels.items()]
     return tuple(sorted(lines, key=lambda line: (-line.count, -(line.value_paise or 0), line.label or "")))
 
 

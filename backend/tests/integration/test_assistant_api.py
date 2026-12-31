@@ -2,6 +2,7 @@
 # The AI is a FakeAI with a script (or a recording one), so no test calls a real AI.
 # The fixed clock: "now" is Mon 30 Nov 2026 00:00 in India.
 import logging
+import time
 from datetime import timedelta
 
 import pytest
@@ -12,7 +13,7 @@ from tests.integration.test_inbox_list import new_chat
 from app.core.db import get_engine
 from app.core.redis_client import get_redis
 from app.core.settings import get_settings
-from app.modules.agent import cap
+from app.modules.agent import cap, metered
 from app.modules.agent.adapters.fake import FakeAI
 from app.modules.agent.ai import AIFailed, ToolCall, get_ai
 from app.modules.assistant import service
@@ -202,8 +203,10 @@ def _break(why: str, business_id, use_ai, monkeypatch) -> None:
         case "ai_failed":
             use_ai(_fake(on_reply=fail, **use))
         case "too_slow":
+            # Under MIN_AI_SECONDS the AI is not called at all, and this must test a call that is cut off.
             use_ai(_fake(delay_seconds=5, **use))
-            monkeypatch.setattr(service, "ASK_DEADLINE_SECONDS", 0.2)
+            monkeypatch.setattr(service, "ASK_DEADLINE_SECONDS", 0.5)
+            monkeypatch.setattr(metered, "MIN_AI_SECONDS", 0.1)
         case "no_ai_settings":
             real_ai_with()
         case "no_api_key":
@@ -224,6 +227,17 @@ def test_every_ai_problem_gives_the_one_fixed_message(sign_up_owner, use_ai, mon
     assert response.json()["error"]["message"] == NO_AI
     if why != "redis_down":  # the Dashboard counts its polls in Redis (as before this story)
         assert owner.get("/api/v1/dashboard").status_code == 200
+
+
+def test_slow_ai_is_called_and_then_cut_off(sign_up_owner, use_ai, monkeypatch, caplog):
+    # The Owner waits for the time limit, not for the slow AI.
+    owner, business_id, _ = make_shop(sign_up_owner)
+    _break("too_slow", business_id, use_ai, monkeypatch)
+    started = time.monotonic()
+    with caplog.at_level(logging.INFO):
+        assert _ask(owner).status_code == 503
+    assert time.monotonic() - started < 3
+    assert "ai_failed" in [getattr(record, "outcome", None) for record in caplog.records]  # not "deadline"
 
 
 def test_eleventh_question_in_a_minute_is_refused(sign_up_owner, use_ai):

@@ -25,6 +25,13 @@ from app.core.masking import hide_phones
         "98765\u200b43210",  # an invisible space, from a copied contact
         "९८७६५४३२१०",
         "call9876543210",
+        # Regression (review of story 10.1): more than 3 signs between two digits.
+        "+91 (98765) - 43210",
+        "(080) - 2345 3210",
+        "98765 -- 43210",
+        "98765    43210",
+        "98765\u221243210",  # a real minus sign
+        "98765\u206043210",  # an invisible "do not break here"
     ],
 )
 def test_phone_keeps_only_the_last_4_digits(phone):
@@ -45,6 +52,8 @@ def test_two_phones_are_both_hidden():
         "2026-11-01 2026-11-30",
         "1/11/2026 - 7/11/2026",
         "01/11/26 - 07/11/26",
+        "01/11/26  -  07/11/26",
+        "01-11-2026  --  05-11-2026",
         "०१-११-२०२६ - ०५-११-२०२६",
         "jobs over 1499",
         "pin 560001",

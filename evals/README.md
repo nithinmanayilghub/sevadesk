@@ -196,7 +196,7 @@ The current smoke baseline (2026-12-21, issue #114, prompt `reply.v8`, same data
 
 `assistant_eval.py` asks the Owner Assistant 15 fixed questions on the real AI: 8 in English, 7 in Hindi or Hinglish. The CI `eval` job runs it after the smoke set, with the same key and the same rule for forks.
 
-- **Every field must be exact**: what is counted, the Service, the split, the days, the count, the value, and each line of the split. There is no score and no baseline: one wrong answer blocks the merge. A wrong number looks as good as a right one, so "mostly right" is not enough.
+- **Every field must be exact**: what is counted, the status, the Service, the split, the days, the count, the value, and each line of the split. There is no score and no baseline: one wrong answer blocks the merge. A wrong number looks as good as a right one, so "mostly right" is not enough.
 - **The numbers never move**: "now" is always Wednesday 2 December 2026, 12:00 in India, and each run makes a new Business with the jobs in `BOOKINGS` and the chats in `CHATS`. If you change those rows, change the numbers in `assistant.json` too. A test checks that they match.
 - **`"expect": null`** means "the assistant must say that it cannot answer".
 - **Exit codes** are the same as above. A failed AI call is tried again after 10, 30 and 60 seconds. If it still fails, the run stops with `3`. A wrong answer is never tried again.

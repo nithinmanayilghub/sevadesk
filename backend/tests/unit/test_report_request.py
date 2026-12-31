@@ -85,6 +85,9 @@ def test_good_request_is_accepted(good):
         pytest.param({"topic": "new_conversations", "service_id": SERVICE_ID}, id="chats have no Service"),
         pytest.param({"topic": "waiting_requests", "split_by": "technician"}, id="requests have no Technician"),
         pytest.param({"topic": "completed_jobs", "compare_to": TODAY}, id="compare without a period"),
+        pytest.param({"topic": "completed_jobs", "status": "cancelled"}, id="finished jobs have one status"),
+        pytest.param({"topic": "new_conversations", "status": "cancelled"}, id="chats have no Booking status"),
+        pytest.param({"topic": "bookings_by_status", "status": "lost"}, id="unknown status"),
         pytest.param({"topic": "completed_jobs", "period": {"kind": "last_decade"}}, id="unknown period"),
         pytest.param({"topic": "completed_jobs", "period": {"kind": "dates"}}, id="dates without dates"),
         pytest.param(

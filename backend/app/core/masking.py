@@ -56,15 +56,16 @@ def mask(value: object, key: str | None = None) -> object:
 # here a phone number that slips through is worse than a hidden ID.
 #
 # What may stand between two digits of one number: a space (also an invisible one, U+200B to
-# U+200F), brackets, and dashes and dots of any kind (U+2010 to U+2015 are the long dashes).
-_GAP = r"[\s().,_/\-\u200b-\u200f\u2010-\u2015]"
-_DIGIT_RUN = re.compile(rf"\+?\d(?:{_GAP}{{0,3}}\d)*")
+# U+200F and U+2060), brackets, and dashes and dots of any kind (U+2010 to U+2015 are the long
+# dashes, U+2212 is the minus sign). Up to 6 of them: "(98765)  - 43210" is one number.
+_GAP = r"[\s().,_/\-\u200b-\u200f\u2010-\u2015\u2060\u2212]"
+_DIGIT_RUN = re.compile(rf"\+?\d(?:{_GAP}{{0,6}}\d)*")
 _DAY, _MONTH = r"(?:0?[1-9]|[12]\d|3[01])", r"(?:0?[1-9]|1[0-2])"
 # A real date: 1-11-2026 or 2026-11-01, with the same sign (- . /) twice.
 _LONG_DATE = re.compile(rf"(?<!\d)(?:{_DAY}([-./]){_MONTH}\1(?:19|20)\d\d|(?:19|20)\d\d([-./]){_MONTH}\2{_DAY})(?!\d)")
 # 1/11/26 is too short to be sure. It is a date only when the whole run is one or two of them.
 _SHORT_DATE = rf"{_DAY}[-./]{_MONTH}[-./]\d\d"
-_SHORT_DATES = re.compile(rf"{_SHORT_DATE}(?:{_GAP}{{1,3}}{_SHORT_DATE})?")
+_SHORT_DATES = re.compile(rf"{_SHORT_DATE}(?:{_GAP}{{1,6}}{_SHORT_DATE})?")
 _MIN_PHONE_DIGITS = 10
 
 

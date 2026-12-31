@@ -18,8 +18,10 @@ def _result(count=0, value=None, by_status=None, lines=(), kind="this_week", dat
     return PeriodResult(period, dates if kind else None, finished, count, value, by_status, tuple(lines))
 
 
-def _report(topic, *results, service_name=None, split_by=None, count_difference=None, value_difference=None):
-    request = ReportRequest(topic=topic, split_by=split_by)
+def _report(
+    topic, *results, service_name=None, split_by=None, status=None, count_difference=None, value_difference=None
+):
+    request = ReportRequest(topic=topic, split_by=split_by, status=status)
     return Report(request, service_name, results, count_difference, value_difference)
 
 
@@ -187,6 +189,18 @@ def test_comparison_with_one_empty_side_shows_the_difference():
 
 def test_comparison_with_two_empty_sides_says_nothing_found():
     assert write_answer(_comparison(0, 0, 0), "en").text == "Nothing found for this period."
+
+
+def test_one_status_is_named_in_every_line():
+    # Regression (review of story 10.1): "how many were cancelled?" must not get a number about all
+    # Bookings. The answer names the status, so the Owner sees what was counted.
+    results = (_result(0), _result(1, kind="last_week", dates=LAST_WEEK, finished=True))
+    report = _report("bookings_by_status", *results, status="cancelled", count_difference=-1)
+    answer = write_answer(report, "en")
+    assert (answer.text, answer.counted) == ("Difference: -1.", "Bookings (Cancelled)")
+    assert [part.text for part in answer.parts] == ["Nothing found for this period.", "Bookings (Cancelled): 1."]
+    hindi = write_answer(report, "hi")
+    assert (hindi.counted, hindi.parts[1].text) == ("बुकिंग (रद्द)", "बुकिंग (रद्द): 1।")
 
 
 def test_cannot_answer_has_no_number():

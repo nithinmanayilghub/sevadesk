@@ -74,6 +74,29 @@ def test_service_filter_counts_only_that_service(sign_up_owner):
     assert report.service_name == "AC service"
 
 
+def test_status_filter_counts_and_compares_only_that_status(sign_up_owner):
+    # Regression (review of story 10.1): "cancelled more than last week?" compared ALL Bookings.
+    # More Bookings this week (2, was 1), but fewer cancelled ones (0, was 1).
+    _, business_id, service_id = make_shop(sign_up_owner)
+    book(business_id, service_id, MON_10, "confirmed")
+    book(business_id, service_id, MON_10 + 2 * HOUR, "completed")
+    book(business_id, service_id, MON_10 - 7 * DAY, "cancelled")
+    report = _report(
+        business_id, topic="bookings_by_status", status="cancelled", period=THIS_WEEK, compare_to=LAST_WEEK
+    )
+    assert [result.count for result in report.results] == [0, 1]
+    assert report.count_difference == -1
+    assert [result.by_status for result in report.results] == [None, None]  # one status: no list of statuses
+
+
+def test_status_filter_also_works_in_a_split(sign_up_owner):
+    _, business_id, service_id = make_shop(sign_up_owner)
+    book(business_id, service_id, MON_10, "confirmed")
+    book(business_id, service_id, MON_10 + 2 * HOUR, "cancelled")
+    result = _one(business_id, topic="bookings_by_status", status="cancelled", split_by="service")
+    assert [(line.label, line.count, line.by_status) for line in result.lines] == [("Fan repair", 1, None)]
+
+
 def test_sunday_2330_in_india_is_last_week(sign_up_owner):
     # 23:30 on Sunday 29 Nov: half an hour before "now".
     _, business_id, service_id = make_shop(sign_up_owner)
