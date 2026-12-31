@@ -108,12 +108,31 @@ def test_images_carry_the_commit_version():
     assert "sevadesk-worker" not in _text()
 
 
-# Behaviour: CI runs the tenant-isolation suite (FR-11) as its own named step, before the full run.
-def test_ci_runs_the_isolation_suite():
+# Behaviour: CI runs the tenant-isolation suite (FR-11) once, as its own named step. The next step runs
+# every OTHER backend test, so no test is lost and none runs twice. The first step only records its
+# coverage; the second step adds to it and checks the 80 percent minimum for both.
+def test_ci_runs_the_isolation_suite_once():
     test = _job_block("test")
-    assert "Tenant isolation suite (FR-11)" in test
-    assert "uv run pytest -m isolation" in test
-    assert test.index("Tenant isolation suite (FR-11)") < test.index("Backend tests (coverage gate)")
+    isolation = "        run: uv run pytest -m isolation --cov --cov-report= --cov-fail-under=0\n"
+    the_rest = '        run: uv run pytest -m "not isolation" --cov --cov-append\n'
+    assert test.count("run: uv run pytest") == 2
+    assert test.index("Tenant isolation suite (FR-11)") < test.index(isolation)
+    assert test.index(isolation) < test.index("Backend tests (coverage gate)") < test.index(the_rest)
+
+
+# Regression (2026-12-30, the run on PR #149): a slow Ubuntu server gave the browsers' Linux libraries
+# at a crawl for 29 minutes, until the whole job was cancelled. Now each install has its own limit and
+# one retry, and the limits together stay under the job's 30 minutes.
+def test_e2e_browser_install_has_a_time_limit_and_one_retry():
+    e2e = _job_block("e2e")
+    libraries = re.findall(
+        r'sudo env "PATH=\$PATH" timeout --kill-after=10 (\d+)m npx playwright install-deps chromium webkit firefox',
+        e2e,
+    )
+    browsers = re.findall(r"timeout --kill-after=10 (\d+)m npx playwright install chromium webkit firefox", e2e)
+    assert libraries == ["5", "10"]
+    assert browsers == ["3", "3"]
+    assert e2e.count("npx playwright install") == 4  # no install without a limit
 
 
 # Behaviour: CI builds the frontend, then fails if the Chat Page first load is over 200 KB (NFR-6).

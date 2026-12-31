@@ -125,12 +125,14 @@ jobs:
       # Testcontainers starts Postgres and Valkey using the runner's Docker.
       # Its own step, so a cross-Business leak shows by name in the log (FR-11).
       # The main branch requires this job, so a failure here blocks the merge.
+      # It saves its coverage but does not check the minimum: the next step does that for both.
       - name: Tenant isolation suite (FR-11)
         working-directory: backend
-        run: uv run pytest -m isolation
+        run: uv run pytest -m isolation --cov --cov-report= --cov-fail-under=0
+      # Every other backend test. The isolation tests already ran above, so they do not run again.
       - name: Backend tests (coverage gate)
         working-directory: backend
-        run: uv run pytest --cov
+        run: uv run pytest -m "not isolation" --cov --cov-append
       - name: Evals tests (coverage gate)
         run: uv run --project backend pytest evals/tests --cov --cov-config=evals/.coveragerc
       - name: Frontend tests
@@ -218,10 +220,19 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
-      # --with-deps also installs the Linux libraries the browsers need.
+      # Both installs normally take under a minute, but the Ubuntu server is sometimes very slow. So each
+      # try has a time limit, and there is one retry (it keeps the packages that already arrived).
+      # "timeout" runs as root here, so it can also stop the root program (apt) that does the install.
+      - name: Install the Linux libraries the browsers need
+        working-directory: frontend
+        run: |
+          sudo env "PATH=$PATH" timeout --kill-after=10 5m npx playwright install-deps chromium webkit firefox ||
+          sudo env "PATH=$PATH" timeout --kill-after=10 10m npx playwright install-deps chromium webkit firefox
       - name: Install the three browsers
         working-directory: frontend
-        run: npx playwright install --with-deps chromium webkit firefox
+        run: |
+          timeout --kill-after=10 3m npx playwright install chromium webkit firefox ||
+          timeout --kill-after=10 3m npx playwright install chromium webkit firefox
       # The E2E override serves https://localhost and forces FakeAI (infra/compose/docker-compose.e2e.yml).
       - name: Start the stack
         working-directory: infra/compose

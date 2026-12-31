@@ -37,7 +37,7 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-# The tenant-isolation suite (FR-11). CI runs it as its own step: pytest -m isolation.
+# The tenant-isolation suite (FR-11). CI runs it as its own step (pytest -m isolation), then the rest.
 markers = ["isolation: tenant-isolation suite (FR-11)"]
 # A typo in a marker name is an error, not a silent "0 tests".
 addopts = "--strict-markers"
