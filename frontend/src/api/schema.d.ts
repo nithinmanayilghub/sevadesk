@@ -1468,7 +1468,7 @@ export interface components {
          *     A later action with no FR-10 row (e.g. delete a Customer) adds its own member.
          * @enum {string}
          */
-        Permission: "manage_setup" | "use_inbox_and_bookings" | "see_own_bookings" | "update_own_jobs" | "see_dashboard" | "manage_customer_data";
+        Permission: "manage_setup" | "use_inbox_and_bookings" | "see_own_bookings" | "update_own_jobs" | "see_dashboard" | "manage_customer_data" | "ask_about_business";
         /**
          * PhoneBookingIn
          * @description A Booking for a Customer who phoned (FR-27). Personal data: never logged (AD-13).

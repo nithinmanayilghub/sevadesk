@@ -208,9 +208,14 @@ class ConversationRepository(TenantRepository[Conversation]):
         """This Business's Conversations with these ids (Story 8.1). Others are left out."""
         return list(self.session.scalars(self._select().where(Conversation.id.in_(ids))))
 
-    def count_created_between(self, start: datetime, end: datetime) -> int:
-        """How many Conversations were STARTED in [start, end) (Story 8.1: chats this week)."""
-        query = self._select().where(Conversation.created_at >= start, Conversation.created_at < end)
+    def count_created_between(self, start: datetime | None, end: datetime | None) -> int:
+        """How many Conversations were STARTED in [start, end) (Story 8.1: chats this week).
+        None = no limit on that side (story 10.1: all time)."""
+        query = self._select()
+        if start is not None:
+            query = query.where(Conversation.created_at >= start)
+        if end is not None:
+            query = query.where(Conversation.created_at < end)
         return self.session.scalar(query.with_only_columns(func.count(), maintain_column_froms=True))
 
     def count_needs_human(self) -> int:

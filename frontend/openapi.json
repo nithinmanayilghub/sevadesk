@@ -5442,7 +5442,8 @@
           "see_own_bookings",
           "update_own_jobs",
           "see_dashboard",
-          "manage_customer_data"
+          "manage_customer_data",
+          "ask_about_business"
         ],
         "title": "Permission",
         "description": "One member per row of the FR-10 table. permissions.py says which Roles may do each.\n\nA later action with no FR-10 row (e.g. delete a Customer) adds its own member."

@@ -545,9 +545,9 @@ def handoff_rows(session: Session, actor: Actor) -> list[InboxRow]:
     return [_row(conversation, newest, badges.get(conversation.id)) for conversation, newest in rows]
 
 
-def count_new_conversations(session: Session, actor: Actor, start: datetime, end: datetime) -> int:
-    """How many Conversations started in [start, end). The caller works out the window on the
-    Business clock."""
+def count_new_conversations(session: Session, actor: Actor, start: datetime | None, end: datetime | None) -> int:
+    """How many Conversations started in [start, end). None = no limit on that side. The caller
+    works out the window on the Business clock."""
     accounts_service.require_roles(actor, Permission.SEE_DASHBOARD)
     return ConversationRepository(session).count_created_between(start, end)
 
