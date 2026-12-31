@@ -8,6 +8,7 @@
 # Langfuse as dicts (agent/llm_trace.py), so an argument named like "address" or "phone" is
 # hidden whole by the key rule below. A name stays visible (NFR-8 allows it).
 import re
+import unicodedata
 
 PHONE_PLACEHOLDER = "[PHONE]"
 FIELD_PLACEHOLDER = "[MASKED]"
@@ -47,3 +48,44 @@ def mask(value: object, key: str | None = None) -> object:
         return type(value)(mask(item, key=key) for item in value)
     # Numbers, None, booleans, and other types are returned unchanged.
     return value
+
+
+# ---------------------------------------------------------------- hide_phones (story 10.1, FR-37)
+# For the Owner's question, before the AI sees it. It differs from mask() in two ways: the last 4
+# digits stay, and it hides more ways to write a number. mask() must leave an ID in a log alone;
+# here a phone number that slips through is worse than a hidden ID.
+#
+# What may stand between two digits of one number: a space (also an invisible one, U+200B to
+# U+200F), brackets, and dashes and dots of any kind (U+2010 to U+2015 are the long dashes).
+_GAP = r"[\s().,_/\-\u200b-\u200f\u2010-\u2015]"
+_DIGIT_RUN = re.compile(rf"\+?\d(?:{_GAP}{{0,3}}\d)*")
+_DAY, _MONTH = r"(?:0?[1-9]|[12]\d|3[01])", r"(?:0?[1-9]|1[0-2])"
+# A real date: 1-11-2026 or 2026-11-01, with the same sign (- . /) twice.
+_LONG_DATE = re.compile(rf"(?<!\d)(?:{_DAY}([-./]){_MONTH}\1(?:19|20)\d\d|(?:19|20)\d\d([-./]){_MONTH}\2{_DAY})(?!\d)")
+# 1/11/26 is too short to be sure. It is a date only when the whole run is one or two of them.
+_SHORT_DATE = rf"{_DAY}[-./]{_MONTH}[-./]\d\d"
+_SHORT_DATES = re.compile(rf"{_SHORT_DATE}(?:{_GAP}{{1,3}}{_SHORT_DATE})?")
+_MIN_PHONE_DIGITS = 10
+
+
+def hide_phones(text: str) -> str:
+    """Each phone number in the text becomes "******3210": only the last 4 digits stay."""
+    # Every script's digits as 0-9, one for one, so a position is the same in both texts.
+    plain = "".join(str(unicodedata.decimal(char, char)) for char in text)
+    parts: list[str] = []
+    done = 0  # text before this position is already in parts
+    for run in _DIGIT_RUN.finditer(plain):
+        if _SHORT_DATES.fullmatch(run.group()):
+            continue
+        # The pieces of the run between its real dates.
+        dates = [date.span() for date in _LONG_DATE.finditer(plain, run.start(), run.end())]
+        starts = [run.start(), *(end for _, end in dates)]
+        ends = [*(start for start, _ in dates), run.end()]
+        for start, end in zip(starts, ends, strict=True):
+            digits = [i for i in range(start, end) if plain[i].isdecimal()]
+            if len(digits) < _MIN_PHONE_DIGITS:
+                continue
+            last_four = "".join(text[i] for i in digits[-4:])
+            parts += [text[done : digits[0]], "******", last_four]
+            done = digits[-1] + 1
+    return "".join(parts) + text[done:]
