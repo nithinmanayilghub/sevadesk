@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -600,7 +601,31 @@ def check_get_dashboard(owners: TwoOwners) -> None:
     assert [row["conversation_id"] for row in b["handoffs"]] == [conversation_id]
 
 
+def check_ask_question(owners: TwoOwners) -> None:
+    # B has a finished job, A has none. A's answer finds nothing; an AI that picks B's Service for
+    # A's question gives "cannot answer". B's own answer finds the job: so A's is filtered, not broken.
+    from tests.integration.booking_helpers import MON_10, book  # noqa: PLC0415 - it imports this file
+
+    from app.modules.agent.adapters.fake import FakeAI  # noqa: PLC0415 - only this check needs it
+    from app.modules.agent.ai import ToolCall  # noqa: PLC0415
+
+    b_service = owners.b.post("/api/v1/services", json=SERVICE).json()["service_id"]
+    book(owners.b_business_id, uuid.UUID(b_service), MON_10, "completed")
+
+    def ask(client: TestClient, **request) -> dict:
+        ai = FakeAI(script=[ToolCall("1", "make_report", {"topic": "completed_jobs"} | request)])
+        with patch("app.modules.assistant.service.get_ai", return_value=ai):
+            response = client.post("/api/v1/assistant/questions", json={"question": "How many jobs?"})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    assert ask(owners.a)["text"] == "Nothing found for this period."
+    assert ask(owners.a, service_id=b_service)["answered"] is False
+    assert ask(owners.b, service_id=b_service)["text"].startswith("Finished jobs: 1.")
+
+
 ISOLATION_CHECKS: dict[tuple[str, str], Callable[[TwoOwners], None]] = {
+    ("POST", "/api/v1/assistant/questions"): check_ask_question,
     ("GET", "/api/v1/me"): check_me,
     ("PUT", "/api/v1/me/theme"): check_theme,
     ("POST", "/api/v1/logout"): check_logout,

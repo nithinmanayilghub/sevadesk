@@ -19,8 +19,9 @@ class Settings(BaseSettings):
     # How many proxies stand in front of the backend (story 8.5). Each one appends an IP to
     # X-Forwarded-For. 1 = Caddy (local, demo). 2 = CloudFront + ALB (AWS). core/client_ip.py.
     trusted_proxy_hops: PositiveInt = 1
-    # The AI (story 6.1, AD-11): which adapter and the exact model id (AR-24). Only the worker
-    # needs them; it checks them at start (agent.ai.get_ai), so the API runs without them.
+    # The AI (story 6.1, AD-11): which adapter and the exact model id (AR-24). The worker
+    # needs them and checks them at start (agent.ai.get_ai). The API uses them for the Owner
+    # Assistant (story 10.1); without them only that page says "try again later".
     ai_provider: Literal["claude", "openai", "groq", "fake"] | None = None
     ai_model: str | None = None
     # OpenAI key: the demo's AI. Groq key: local/dev only. SecretStr: never shown in a log or an
@@ -29,7 +30,7 @@ class Settings(BaseSettings):
     # (Claude's key, ANTHROPIC_API_KEY, is read by the anthropic SDK itself.)
     groq_api_key: SecretStr | None = None
     # Langfuse records each AI call (story 6.3). Off unless BOTH keys are set (a missing or blank key = off);
-    # replies still work. Only the worker uses these.
+    # replies still work. The worker and the API (story 10.1) use these.
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
     langfuse_base_url: str | None = None  # None = Langfuse Cloud's default address

@@ -25,6 +25,9 @@ class GroqAI:
         self.max_output_tokens = AI_MAX_TOKENS["groq"]
         self.temperature = temperature_for(model_id)
         api_key = settings.groq_api_key.get_secret_value() if settings.groq_api_key else None
+        # Without this check the openai SDK would take OPENAI_API_KEY and send it to Groq.
+        if client is None and not api_key:
+            raise AIConfigError("Set GROQ_API_KEY for AI_PROVIDER=groq.")
         # No auto-retry (AR-12). The time limit is set per call, in reply().
         self.client = client or openai.OpenAI(api_key=api_key, base_url=GROQ_BASE_URL, max_retries=0)
 

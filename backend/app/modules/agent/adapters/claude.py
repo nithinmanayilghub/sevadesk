@@ -17,6 +17,7 @@ import anthropic
 from app.modules.agent.ai import (
     AI_MAX_TOKENS,
     CONNECT_SECONDS,
+    AIConfigError,
     AIFailed,
     AIReply,
     ToolCall,
@@ -37,6 +38,8 @@ class ClaudeAI:
         # max_retries=0: no auto-retry (AR-12); a retry would eat the reply's time budget.
         # The time limit is set per call, in reply().
         self.client = client or anthropic.Anthropic(max_retries=0)
+        if client is None and not self.client.api_key:  # missing or blank: say so now
+            raise AIConfigError("Set ANTHROPIC_API_KEY for AI_PROVIDER=claude.")
 
     def reply(
         self,
