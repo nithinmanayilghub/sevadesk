@@ -40,7 +40,7 @@ from app.modules.agent.metered import NoAIReply
 from app.modules.assistant import service as assistant_service
 from app.modules.assistant.request import DateRange, Split, Topic
 from app.modules.assistant.service import Worked
-from app.modules.assistant.understand import ASK_PROMPT
+from app.modules.assistant.understand import ASK_PROMPT, Refusal
 from app.modules.bookings.models import Booking
 from app.modules.bookings.schemas import BookingState
 from app.modules.business import service as business_service
@@ -231,8 +231,8 @@ def ask(shop: Shop, question: str, ai: AIModel) -> Answer | None:
     raise AssertionError("the last try returns or raises")
 
 
-def _answer(shop: Shop, worked: Worked | None) -> Answer | None:
-    if worked is None:
+def _answer(shop: Shop, worked: Worked | Refusal) -> Answer | None:
+    if not isinstance(worked, Worked):  # a refusal: the expected answer is then None
         return None
     report = worked.report
     first = report.results[0]

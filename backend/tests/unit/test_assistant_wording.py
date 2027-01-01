@@ -6,7 +6,7 @@ import pytest
 
 from app.modules.assistant.report import Line, PeriodResult, Report
 from app.modules.assistant.request import DateRange, Period, ReportRequest
-from app.modules.assistant.wording import cannot_answer, language_of, write_answer
+from app.modules.assistant.wording import language_of, refuse, write_answer
 
 WEEK = DateRange(date(2026, 11, 30), date(2026, 12, 6))
 LAST_WEEK = DateRange(date(2026, 11, 23), date(2026, 11, 29))
@@ -215,8 +215,15 @@ def test_one_status_is_named_in_every_line():
 
 
 def test_cannot_answer_has_no_number():
-    answer = cannot_answer("en")
+    answer = refuse("cannot_answer", "en")
     assert answer.answered is False
     assert answer.text == "I can't answer that question. Try one of these:"
     assert (answer.counted, answer.parts, answer.note) == (None, [], None)
-    assert cannot_answer("hi").text == "इस सवाल का जवाब नहीं मिल सकता। इनमें से कोई पूछें:"
+    assert refuse("cannot_answer", "hi").text == "इस सवाल का जवाब नहीं मिल सकता। इनमें से कोई पूछें:"
+
+
+def test_a_follow_up_with_nothing_before_it_asks_for_the_full_question():
+    answer = refuse("needs_full_question", "en")
+    assert answer.answered is False
+    assert answer.text == "Please ask the full question. For example:"
+    assert refuse("needs_full_question", "hi").text == "कृपया पूरा सवाल पूछें। जैसे:"

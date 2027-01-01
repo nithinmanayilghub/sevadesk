@@ -4,20 +4,22 @@ import uuid
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from tests.integration.booking_helpers import HOUR, MON_10, NOW, book, fixed_clock, make_shop, owner_actor
 from tests.integration.conftest import membership_of
-from tests.integration.test_assistant_api import TwoStepAI, _ask, use_ai
+from tests.integration.test_assistant_api import RecordingAI, TwoStepAI, _ask, use_ai
 from tests.integration.test_booking_requests import sql
 
 from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
+from app.modules.accounts.models import Membership
 from app.modules.agent.adapters.fake import FakeAI
 from app.modules.agent.ai import AIFailed
 from app.modules.assistant import service
 from app.modules.assistant.models import SavedAnswer
 from app.modules.assistant.repository import MAX_SAVED, SavedAnswerRepository
+from app.modules.business import service as business_service
 
 pytestmark = pytest.mark.usefixtures("fixed_clock")
 __all__ = ["fixed_clock", "use_ai"]  # imported so pytest can find the fixtures by name
@@ -126,3 +128,56 @@ def test_newest_of_a_member_starts_at_the_given_moment(sign_up_owner):
         assert answers.newest_of(me, asked_at).question == "old 1"
         assert answers.newest_of(me, asked_at + timedelta(seconds=1)) is None
         assert answers.newest_of(uuid.uuid7(), asked_at) is None  # another member asked nothing
+
+
+FULL_QUESTION = "Please ask the full question. For example:"
+
+
+def test_follow_up_gets_only_the_newest_question_of_today(sign_up_owner, use_ai, monkeypatch):
+    owner, business_id, _ = make_shop(sign_up_owner)
+    use_ai(TwoStepAI(topic="new_conversations"))
+    _ask(owner, "zebra question")
+    monkeypatch.setattr(business_service, "_now", lambda: NOW + HOUR)
+    use_ai(TwoStepAI(topic="completed_jobs", period={"kind": "last_week"}))
+    _ask(owner, "Did 98765 43210 get a job?")
+    ai = RecordingAI(follow_up=True, topic="completed_jobs", period={"kind": "last_month"})
+    use_ai(ai)
+
+    assert _ask(owner, "And last month?").json()["answered"] is True
+
+    assert "Did ******3210 get a job?" in ai.sent and '"kind":"last_week"' in ai.sent
+    assert "zebra" not in ai.sent and "98765" not in ai.sent
+    # The follow-up is saved as a full request, so the next follow-up can start from it.
+    assert [row.request for row in _saved(business_id) if row.question == "And last month?"] == [
+        {"topic": "completed_jobs", "period": {"kind": "last_month"}}
+    ]
+
+
+def test_yesterday_just_before_midnight_is_not_used(sign_up_owner, use_ai, monkeypatch):
+    owner, business_id, _ = make_shop(sign_up_owner)
+    _save(business_id, question="zebra")  # Sunday 23:59
+    monkeypatch.setattr(business_service, "_now", lambda: NOW + timedelta(minutes=1))  # Monday 00:01
+    ai = RecordingAI(follow_up=True, topic="completed_jobs")
+    use_ai(ai)
+
+    answer = _ask(owner, "And last month?").json()
+
+    assert (answer["answered"], answer["text"]) == (False, FULL_QUESTION)
+    assert "zebra" not in ai.sent
+    assert len(_saved(business_id)) == 1  # nothing new is saved
+
+
+def test_another_owners_question_is_not_used(sign_up_owner, invite_member, use_ai):
+    owner, business_id, _ = make_shop(sign_up_owner)
+    use_ai(TwoStepAI(topic="completed_jobs"))
+    _ask(owner, "zebra question")
+    # An invite cannot make an Owner, so the Role is written straight into the table.
+    second = invite_member(owner, ["staff"])
+    with Session(get_engine()) as session, session.begin():
+        session.execute(update(Membership).where(Membership.id == second.membership_id).values(roles=["owner"]))
+    ai = RecordingAI(follow_up=True, topic="completed_jobs")
+    use_ai(ai)
+
+    assert _ask(second.client, "And last month?").json()["text"] == FULL_QUESTION
+    assert "zebra" not in ai.sent
+    assert len(_saved(business_id)) == 1

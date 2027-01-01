@@ -3,7 +3,8 @@
 #
 #   1. Role check, then the rate limit (a question costs money).
 #   2. Hide phone numbers in the question.
-#   3. Short transaction 1: read the Service names and the Business clock. Close it.
+#   3. Short transaction 1: read the Service names, the Business clock, and this Owner's newest
+#      question of today (a follow-up such as "And last month?" needs it). Close it.
 #   4. The AI fills in the report request (understand.py). No transaction is open here (AR-4).
 #   5. Short transaction 2: code calculates every number (report.py).
 #   6. Code writes the plain answer (wording.py).
@@ -34,10 +35,12 @@ from app.modules.assistant.in_words import WordsOutcome, in_words
 from app.modules.assistant.models import SavedAnswer
 from app.modules.assistant.report import Report, UnknownService, calculate
 from app.modules.assistant.repository import SavedAnswerRepository
+from app.modules.assistant.request import ReportRequest
 from app.modules.assistant.schemas import AnswerOut
-from app.modules.assistant.understand import understand
-from app.modules.assistant.wording import cannot_answer, language_of, write_answer
+from app.modules.assistant.understand import PreviousQuestion, Refusal, understand
+from app.modules.assistant.wording import language_of, refuse, write_answer
 from app.modules.business import service as business_service
+from app.modules.business.schemas import BusinessClock
 
 logger = logging.getLogger(__name__)
 
@@ -89,15 +92,15 @@ def ask(actor: Actor, question: str) -> AnswerOut:
     except AIConfigError:
         _log("ai_not_configured")
         raise AssistantUnavailable from None
-    if worked is None:
-        _log("cannot_answer")
-        return cannot_answer(language_of(question))
+    if not isinstance(worked, Worked):
+        _log(worked)
+        return refuse(worked, language_of(question))
     _log("answered", worked)
     return worked.answer
 
 
-def work_out(actor: Actor, safe_question: str, ai: AIModel) -> Worked | None:
-    """The saved answer to a question with its phone numbers hidden. None = we cannot answer it.
+def work_out(actor: Actor, safe_question: str, ai: AIModel) -> Worked | Refusal:
+    """The saved answer to a question with its phone numbers hidden, or why there is none.
     The evals call this too, so they test what the Owner gets.
 
     Raises NoAIReply when the AI cannot read the question. When it cannot write the words, the
@@ -108,15 +111,16 @@ def work_out(actor: Actor, safe_question: str, ai: AIModel) -> Worked | None:
             services = business_service.list_services(session, actor).services
             # Read once: "today" is the same day for the AI and for the numbers, also at midnight.
             clock = business_service.business_clock(session)
+            previous = _question_before(session, actor, clock)
         # The connection is back in the pool: a slow AI cannot use up the database's connections.
-        request = understand(ai, actor.business_id, safe_question, services, clock.today, deadline)
-        if request is None:
-            return None
+        request = understand(ai, actor.business_id, safe_question, services, clock.today, deadline, previous)
+        if not isinstance(request, ReportRequest):
+            return request
         with Session(get_engine()) as session, session.begin():
             try:
                 report = calculate(session, actor, request, clock)
             except UnknownService:  # the AI made up an id, or it is another Business's Service
-                return None
+                return "cannot_answer"
         language = language_of(safe_question)
         words_deadline = time.monotonic() + WORDS_DEADLINE_SECONDS
         words, outcome = in_words(ai, actor.business_id, safe_question, report, language, words_deadline)
@@ -124,6 +128,14 @@ def work_out(actor: Actor, safe_question: str, ai: AIModel) -> Worked | None:
         with Session(get_engine()) as session, session.begin():
             saved_id = _save(session, actor, clock.now, safe_question, report, answer)
         return Worked(answer, report, outcome, saved_id)
+
+
+def _question_before(session: Session, actor: Actor, clock: BusinessClock) -> PreviousQuestion | None:
+    """This member's newest answered question of today. Yesterday's is too old to be "the one before"."""
+    row = SavedAnswerRepository(session).newest_of(actor.membership_id, clock.midnight(clock.today))
+    if row is None:
+        return None
+    return PreviousQuestion(row.question, ReportRequest.model_validate(row.request))
 
 
 def _save(
