@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 11-02-2026 11:54
-last_updated: 12-30-2026 12:00
+last_updated: 01-01-2027 12:00
 project: Seva Desk
 project_key: NOKEY
 tracking_system: file-system
@@ -115,7 +115,7 @@ development_status:
 
   # P2, second part (PRD 7.2)
   epic-10: in-progress
-  10-1-an-owner-asks-a-question-and-gets-exact-numbers: in-progress
+  10-1-an-owner-asks-a-question-and-gets-exact-numbers: done
   10-2-answers-in-words-saved-with-follow-ups: backlog
   10-3-ask-about-one-customer: backlog
   epic-10-retrospective: optional
