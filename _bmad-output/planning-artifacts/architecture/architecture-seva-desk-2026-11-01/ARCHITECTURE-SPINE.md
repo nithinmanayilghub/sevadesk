@@ -27,11 +27,12 @@ companions: []
 | --- | --- | --- |
 | `core` | no business tables — DB session + unit of work, tenant context, tenant-scoped base repository, Actor, settings, telemetry + PII masking, rate limiting, error envelope, job names + enqueue helper | all modules |
 | `accounts` | users, memberships (roles), sessions, invites | all (who is asking) |
-| `business` | businesses, services + prices, working hours, chat slug | agent, bookings, inbox |
-| `inbox` | customers, visitor tokens, conversations (+ state, seq), messages; **channel port** (webchat adapter) | agent, dashboard |
-| `agent` | no tables — prompts, tool registry, turn (act then speak), step engine, context builder, post-check, daily cap and monthly budget; **AI port** (Claude, OpenAI, Groq, Fake adapters) | worker |
-| `bookings` | bookings (+ state, `expires_at`, technician), price quotes, capacity lock, slot math, expiry | agent, inbox, dashboard |
+| `business` | businesses, services + prices, working hours, chat slug | agent, assistant, bookings, inbox |
+| `inbox` | customers, visitor tokens, conversations (+ state, seq), messages; **channel port** (webchat adapter) | agent, assistant, dashboard |
+| `agent` | no tables — prompts, tool registry, turn (act then speak), step engine, context builder, post-check, daily cap and monthly budget; **AI port** (Claude, OpenAI, Groq, Fake adapters) | worker; assistant (only the AI port, `metered.py`, and the `Prompt` class; an import-linter contract checks it) |
+| `bookings` | bookings (+ state, `expires_at`, technician), price quotes, capacity lock, slot math, expiry | agent, assistant, inbox, dashboard |
 | `dashboard` | no tables | — |
+| `assistant` | no tables — the Owner's questions (FR-35 to FR-37): the AI fills in a report request, code checks it, counts and writes the answer | — |
 | `demo` | seed + reset command only | — |
 
 ```mermaid
@@ -150,12 +151,14 @@ flowchart TD
 - **Binds:** NFR-4, NFR-7
 - **Prevents:** untracked cost; evals unable to compare prompt versions.
 - **Rule:** Prompts are versioned files in `agent/prompts/` with a version id. Each AI call records prompt version, model, tokens, cost, and latency in Langfuse, linked to the OTel trace. Before each call the worker runs an atomic `INCR` on the per-Business per-day Redis counter, then compares; over the cap → Handoff. (Never read-then-call.) A global monthly budget (Redis `spend:global:<YYYY-MM>`, micro-dollars, UTC month) is reserved before each call and settled after it from real token usage; 80 % → one warning log line and a Grafana alert; 100 % → Handoff (`monthly_budget`). A paid model with no price refuses to start. Each turn writes one "agent turn finished" log line, with no text (Stories 6.10, 6.11).
+- **Refined 2026-12-31 (Story 10.1):** the API process also calls the AI, for one case: an Owner's question (`assistant`). It uses the same metered call, so the daily cap and the monthly budget count it too. Over a limit there is no Handoff: the Owner gets one fixed message (HTTP 503). No transaction is open during the call. The prompt is in `assistant/prompts/`. Every number comes from code, never from the AI.
 
 ### AD-13 — Personal data is masked at one point and deleted by owners
 
 - **Binds:** NFR-8
 - **Prevents:** phone numbers or addresses in logs; partial deletes.
 - **Rule:** One masking function in `core` is applied to logs, traces, and Langfuse payloads. "Delete Customer" is orchestrated by `inbox` in one transaction: first `bookings.delete_for_customer`, then its own rows.
+  - **Refined (Story 10.1):** `core/masking.py` has a second function, `hide_phones`, for another job: the Owner's question before the AI sees it. It keeps the last 4 digits and hides more formats than `mask`. Do not merge them.
   - **Exception (Story 6.5):** `price_quotes` (owned by `bookings`) is deleted by the database, through `ON DELETE CASCADE` on its link to `conversations`. A quote means nothing without its chat, and `bookings` does not know which chats a Customer has. No code outside `bookings` writes the table; the cascade only removes rows whose chat is gone.
 
 ### AD-14 — The OpenAPI schema is the only API contract
@@ -170,6 +173,7 @@ flowchart TD
 - **Prevents:** nested commits; locks held during AI calls; jobs that run before their data exists; lock-order deadlocks.
 - **Rule:** The entry point (router dependency, job handler, CLI command) opens and commits the one DB transaction; services never commit. No AI call and no job enqueue while a transaction is open; enqueue after commit. The capacity lock (AD-9) is always the first lock taken.
 - **Agent jobs** cannot hold one transaction across AI calls. They run one short transaction per tool call, plus one for the final save. Every write tool is idempotent (calling it twice has the effect of calling it once). If the final reply fails after a tool committed, the Booking stays and the poll snapshot shows it.
+- **Owner questions (Story 10.1)** have the same reason: `assistant.service.work_out` opens two short transactions, one before the AI call and one after it. Both only read.
 - **Lock order across modules:** in any flow where `inbox` calls `bookings` (phone-in booking, Customer delete), `inbox` calls `bookings` before it writes its own rows. Each such flow has one integration test.
 
 ### AD-16 — Public chat identity is a server-side visitor token
@@ -184,6 +188,7 @@ flowchart TD
 - **Prevents:** evals that test a different path than production; flaky or costly CI.
 - **Rule:** Evals run the real agent loop against a seeded Testcontainers DB. The smoke set runs on every PR with OpenAI `gpt-6-luna` (decision 2026-12-14, Story 7.2; was Claude's cheap model); the full set runs nightly or on demand. A baseline score file lives in the repo. Gates: any invented Price or Slot, or any Booking Request without an accepted Price, blocks the merge (hard zero, SM-3); other metrics block only when they drop more than a fixed tolerance below baseline. Evals run at temperature 0 (checked per model in Story 7.2: `ai.ZERO_TEMPERATURE_MODELS`; models that think first refuse it), and smoke cases run twice. CI gates on code checks only. LLM judge metrics (tone, relevancy, role adherence, knowledge retention) run with DeepEval, locally only, telemetry off, judge through our AI adapter, at most `EVAL_BUDGET_USD` 0.50 per run (decided 2026-12-06). The OpenAI key is never exposed to fork PRs.
 - **Set in Story 7.4 (2026-12-15):** tolerance `evals/scoring.TOLERANCE = 0.05` (one smoke run of 20; it was 0.15 from 2026-12-16 after measured noise of 0.50–0.75 on unchanged code, and went back to 0.05 on 2026-12-21 when issue #114 fixed the named-Service bug with `reply.v8`); an `error` case is played once more. Smoke set = the 10 ids in `evals/datasets/smoke.json`, each played twice, compared with `evals/golden_smoke_baseline.json`; it runs on same-repo PRs only (fork PRs and pushes to main skip it with a warning). Full set: `.github/workflows/eval-full.yml`, nightly 21:17 UTC and `workflow_dispatch`. A missing baseline file is bad input (exit 2). DeepEval 4.3.7 is NOT in `uv.lock` (it pins older click and rich): judge runs add it with `uv run --with`, `pytest -p no:deepeval -m eval`; `judge.AdapterJudge` wraps our AI port; `EVAL_BUDGET_USD` counts the Agent's and the judge's calls.
+- **Added in Story 10.1:** `evals/assistant_eval.py` asks the Owner Assistant 15 questions on every same-repo PR. No score and no baseline: one wrong answer blocks the merge.
 
 ### Dependency direction
 
@@ -192,6 +197,7 @@ flowchart LR
   worker[worker.py - only composition root for jobs] --> agent & bookings
   dashboard --> bookings & inbox & business
   agent --> bookings & inbox & business
+  assistant --> agent & bookings & inbox & business & accounts
   inbox --> bookings
   inbox --> business & accounts
   bookings --> business & accounts
@@ -202,6 +208,7 @@ flowchart LR
   bookings --> core
   agent --> core
   dashboard --> core
+  assistant --> core
   demo -.seeds via front doors.-> accounts & business & inbox & bookings
 ```
 
@@ -270,7 +277,7 @@ seva-desk/
       worker.py            # SAQ worker: agent_reply, expire sweep (fan-out), demo reset
       core/                # db + unit of work, tenant context, base repo, actor, settings, telemetry, masking, jobs, errors
       modules/
-        accounts/ business/ inbox/ agent/ bookings/ dashboard/ demo/
+        accounts/ business/ inbox/ agent/ bookings/ dashboard/ assistant/ demo/
     migrations/            # Alembic
     tests/                 # unit, integration, isolation
   frontend/                # Next.js; src/api/ holds the generated client + poll hook
@@ -348,6 +355,7 @@ erDiagram
 | FR-28 dashboard | `dashboard` | AD-2 |
 | FR-29 demo mode | `demo` | AD-2, AD-3 |
 | FR-30 golden dataset | `evals/` | AD-17 |
+| FR-35–FR-37 Owner Assistant | `assistant`, `agent` (AI port), `evals/` | AD-2, AD-4, AD-12, AD-13 |
 | FR-31 landing page | `frontend/` | AD-6, AD-14 |
 | NFR-3 response time | worker, poll hook | AD-7 |
 | NFR-5 security | `core`, `accounts`, `inbox` | AD-3, AD-5, AD-6, AD-16 |

@@ -5,6 +5,7 @@ from pathlib import Path
 # backend/tests/unit/<this file> -> parents[3] is the repo root.
 DEMO_DIR = Path(__file__).resolve().parents[3] / "infra" / "demo"
 COMPOSE = DEMO_DIR / "docker-compose.yml"
+E2E_COMPOSE = DEMO_DIR.parent / "compose" / "docker-compose.e2e.yml"
 SECRET_KEYS = (
     "DEMO_DOMAIN",
     "DATABASE_URL",
@@ -89,9 +90,14 @@ def test_demo_secrets_are_not_committed():
     assert not (DEMO_DIR / ".env").exists()
 
 
-# Behaviour (story 6.3): the demo Agent runs a real AI, now that the daily cap exists.
-def test_demo_worker_runs_openai():
-    block = _service_block("worker")
+# Behaviour (stories 6.3, 10.1): the demo's Agent (worker) and Owner Assistant (API) run a real AI,
+# with the same caps. Both get it from the shared block.
+def test_demo_api_and_worker_run_openai():
+    block = _anchor_block("x-backend")
+    for name in ("backend", "worker"):
+        service = _service_block(name)
+        assert "<<: *backend" in service
+        assert "environment:" not in service  # its own block would replace the shared one
     # Decision 2026-12-04: the demo runs OpenAI (paid; does not train on API data).
     assert "AI_PROVIDER: openai" in block
     # Regression: Groq retired llama-3.3-70b-versatile on 2026-08-16 and every demo call failed
@@ -106,8 +112,8 @@ def test_demo_worker_runs_openai():
 
 # Behaviour (story 6.3): without its AI and Langfuse keys the demo refuses to start, instead of
 # failing on every Customer Message ("${VAR:?...}" stops docker compose with a message).
-def test_demo_worker_needs_its_keys():
-    block = _service_block("worker")
+def test_demo_needs_its_ai_keys():
+    block = _anchor_block("x-backend")
     for key in ("OPENAI_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
         assert f"{key}: ${{{key}:?" in block, key
 
@@ -115,3 +121,14 @@ def test_demo_worker_needs_its_keys():
 # Behaviour (story 6.3): the backend knows it is the demo too, so the Chat Page can warn visitors.
 def test_demo_backend_and_worker_know_they_are_the_demo():
     assert "APP_ENV: demo" in _anchor_block("x-backend")
+
+
+# Behaviour (story 10.1): the E2E stack never uses a paid AI, also when a local .env has real keys.
+def test_e2e_backend_and_worker_never_use_a_paid_ai():
+    text = E2E_COMPOSE.read_text(encoding="utf-8")
+    shared = text.split("x-fake-ai: &fake_ai\n", 1)[1].split("\nservices:\n", 1)[0]
+    assert "AI_PROVIDER: fake" in shared
+    for key in ("GROQ_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
+        assert f'{key}: ""' in shared, key
+    for name in ("backend", "worker"):
+        assert re.search(rf"^  {name}:\n    environment: \*fake_ai$", text, re.M), name

@@ -13,6 +13,22 @@ x-backend: &backend
     OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     # Story 6.3: the backend knows it is the demo too, so the Chat Page warns visitors.
     APP_ENV: demo
+    # A real AI for the Agent (worker) and the Owner Assistant (backend, story 10.1), now that each
+    # Business has a daily AI-call cap (story 6.3, NFR-7). OpenAI (decision 2026-12-04): paid, does
+    # not train on API data; set a monthly budget in the OpenAI dashboard. gpt-6-luna: cheap and
+    # current (no announced shutdown, checked 2026-12-04).
+    # "${VAR:?...}": without the key, docker compose refuses to start (fail loud at deploy),
+    # instead of a stack that fails on every Customer Message.
+    AI_PROVIDER: openai
+    AI_MODEL: gpt-6-luna
+    OPENAI_API_KEY: ${OPENAI_API_KEY:?set in .env}
+    # Langfuse records each AI call. mask() hides phone numbers, not addresses typed as free
+    # text (backend/app/core/masking.py). The base URL may stay empty: Langfuse Cloud (EU).
+    LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?set in .env}
+    LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?set in .env}
+    LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
+    AGENT_DAILY_CAP: 200
+    AGENT_MONTHLY_BUDGET_USD: 3
 
 services:
   valkey:
@@ -46,25 +62,6 @@ services:
   worker:
     <<: *backend
     command: ["saq", "app.worker.settings"]
-    # The shared env PLUS the Agent's AI (story 6.1). "<<:" merges the anchored map; a plain
-    # environment block here would REPLACE it (YAML merges are shallow) and lose DATABASE_URL.
-    # A real AI, now that each Business has a daily AI-call cap (story 6.3, NFR-7). OpenAI
-    # (decision 2026-12-04): paid, does not train on API data; set a monthly budget in the OpenAI
-    # dashboard. gpt-6-luna: cheap and current (no announced shutdown, checked 2026-12-04).
-    # "${VAR:?...}": without the key, docker compose refuses to start (fail loud at deploy),
-    # instead of a worker that fails on every Customer Message.
-    environment:
-      <<: *backend_env
-      AI_PROVIDER: openai
-      AI_MODEL: gpt-6-luna
-      OPENAI_API_KEY: ${OPENAI_API_KEY:?set in .env}
-      # Langfuse records each AI call. mask() hides phone numbers, not addresses typed as free
-      # text (backend/app/core/masking.py). The base URL may stay empty: Langfuse Cloud (EU).
-      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?set in .env}
-      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?set in .env}
-      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
-      AGENT_DAILY_CAP: 200
-      AGENT_MONTHLY_BUDGET_USD: 3
     depends_on:
       backend:
         condition: service_healthy

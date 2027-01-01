@@ -51,6 +51,8 @@ class Permission(StrEnum):
     SEE_DASHBOARD = "see_dashboard"
     # No FR-10 row: see and delete a Customer's data (NFR-8, DPDP; story 4.5).
     MANAGE_CUSTOMER_DATA = "manage_customer_data"
+    # No FR-10 row: ask a question about the Business and get its numbers (FR-35; story 10.1).
+    ASK_ABOUT_BUSINESS = "ask_about_business"
 
 
 class LoginRequest(BaseModel):

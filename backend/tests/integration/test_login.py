@@ -59,6 +59,7 @@ def test_login_sets_a_safe_cookie(client):
             "update_own_jobs",
             "see_dashboard",
             "manage_customer_data",
+            "ask_about_business",
         ],
         "theme": "system",
     }

@@ -381,3 +381,7 @@ Plain-word meanings. Newest terms at the bottom.
 - **Stale copy** - A copy in memory that is older than the database. `session.refresh(row)` reads the row again.
 - **Notice** - A chat line that tells the Customer something but answers nothing, like "On the way: AC service." It does not count as a reply (`Message.is_notice`).
 - **Neutral line** - The words that the AI reads in place of a real chat line, with no time and no Price in them. The Customer still sees the real line.
+- **Report request** - The form the AI fills in for one Owner question: what to count, for which days, split how. Code checks the form, then counts. The AI never sees a number.
+- **Untrusted input** - Data that can be wrong or hostile, so code checks it before use. What a person types is untrusted, and so is what an AI sends back.
+- **Half-open range** - A stretch of time that includes its start but not its end: from 1 November 00:00 up to, but not at, 1 December 00:00. No moment is lost, and none counts twice.
+- **Fixed clock** - A test clock that stands still. The test always gives the same dates, so the right answer never changes.

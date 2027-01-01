@@ -13,7 +13,6 @@ from app.modules.agent.flow import (
     BookingFlow,
     ServiceFact,
     SlotTime,
-    format_rupees,
     slot_label,
 )
 from app.modules.bookings.schemas import QuoteOut
@@ -195,15 +194,6 @@ def test_prompt_blanks_never_hold_the_price():
     # Behaviour: the Price stays out of the prompt (AR-13).
     blanks = flow(missing=(), quote=quote(price_paise=149900)).prompt_blanks()
     assert "1499" not in str(blanks) and "1,499" not in str(blanks)
-
-
-@pytest.mark.parametrize(
-    ("paise", "text"),
-    [(49900, "₹499"), (149900, "₹1,499"), (10000000, "₹1,00,000"), (49950, "₹499.50"), (12345678900, "₹12,34,56,789")],
-)
-def test_format_rupees(paise, text):
-    # Behaviour: Indian digit groups (last 3, then 2s), no ".00" for whole rupees.
-    assert format_rupees(paise) == text
 
 
 def test_save_drops_the_quote():

@@ -31,10 +31,11 @@ import time
 import uuid
 from dataclasses import dataclass
 
+from app.core.text import has_devanagari
 from app.modules.agent.ai import AIModel, AIReply, ToolStep
 from app.modules.agent.context import TurnFacts, only_tapped, system_prompt
 from app.modules.agent.flow import BookingFlow, Step
-from app.modules.agent.guardrails import check_reply, has_devanagari, other_script
+from app.modules.agent.guardrails import check_reply, other_script
 from app.modules.agent.metered import NoAIReply, metered_reply
 from app.modules.agent.pricing import cost_micro_usd
 from app.modules.agent.prompts import REPLY_PROMPT, REWRITE_PROMPT, REWRITE_SCRIPT_PROMPT, Prompt

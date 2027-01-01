@@ -270,8 +270,8 @@ run "fake_needs_no_key" {
   }
 }
 
-# Interview mode: the real Agent on OpenAI. The key comes from Secrets Manager, and only the worker
-# gets it (the API never calls the AI).
+# Interview mode: the real Agent on OpenAI. The key comes from Secrets Manager. The worker
+# (the Agent) and the backend (the Owner Assistant, story 10.1) get it.
 run "openai_key_from_secret" {
   command = plan
 
@@ -301,8 +301,12 @@ run "openai_key_from_secret" {
     error_message = "OPENAI_API_KEY must never be a plain environment variable."
   }
   assert {
-    condition     = !contains([for s in jsondecode(aws_ecs_task_definition.backend.container_definitions)[0].secrets : s.name], "OPENAI_API_KEY")
-    error_message = "Only the worker may get the OpenAI key."
+    condition     = contains([for s in jsondecode(aws_ecs_task_definition.backend.container_definitions)[0].secrets : s.name], "OPENAI_API_KEY")
+    error_message = "The backend must get OPENAI_API_KEY from Secrets Manager (the Owner Assistant)."
+  }
+  assert {
+    condition     = !contains([for e in jsondecode(aws_ecs_task_definition.backend.container_definitions)[0].environment : e.name], "OPENAI_API_KEY")
+    error_message = "OPENAI_API_KEY must never be a plain environment variable."
   }
 }
 

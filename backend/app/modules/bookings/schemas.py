@@ -13,6 +13,20 @@ from app.modules.bookings.status import BookingAction, JobProgress, JobStep
 from app.modules.business.schemas import ServiceOut
 
 
+@dataclass(frozen=True)
+class BookingTotal:
+    """One group of Bookings (story 10.1, FR-35): the same state, Service and Technician.
+
+    state is the EFFECTIVE state: an overdue request counts as "expired" (status.is_expired).
+    """
+
+    state: BookingState
+    service_id: uuid.UUID
+    technician_membership_id: uuid.UUID | None  # None = no Technician (e.g. a request)
+    count: int
+    price_paise: int  # the Prices of the group added up, in whole paise
+
+
 class SlotOut(BaseModel):
     """One free time for one Service. Both moments are in UTC; show them in `timezone`."""
 

@@ -1,5 +1,6 @@
 // The route registry: every /app page, in one list. Each row says the page's link, its label,
-// the permission it needs (if any), and where its link shows (a nav tab, or a link on More).
+// the permission it needs (if any), and where its link shows (a nav tab, a link on More, or
+// "page": no link here; another page links to it).
 // The nav tabs (UX-DR16), the settings links, who may open a page (UX-DR27) and the first page
 // after log-in (UX-DR18) are all read from this list.
 //
@@ -21,6 +22,7 @@ export type SettingsLink = { href: string; label: string };
 type Page = { href: string; label: string; needs?: Permission } & (
   | { place: "tab"; icon: LucideIcon; alsoActiveUnder?: string[] }
   | { place: "settings" }
+  | { place: "page" }
 );
 
 // Order matters: tabs and settings links show in this order, and the first tab a User may
@@ -31,6 +33,8 @@ export const PAGES: readonly Page[] = [
   { href: "/app/jobs", label: "Jobs", place: "tab", icon: Wrench },
   { href: "/app/calendar", label: "Calendar", place: "tab", icon: CalendarDays },
   { href: "/app/more", label: "More", place: "tab", icon: Ellipsis, alsoActiveUnder: ["/app/settings"] },
+  // Story 10.1: opened from the Dashboard (AskLink), so the nav keeps its five tabs.
+  { href: "/app/ask", label: "Ask about your Business", place: "page", needs: "ask_about_business" },
   { href: "/app/settings/services", label: "Services", place: "settings", needs: "manage_setup" },
   { href: "/app/settings/hours", label: "Working Hours", place: "settings", needs: "manage_setup" },
   { href: "/app/settings/chat-link", label: "Chat link", place: "settings", needs: "manage_setup" },

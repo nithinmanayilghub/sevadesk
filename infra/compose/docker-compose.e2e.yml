@@ -6,6 +6,20 @@
 # database, and the dev stack (port 80) can keep running next to it (this one uses only 443).
 name: sevadesk-e2e
 
+# The same AI settings for the worker (the Agent) and the backend (the Owner Assistant).
+x-fake-ai: &fake_ai
+  # Always the free, same-every-time FakeAI: a local .env can never turn on a paid AI here.
+  AI_PROVIDER: fake
+  AI_MODEL: fake
+  GROQ_API_KEY: ""
+  ANTHROPIC_API_KEY: ""
+  OPENAI_API_KEY: ""
+  # No Langfuse: test calls must not fill the real Langfuse project (empty keys = off).
+  LANGFUSE_PUBLIC_KEY: ""
+  LANGFUSE_SECRET_KEY: ""
+  # A high budget, so a spend cap can never hand a test chat off (agent/cap.py).
+  AGENT_MONTHLY_BUDGET_USD: "1000"
+
 services:
   caddy:
     volumes:
@@ -15,16 +29,8 @@ services:
       # 127.0.0.2:443, and then "443:443" cannot start (actions/runner-images issue 15496).
       - "127.0.0.1:443:443"
 
+  backend:
+    environment: *fake_ai
+
   worker:
-    environment:
-      # Always the free, same-every-time FakeAI: a local .env can never turn on a paid AI here.
-      AI_PROVIDER: fake
-      AI_MODEL: fake
-      GROQ_API_KEY: ""
-      ANTHROPIC_API_KEY: ""
-      OPENAI_API_KEY: ""
-      # No Langfuse: test calls must not fill the real Langfuse project (empty keys = off).
-      LANGFUSE_PUBLIC_KEY: ""
-      LANGFUSE_SECRET_KEY: ""
-      # A high budget, so a spend cap can never hand a test chat off (agent/cap.py).
-      AGENT_MONTHLY_BUDGET_USD: "1000"
+    environment: *fake_ai

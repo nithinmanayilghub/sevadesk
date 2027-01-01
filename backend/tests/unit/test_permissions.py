@@ -22,6 +22,8 @@ EXPECTED = {
     Permission.SEE_DASHBOARD: {Role.OWNER, Role.STAFF},
     # Not an FR-10 row: see and delete a Customer's data (NFR-8, story 4.5). Owner only.
     Permission.MANAGE_CUSTOMER_DATA: {Role.OWNER},
+    # Not an FR-10 row: ask about the Business (FR-35, story 10.1). Owner only.
+    Permission.ASK_ABOUT_BUSINESS: {Role.OWNER},
 }
 
 # Every non-empty mix of Roles a person can have: 7 of them (3 single, 3 pairs, 1 with all three).

@@ -1,0 +1,256 @@
+[
+  {
+    "id": "en-jobs-this-week",
+    "language": "en",
+    "question": "How many jobs did we finish this week?",
+    "expect": {
+      "topic": "completed_jobs",
+      "status": null,
+      "service": null,
+      "split_by": null,
+      "dates": ["2026-11-30", "2026-12-06"],
+      "compare_dates": null,
+      "count": 3,
+      "compare_count": null,
+      "value_paise": 74700,
+      "compare_value_paise": null,
+      "lines": {}
+    }
+  },
+  {
+    "id": "en-value-last-month",
+    "language": "en",
+    "question": "What was the value of finished jobs last month?",
+    "expect": {
+      "topic": "completed_jobs",
+      "status": null,
+      "service": null,
+      "split_by": null,
+      "dates": ["2026-11-01", "2026-11-30"],
+      "compare_dates": null,
+      "count": 7,
+      "compare_count": null,
+      "value_paise": 314300,
+      "compare_value_paise": null,
+      "lines": {}
+    }
+  },
+  {
+    "id": "en-compare-months",
+    "language": "en",
+    "question": "Compare this month with last month",
+    "expect": {
+      "topic": "completed_jobs",
+      "status": null,
+      "service": null,
+      "split_by": null,
+      "dates": ["2026-12-01", "2026-12-31"],
+      "compare_dates": ["2026-11-01", "2026-11-30"],
+      "count": 2,
+      "compare_count": 7,
+      "value_paise": 54800,
+      "compare_value_paise": 314300,
+      "lines": {}
+    }
+  },
+  {
+    "id": "en-technician-by-name",
+    "language": "en",
+    "question": "How many jobs did Suresh do last week?",
+    "expect": {
+      "topic": "completed_jobs",
+      "status": null,
+      "service": null,
+      "split_by": "technician",
+      "dates": ["2026-11-23", "2026-11-29"],
+      "compare_dates": null,
+      "count": 3,
+      "compare_count": null,
+      "value_paise": 204700,
+      "compare_value_paise": null,
+      "lines": {
+        "tech1": [2, 54800],
+        "tech2": [1, 149900],
+        "owner": [0, 0]
+      }
+    }
+  },
+  {
+    "id": "en-one-service",
+    "language": "en",
+    "question": "How many fan installations did we finish in November?",
+    "expect": {
+      "topic": "completed_jobs",
+      "status": null,
+      "service": "Fan installation",
+      "split_by": null,
+      "dates": ["2026-11-01", "2026-11-30"],
+      "compare_dates": null,
+      "count": 3,
+      "compare_count": null,
+      "value_paise": 104700,
+      "compare_value_paise": null,
+      "lines": {}
+    }
+  },
+  {
+    "id": "en-waiting-now",
+    "language": "en",
+    "question": "How many booking requests are waiting for an answer?",
+    "expect": {
+      "topic": "waiting_requests",
+      "status": null,
+      "service": null,
+      "split_by": null,
+      "dates": null,
+      "compare_dates": null,
+      "count": 2,
+      "compare_count": null,
+      "value_paise": null,
+      "compare_value_paise": null,
+      "lines": {}
+    }
+  },
+  {
+    "id": "en-new-chats",
+    "language": "en",
+    "question": "How many new chats did we get last week?",
+    "expect": {
+      "topic": "new_conversations",
+      "status": null,
+      "service": null,
+      "split_by": null,
+      "dates": ["2026-11-23", "2026-11-29"],
+      "compare_dates": null,
+      "count": 3,
+      "compare_count": null,
+      "value_paise": null,
+      "compare_value_paise": null,
+      "lines": {}
+    }
+  },
+  {
+    "id": "en-forecast",
+    "language": "en",
+    "question": "How much will we earn next month?",
+    "expect": null
+  },
+  {
+    "id": "hi-top-service",
+    "language": "hi",
+    "question": "पिछले महीने किस सर्विस के सबसे ज़्यादा काम हुए?",
+    "expect": {
+      "topic": "completed_jobs",
+      "status": null,
+      "service": null,
+      "split_by": "service",
+      "dates": ["2026-11-01", "2026-11-30"],
+      "compare_dates": null,
+      "count": 7,
+      "compare_count": null,
+      "value_paise": 314300,
+      "compare_value_paise": null,
+      "lines": {
+        "Tap repair": [3, 59700],
+        "Fan installation": [3, 104700],
+        "Bathroom deep cleaning": [1, 149900]
+      }
+    }
+  },
+  {
+    "id": "hi-tomorrow",
+    "language": "hi",
+    "question": "कल कितनी बुकिंग हैं?",
+    "expect": {
+      "topic": "bookings_by_status",
+      "status": null,
+      "service": null,
+      "split_by": null,
+      "dates": ["2026-12-03", "2026-12-03"],
+      "compare_dates": null,
+      "count": 2,
+      "compare_count": null,
+      "value_paise": null,
+      "compare_value_paise": null,
+      "lines": {}
+    }
+  },
+  {
+    "id": "hi-one-day",
+    "language": "hi",
+    "question": "15 नवंबर को कितनी बुकिंग थीं?",
+    "expect": {
+      "topic": "bookings_by_status",
+      "status": null,
+      "service": null,
+      "split_by": null,
+      "dates": ["2026-11-15", "2026-11-15"],
+      "compare_dates": null,
+      "count": 2,
+      "compare_count": null,
+      "value_paise": null,
+      "compare_value_paise": null,
+      "lines": {}
+    }
+  },
+  {
+    "id": "hinglish-yesterday",
+    "language": "hinglish",
+    "question": "Kal kitni kamai hui?",
+    "expect": {
+      "topic": "completed_jobs",
+      "status": null,
+      "service": null,
+      "split_by": null,
+      "dates": ["2026-12-01", "2026-12-01"],
+      "compare_dates": null,
+      "count": 1,
+      "compare_count": null,
+      "value_paise": 34900,
+      "compare_value_paise": null,
+      "lines": {}
+    }
+  },
+  {
+    "id": "hinglish-compare-weeks",
+    "language": "hinglish",
+    "question": "Is hafte kitne booking cancel hue? Pichle hafte se zyada?",
+    "expect": {
+      "topic": "bookings_by_status",
+      "status": "cancelled",
+      "service": null,
+      "split_by": null,
+      "dates": ["2026-11-30", "2026-12-06"],
+      "compare_dates": ["2026-11-23", "2026-11-29"],
+      "count": 0,
+      "compare_count": 1,
+      "value_paise": null,
+      "compare_value_paise": null,
+      "lines": {}
+    }
+  },
+  {
+    "id": "hinglish-all-time",
+    "language": "hinglish",
+    "question": "Ab tak total kitne kaam complete hue?",
+    "expect": {
+      "topic": "completed_jobs",
+      "status": null,
+      "service": null,
+      "split_by": null,
+      "dates": null,
+      "compare_dates": null,
+      "count": 11,
+      "compare_count": null,
+      "value_paise": 538900,
+      "compare_value_paise": null,
+      "lines": {}
+    }
+  },
+  {
+    "id": "hinglish-chats-by-technician",
+    "language": "hinglish",
+    "question": "Kis technician ko sabse zyada customer chats mile?",
+    "expect": null
+  }
+]

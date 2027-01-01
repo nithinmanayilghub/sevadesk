@@ -19,6 +19,8 @@ import re
 import unicodedata
 from typing import Literal
 
+from app.core.text import has_devanagari, is_devanagari
+
 Failure = Literal["digit", "money", "time", "date", "script"]
 
 # A word "edge": not next to a letter, a digit, "_", or any Devanagari character. Python's \b is
@@ -294,11 +296,6 @@ def check_reply(text: str, allowed: tuple[str, ...] = (), devanagari_ok: bool = 
     return None
 
 
-def has_devanagari(text: str) -> bool:
-    """True when the text has any Devanagari character (a letter, a vowel sign, or a danda)."""
-    return any(_is_devanagari(char) for char in text)
-
-
 def other_script(text: str) -> bool:
     """True when the text has a letter that is not Latin or Devanagari. Emoji, digits, and
     punctuation are not letters, so they never count."""
@@ -310,10 +307,5 @@ def _known_letter(char: str) -> bool:
     return (
         code < 0x0250  # Latin, with accents (é)
         or 0x1E00 <= code <= 0x1EFF  # Latin Extended Additional
-        or _is_devanagari(char)
+        or is_devanagari(char)
     )
-
-
-def _is_devanagari(char: str) -> bool:
-    code = ord(char)
-    return 0x0900 <= code <= 0x097F or 0xA8E0 <= code <= 0xA8FF  # Devanagari, Devanagari Extended

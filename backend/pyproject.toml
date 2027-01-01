@@ -61,7 +61,8 @@ type = "layers"
 # demo sits above agent (story 7.1): the seed calls the other modules; none of them calls demo.
 # dashboard (story 8.1) sits beside agent, not under it: "|" makes them siblings that may not
 # import each other. Both call inbox, bookings, business, accounts; nothing calls dashboard.
-layers = ["app.modules.demo", "app.modules.agent | app.modules.dashboard", "app.modules.inbox", "app.modules.bookings", "app.modules.business", "app.modules.accounts", "app.core"]
+# assistant (story 10.1) sits above agent: it uses the metered AI call. Only demo may call it.
+layers = ["app.modules.demo", "app.modules.assistant", "app.modules.agent | app.modules.dashboard", "app.modules.inbox", "app.modules.bookings", "app.modules.business", "app.modules.accounts", "app.core"]
 
 # The Conversation lifecycle (inbox/conversation.py) is the one place for the append, the Handoff
 # state, and the "reply owed" rule. The Agent's side and the team's side both call it, so neither
@@ -170,6 +171,44 @@ name = "dashboard uses other modules only through their front doors"
 type = "forbidden"
 source_modules = ["app.modules.dashboard"]
 forbidden_modules = [
+    "app.modules.inbox.models",
+    "app.modules.inbox.repository",
+    "app.modules.inbox.router",
+    "app.modules.inbox.poll",
+    "app.modules.inbox.webchat",
+    "app.modules.inbox.reply_dispatch",
+    "app.modules.inbox.customer_chats",
+    "app.modules.inbox.agent_chat",
+    "app.modules.bookings.models",
+    "app.modules.bookings.repository",
+    "app.modules.bookings.router",
+    "app.modules.bookings.slots",
+    "app.modules.business.models",
+    "app.modules.business.repository",
+    "app.modules.business.router",
+    "app.modules.business.chat_slug",
+    "app.modules.accounts.models",
+    "app.modules.accounts.repository",
+    "app.modules.accounts.router",
+]
+allow_indirect_imports = true
+
+# AD-1, AD-2: assistant (story 10.1) counts nothing itself. It reads the Business's data only
+# through the other modules' front doors, and never from the Agent's chat side.
+[[tool.importlinter.contracts]]
+name = "assistant uses other modules only through their front doors"
+type = "forbidden"
+source_modules = ["app.modules.assistant"]
+forbidden_modules = [
+    "app.modules.agent.actions",
+    "app.modules.agent.context",
+    "app.modules.agent.flow",
+    "app.modules.agent.guardrails",
+    "app.modules.agent.reply",
+    "app.modules.agent.settle",
+    "app.modules.agent.tools",
+    "app.modules.agent.turn",
+    "app.modules.dashboard",
     "app.modules.inbox.models",
     "app.modules.inbox.repository",
     "app.modules.inbox.router",

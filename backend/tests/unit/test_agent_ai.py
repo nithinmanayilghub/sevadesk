@@ -662,6 +662,34 @@ def test_groq_sends_new_token_limit_name_and_no_reasoning_setting(env):
     assert "reasoning_effort" not in call
 
 
+# ---------------------------------------------------------------- a missing key (story 10.1)
+
+
+@pytest.mark.parametrize("key", [None, ""])
+@pytest.mark.parametrize(
+    ("provider", "model", "key_name"),
+    [
+        ("openai", "gpt-6-luna", "OPENAI_API_KEY"),
+        ("claude", "claude-haiku-5-5", "ANTHROPIC_API_KEY"),
+        ("groq", "some-model", "GROQ_API_KEY"),
+    ],
+)
+def test_get_ai_refuses_a_missing_or_blank_key(env, provider, model, key_name, key):
+    # Without this, a blank key fails only at the first call, and a missing Groq key makes the
+    # openai SDK send OPENAI_API_KEY to Groq.
+    env.setenv("APP_ENV", "local")
+    env.setenv("AI_PROVIDER", provider)
+    env.setenv("AI_MODEL", model)
+    env.delenv("ANTHROPIC_API_KEY", raising=False)
+    env.setenv("OPENAI_API_KEY", "sk-test-not-real")
+    if key is None:
+        env.delenv(key_name, raising=False)
+    else:
+        env.setenv(key_name, key)
+    with pytest.raises(AIConfigError):
+        get_ai()
+
+
 # ---------------------------------------------------------------- the monthly budget needs prices (story 6.10)
 
 

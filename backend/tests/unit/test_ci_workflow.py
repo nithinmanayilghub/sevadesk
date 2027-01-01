@@ -156,7 +156,8 @@ def test_ci_keeps_the_eval_result_even_on_failure():
     assert "actions/upload-artifact@" in upload
     assert "if: always() && github.event_name == 'pull_request'" in upload
     assert "head.repo.full_name == github.repository" in upload
-    assert "path: evals/results/golden_smoke.json" in upload
+    assert "evals/results/golden_smoke.json" in upload
+    assert "evals/results/assistant.json" in upload
 
 
 # Behaviour (Story 8.5): CI can be started by hand on a branch. That run checks lint, test and e2e
@@ -268,3 +269,14 @@ def test_ci_skips_the_slow_jobs_only_for_docs_only_prs():
     assert re.search(r"^    if: needs\.lint\.outputs\.docs_only != 'true'$", _job_block("test"), re.M)
     for job in ("e2e", "eval", "build"):
         assert not re.search(r"^    if:", _job_block(job), re.M)
+
+
+# Behaviour (Story 10.1): every pull request also asks the Owner Assistant its 15 questions. A fork
+# PR gets no key, so this step has the same "if" as the smoke set.
+def test_ci_runs_the_assistant_eval_on_every_pull_request():
+    eval_job = _job_block("eval")
+    step = eval_job[eval_job.index("name: Run the Owner Assistant questions") :].split("- name:", 1)[0]
+    assert "run: uv run --project backend python -m evals.assistant_eval" in step
+    assert "if: github.event_name == 'pull_request'" in step
+    assert "head.repo.full_name == github.repository" in step
+    assert "AI_MODEL: gpt-6-luna" in step

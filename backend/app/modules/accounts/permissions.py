@@ -23,6 +23,9 @@ ALLOWED_ROLES: dict[Permission, frozenset[Role]] = {
     # See and delete a Customer's data (NFR-8, not an FR-10 row): Owner only. A delete cannot
     # be undone, so only the person responsible for the Business's data may do it.
     Permission.MANAGE_CUSTOMER_DATA: frozenset({Role.OWNER}),
+    # Ask about the Business (FR-35, story 10.1): Owner only. The answers show the Business's
+    # money and each Technician's work.
+    Permission.ASK_ABOUT_BUSINESS: frozenset({Role.OWNER}),
 }
 
 

@@ -723,6 +723,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assistant/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask Question */
+        post: operations["ask_question"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/demo/login": {
         parameters: {
             query?: never;
@@ -791,6 +808,54 @@ export interface components {
             action: "no" | "other_times" | "talk_to_team";
             /** Label */
             label: string;
+        };
+        /**
+         * AnswerLine
+         * @description One line under a number: a status, a Service, or a Technician.
+         */
+        AnswerLine: {
+            /** Label */
+            label: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * AnswerOut
+         * @description The whole answer, in words. Code wrote every word and every number (FR-36).
+         */
+        AnswerOut: {
+            /** Answered */
+            answered: boolean;
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "en" | "hi";
+            /** Text */
+            text: string;
+            /** Counted */
+            counted: string | null;
+            /** Parts */
+            parts: components["schemas"]["AnswerPart"][];
+            /** Note */
+            note: string | null;
+        };
+        /**
+         * AnswerPart
+         * @description The numbers of one period. A comparison has two parts.
+         */
+        AnswerPart: {
+            /** Period */
+            period: string;
+            /** Text */
+            text: string;
+            /** Lines */
+            lines: components["schemas"]["AnswerLine"][];
+        };
+        /** AskIn */
+        AskIn: {
+            /** Question */
+            question: string;
         };
         /**
          * BookingOptionsOut
@@ -1468,7 +1533,7 @@ export interface components {
          *     A later action with no FR-10 row (e.g. delete a Customer) adds its own member.
          * @enum {string}
          */
-        Permission: "manage_setup" | "use_inbox_and_bookings" | "see_own_bookings" | "update_own_jobs" | "see_dashboard" | "manage_customer_data";
+        Permission: "manage_setup" | "use_inbox_and_bookings" | "see_own_bookings" | "update_own_jobs" | "see_dashboard" | "manage_customer_data" | "ask_about_business";
         /**
          * PhoneBookingIn
          * @description A Booking for a Customer who phoned (FR-27). Personal data: never logged (AD-13).
@@ -4371,6 +4436,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ask_question: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                "__Host-sevadesk_session"?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnswerOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             /** @description Too Many Requests */

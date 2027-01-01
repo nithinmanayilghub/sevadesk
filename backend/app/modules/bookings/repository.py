@@ -5,13 +5,13 @@ from collections.abc import Collection
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import ColumnElement, and_, func, select
+from sqlalchemy import ColumnElement, and_, case, func, select
 from sqlalchemy.orm import Session
 
 from app.core.repository import TenantRepository
 from app.core.tenancy import current_business_id, require_system_scope
 from app.modules.bookings.models import Booking, PriceQuote
-from app.modules.bookings.schemas import BookingBadge
+from app.modules.bookings.schemas import BookingBadge, BookingTotal
 from app.modules.bookings.status import is_expired, is_live, status_of  # THE rules live in status.py
 
 # The first number of the capacity lock's two-number key. Any fixed number works: it keeps our
@@ -181,6 +181,25 @@ class BookingRepository(TenantRepository[Booking]):
         """How many Bookings in these states START in [start, end) (Story 8.1: the week count)."""
         query = self._select().where(Booking.state.in_(states), Booking.starts_at >= start, Booking.starts_at < end)
         return self.session.scalar(query.with_only_columns(func.count(), maintain_column_froms=True))
+
+    def totals(self, now: datetime, start: datetime | None, end: datetime | None) -> list[BookingTotal]:
+        """Every Booking that STARTS in [start, end), counted in groups (story 10.1, FR-35).
+        None = no limit on that side. One group = the same effective state, Service and Technician.
+        """
+        query = self._select()
+        if start is not None:
+            query = query.where(Booking.starts_at >= start)
+        if end is not None:
+            query = query.where(Booking.starts_at < end)
+        # The state a person sees: an overdue request is "expired", also before the sweep writes it.
+        # Made ONCE and used twice (SELECT and GROUP BY). Two copies would send their values as
+        # different parameters, and Postgres would not see that they are the same expression.
+        state = case((is_expired(now), "expired"), else_=Booking.state)
+        groups = (state, Booking.service_id, Booking.technician_membership_id)
+        query = query.with_only_columns(
+            *groups, func.count(), func.sum(Booking.price_paise), maintain_column_froms=True
+        ).group_by(*groups)
+        return [BookingTotal(*row) for row in self.session.execute(query)]
 
     def chat_badges(self, conversation_ids: Collection[uuid.UUID], now: datetime) -> dict[uuid.UUID, BookingBadge]:
         """The Inbox pill of each of these chats (Stories 6.8, 6.9). At most two queries.

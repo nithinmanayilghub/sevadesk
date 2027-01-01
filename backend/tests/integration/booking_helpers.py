@@ -65,6 +65,7 @@ def book(
     expires_at: datetime | None = None,
     address: str | None = None,
     problem: str | None = None,
+    price_paise: int = 49900,
 ) -> uuid.UUID:
     """Save a one-hour Booking straight into the database, past the API. Returns its id.
 
@@ -86,7 +87,7 @@ def book(
                 customer_id=customer_id,
                 service_id=service_id,
                 technician_membership_id=technician_id,
-                price_paise=49900,
+                price_paise=price_paise,
                 expires_at=expires_at,
                 address=address,
                 problem=problem,

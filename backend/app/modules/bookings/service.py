@@ -27,6 +27,8 @@
 # - confirm_request, change_request, decline_request (Story 6.8, FR-25): Staff act on a Booking
 #   Request. Each goes through _capacity_writer, then _settle: one guarded UPDATE that only a
 #   live request passes (AR-14). inbox tells the Customer afterwards.
+# - booking_totals (story 10.1, FR-35): counts and Price sums in groups, for the Owner Assistant.
+#   Read only.
 #
 # Every capacity write (book, cancel, complete, a job step, delete) gets its repository from ONE private
 # step, _capacity_writer: Role check, THEN the capacity lock. So the lock order is written
@@ -60,6 +62,7 @@ from app.modules.bookings.schemas import (
     BookingOptionsOut,
     BookingOut,
     BookingRequestOut,
+    BookingTotal,
     CalendarBooking,
     CalendarOut,
     CalendarView,
@@ -974,6 +977,18 @@ def count_confirmed_starting_between(session: Session, actor: Actor, start: date
     The caller works out the window on the Business clock. Owner and Staff only."""
     accounts_service.require_roles(actor, Permission.SEE_DASHBOARD)
     return BookingRepository(session).count_starting_between(start, end, CONFIRMED_STATES)
+
+
+def booking_totals(
+    session: Session, actor: Actor, now: datetime, start: datetime | None, end: datetime | None
+) -> list[BookingTotal]:
+    """The Business's Bookings that START in [start, end), counted by effective state, Service and
+    Technician (story 10.1, FR-35). None = no limit on that side. Owner only.
+
+    now and the window come from the caller: one question reads the Business clock once, and
+    every number in its answer uses that same moment."""
+    accounts_service.require_roles(actor, Permission.ASK_ABOUT_BUSINESS)
+    return BookingRepository(session).totals(now, start, end)
 
 
 def chat_request_badges(session: Session, conversation_ids: set[uuid.UUID]) -> dict[uuid.UUID, BookingBadge]:
