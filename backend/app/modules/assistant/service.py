@@ -1,11 +1,14 @@
-# The Owner Assistant's use case (story 10.1, FR-35 to FR-37): one question in, one exact answer out.
+# The Owner Assistant's use case (stories 10.1 and 10.2, FR-35 to FR-37): one question in, one exact
+# answer out.
 #
 #   1. Role check, then the rate limit (a question costs money).
 #   2. Hide phone numbers in the question.
 #   3. Short transaction 1: read the Service names and the Business clock. Close it.
 #   4. The AI fills in the report request (understand.py). No transaction is open here (AR-4).
 #   5. Short transaction 2: code calculates every number (report.py).
-#   6. Code writes the words (wording.py).
+#   6. Code writes the plain answer (wording.py).
+#   7. The AI says the same in nice sentences, and code checks every number (in_words.py). If this
+#      fails in any way, the Owner still gets the plain answer.
 #
 # Read only: nothing is saved. The question and the answer are never logged (AD-13).
 import logging
@@ -23,6 +26,7 @@ from app.modules.accounts import service as accounts_service
 from app.modules.accounts.schemas import Actor, Permission
 from app.modules.agent.ai import AIConfigError, AIModel, get_ai
 from app.modules.agent.metered import NoAIReply
+from app.modules.assistant.in_words import WordsOutcome, in_words
 from app.modules.assistant.report import Report, UnknownService, calculate
 from app.modules.assistant.schemas import AnswerOut
 from app.modules.assistant.understand import understand
@@ -36,6 +40,8 @@ ASK_LIMIT = 10
 ASK_WINDOW_SECONDS = 60
 # The Owner waits on the page, so the AI gets less time than in a chat turn (15 s).
 ASK_DEADLINE_SECONDS = 12.0
+# The second call has its own limit. The numbers are ready, so the Owner does not wait long for words.
+WORDS_DEADLINE_SECONDS = 6.0
 # One message for every "no AI" case: a limit, an outage, a missing key. The rest of the app works.
 NO_AI_MESSAGE = "We can't answer questions right now. Please try again later."
 
@@ -60,8 +66,10 @@ def ask(actor: Actor, question: str) -> AnswerOut:
     accounts_service.require_roles(actor, Permission.ASK_ABOUT_BUSINESS)
     _count_question(actor)
     language = language_of(question)
+    safe_question = hide_phones(question)
     try:
-        report = work_out(actor, hide_phones(question), get_ai())
+        ai = get_ai()
+        report = work_out(actor, safe_question, ai)
     except NoAIReply as error:
         _log(error.reason)
         raise AssistantUnavailable from None
@@ -71,8 +79,10 @@ def ask(actor: Actor, question: str) -> AnswerOut:
     if report is None:
         _log("cannot_answer")
         return cannot_answer(language)
-    _log("answered", report)
-    return write_answer(report, language)
+    deadline = time.monotonic() + WORDS_DEADLINE_SECONDS
+    words, outcome = in_words(ai, actor.business_id, safe_question, report, language, deadline)
+    _log("answered", report, outcome)
+    return write_answer(report, language).model_copy(update={"words": words})
 
 
 def work_out(actor: Actor, safe_question: str, ai: AIModel) -> Report | None:
@@ -103,8 +113,9 @@ def _count_question(actor: Actor) -> None:
         raise TooManyQuestions(retry_after=wait)
 
 
-def _log(outcome: str, report: Report | None = None) -> None:
-    """One line per question: what kind of question, never its words or its numbers."""
+def _log(outcome: str, report: Report | None = None, words: WordsOutcome | None = None) -> None:
+    """One line per question: what kind of question, never its words or its numbers.
+    words: how the second AI call went (ok, refused, no_ai), not the text."""
     request = report.request if report is not None else None
     logger.info(
         "assistant question finished",
@@ -112,6 +123,7 @@ def _log(outcome: str, report: Report | None = None) -> None:
             "outcome": outcome,
             "topic": request.topic if request else None,
             "split_by": request.split_by if request else None,
+            "words": words,
             "compared": request.compare_to is not None if request else None,
         },
     )

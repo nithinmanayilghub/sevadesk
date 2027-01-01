@@ -39,11 +39,12 @@ class AnswerPart(BaseModel):
 
 
 class AnswerOut(BaseModel):
-    """The whole answer, in words. Code wrote every word and every number (FR-36)."""
+    """The whole answer. Code wrote every number, and every word except `words` (FR-36)."""
 
     answered: bool  # False: we cannot answer this question; the page shows example questions
     language: Language
     text: str  # the main sentence. One period: the same as its part. Two: the difference
+    words: str | None = None  # the AI's checked sentences (story 10.2). None: the page shows only `text`
     counted: str | None  # what the code counted: "Finished jobs · AC service · by Technician"
     parts: list[AnswerPart]
     note: str | None  # a warning about the numbers, e.g. that the final amount can differ
