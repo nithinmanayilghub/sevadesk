@@ -2,6 +2,7 @@
 # touch a real Business. No test commits: closing the session rolls everything back.
 import logging
 from dataclasses import replace
+from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 from tests.integration.conftest import GOOD_PASSWORD, tenant_row_counts
@@ -10,6 +11,7 @@ from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
 from app.modules.accounts import team
 from app.modules.accounts.schemas import InviteRequest, Role
+from app.modules.assistant.models import SavedAnswer
 from app.modules.business import service as business_service
 from app.modules.business.schemas import ServiceIn
 from app.modules.demo.chats import seed_activity
@@ -50,6 +52,27 @@ def test_reset_returns_demo_to_seeded_state(migrated_db):
         with tenant_scope(second["solo"].business_id):
             names = {service.name for service in business_service.list_active_services(session)}
         assert names == {service.name for service in SEED_BUSINESSES["solo"].services}
+
+
+def test_reset_deletes_saved_answers(migrated_db):
+    # A saved answer points at the Owner's membership, so the reset must delete it first.
+    with Session(get_engine()) as session:
+        solo = reset_demo(session)["solo"]
+        session.add(
+            SavedAnswer(
+                business_id=solo.business_id,
+                membership_id=solo.owner.membership_id,
+                asked_at=datetime.now(UTC),
+                question="How many jobs?",
+                request={"topic": "completed_jobs"},
+                result={},
+            )
+        )
+        session.flush()
+        assert tenant_row_counts(session, solo.business_id)["saved_answers"] == 1
+
+        reset_demo(session)
+        assert tenant_row_counts(session, solo.business_id)["saved_answers"] == 0
 
 
 def test_reset_leaves_real_businesses_alone(migrated_db):

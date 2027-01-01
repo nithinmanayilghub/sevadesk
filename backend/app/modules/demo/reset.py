@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.tenancy import system_scope, tenant_scope
 from app.modules.accounts import service as accounts_service
+from app.modules.assistant import service as assistant_service
 from app.modules.bookings import service as bookings_service
 from app.modules.business import service as business_service
 from app.modules.demo.chats import seed_activity
@@ -43,6 +44,7 @@ def delete_demo(session: Session) -> int:
     for business_id in business_ids:
         # Each delete runs ONLY for this Business: the tenant filter is added by the repositories.
         with tenant_scope(business_id):
+            assistant_service.delete_business_rows(session)
             bookings_service.delete_business_rows(session)
             inbox_service.delete_business_rows(session)
             accounts_service.delete_business_rows(session)

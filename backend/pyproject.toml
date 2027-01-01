@@ -120,6 +120,9 @@ name = "demo uses other modules only through their front doors"
 type = "forbidden"
 source_modules = ["app.modules.demo"]
 forbidden_modules = [
+    "app.modules.assistant.models",
+    "app.modules.assistant.repository",
+    "app.modules.assistant.router",
     "app.modules.inbox.models",
     "app.modules.inbox.repository",
     "app.modules.inbox.router",

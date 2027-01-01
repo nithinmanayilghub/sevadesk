@@ -325,7 +325,7 @@ def set_theme(session: Session, user_id: uuid.UUID, theme: Theme) -> None:
 def delete_business_rows(session: Session) -> None:
     """Delete ALL of the current Business's people (the demo reset). No commit here.
 
-    Call it AFTER bookings and inbox (bookings point at memberships). users and sessions are
+    Call it AFTER assistant, bookings and inbox (their rows point at memberships). users and sessions are
     global tables, so we delete them ONLY by the user ids read from this Business's memberships
     (one Business per User, AD-4): another Business's people are never in that list."""
     memberships = MembershipRepository(session)

@@ -45,6 +45,7 @@ def test_migrations_downgrade_to_base_and_back(client):
         "messages",
         "bookings",
         "price_quotes",
+        "saved_answers",
     }
 
     response = client.get("/api/v1/hello")

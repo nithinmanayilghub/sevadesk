@@ -38,8 +38,8 @@ from app.modules.accounts.schemas import Actor
 from app.modules.agent.ai import AIConfigError, AIModel, get_ai
 from app.modules.agent.metered import NoAIReply
 from app.modules.assistant import service as assistant_service
-from app.modules.assistant.report import Report
 from app.modules.assistant.request import DateRange, Split, Topic
+from app.modules.assistant.service import Worked
 from app.modules.assistant.understand import ASK_PROMPT
 from app.modules.bookings.models import Booking
 from app.modules.bookings.schemas import BookingState
@@ -231,9 +231,10 @@ def ask(shop: Shop, question: str, ai: AIModel) -> Answer | None:
     raise AssertionError("the last try returns or raises")
 
 
-def _answer(shop: Shop, report: Report | None) -> Answer | None:
-    if report is None:
+def _answer(shop: Shop, worked: Worked | None) -> Answer | None:
+    if worked is None:
         return None
+    report = worked.report
     first = report.results[0]
     second = report.results[1] if len(report.results) == 2 else None
     return Answer(

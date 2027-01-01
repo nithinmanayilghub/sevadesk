@@ -9,10 +9,14 @@
 #   6. Code writes the plain answer (wording.py).
 #   7. The AI says the same in nice sentences, and code checks every number (in_words.py). If this
 #      fails in any way, the Owner still gets the plain answer.
+#   8. Short transaction 3: save the answer, and keep only the newest 100.
 #
-# Read only: nothing is saved. The question and the answer are never logged (AD-13).
+# The question and the answer are never logged (AD-13).
 import logging
 import time
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy.orm import Session
 
@@ -27,7 +31,9 @@ from app.modules.accounts.schemas import Actor, Permission
 from app.modules.agent.ai import AIConfigError, AIModel, get_ai
 from app.modules.agent.metered import NoAIReply
 from app.modules.assistant.in_words import WordsOutcome, in_words
+from app.modules.assistant.models import SavedAnswer
 from app.modules.assistant.report import Report, UnknownService, calculate
+from app.modules.assistant.repository import SavedAnswerRepository
 from app.modules.assistant.schemas import AnswerOut
 from app.modules.assistant.understand import understand
 from app.modules.assistant.wording import cannot_answer, language_of, write_answer
@@ -61,33 +67,41 @@ class AssistantUnavailable(AppError):
         super().__init__(code="dependency_unavailable", message=NO_AI_MESSAGE, status_code=503)
 
 
+@dataclass(frozen=True)
+class Worked:
+    """One answered question. The Owner gets `answer`; the log line and the evals read the rest."""
+
+    answer: AnswerOut
+    report: Report
+    words: WordsOutcome
+    saved_id: uuid.UUID
+
+
 def ask(actor: Actor, question: str) -> AnswerOut:
     """The answer to an Owner's question. Opens its own transactions: the caller must not hold one."""
     accounts_service.require_roles(actor, Permission.ASK_ABOUT_BUSINESS)
     _count_question(actor)
-    language = language_of(question)
-    safe_question = hide_phones(question)
     try:
-        ai = get_ai()
-        report = work_out(actor, safe_question, ai)
+        worked = work_out(actor, hide_phones(question), get_ai())
     except NoAIReply as error:
         _log(error.reason)
         raise AssistantUnavailable from None
     except AIConfigError:
         _log("ai_not_configured")
         raise AssistantUnavailable from None
-    if report is None:
+    if worked is None:
         _log("cannot_answer")
-        return cannot_answer(language)
-    deadline = time.monotonic() + WORDS_DEADLINE_SECONDS
-    words, outcome = in_words(ai, actor.business_id, safe_question, report, language, deadline)
-    _log("answered", report, outcome)
-    return write_answer(report, language).model_copy(update={"words": words})
+        return cannot_answer(language_of(question))
+    _log("answered", worked)
+    return worked.answer
 
 
-def work_out(actor: Actor, safe_question: str, ai: AIModel) -> Report | None:
-    """The exact numbers for a question with its phone numbers hidden. None = we cannot answer it.
-    The evals call this too, so they test what the Owner gets. Raises NoAIReply."""
+def work_out(actor: Actor, safe_question: str, ai: AIModel) -> Worked | None:
+    """The saved answer to a question with its phone numbers hidden. None = we cannot answer it.
+    The evals call this too, so they test what the Owner gets.
+
+    Raises NoAIReply when the AI cannot read the question. When it cannot write the words, the
+    answer has none."""
     deadline = time.monotonic() + ASK_DEADLINE_SECONDS
     with tenant_scope(actor.business_id):
         with Session(get_engine()) as session, session.begin():
@@ -100,9 +114,42 @@ def work_out(actor: Actor, safe_question: str, ai: AIModel) -> Report | None:
             return None
         with Session(get_engine()) as session, session.begin():
             try:
-                return calculate(session, actor, request, clock)
+                report = calculate(session, actor, request, clock)
             except UnknownService:  # the AI made up an id, or it is another Business's Service
                 return None
+        language = language_of(safe_question)
+        words_deadline = time.monotonic() + WORDS_DEADLINE_SECONDS
+        words, outcome = in_words(ai, actor.business_id, safe_question, report, language, words_deadline)
+        answer = write_answer(report, language).model_copy(update={"words": words})
+        with Session(get_engine()) as session, session.begin():
+            saved_id = _save(session, actor, clock.now, safe_question, report, answer)
+        return Worked(answer, report, outcome, saved_id)
+
+
+def _save(
+    session: Session, actor: Actor, asked_at: datetime, safe_question: str, report: Report, answer: AnswerOut
+) -> uuid.UUID:
+    """Keep this answer, and only the newest 100. Returns its id."""
+    answers = SavedAnswerRepository(session)
+    row = answers.add(
+        SavedAnswer(
+            membership_id=actor.membership_id,
+            asked_at=asked_at,
+            question=safe_question,
+            request=report.request.model_dump(mode="json", exclude_none=True),
+            result=answer.model_dump(mode="json", exclude={"words"}),
+            words=answer.words,
+        )
+    )
+    answers.trim()
+    return row.id
+
+
+def delete_business_rows(session: Session) -> None:
+    """Delete ALL of the current Business's saved answers (the demo reset). No commit here.
+
+    Call it FIRST of the modules: saved answers point at memberships."""
+    SavedAnswerRepository(session).delete_where()
 
 
 def _count_question(actor: Actor) -> None:
@@ -113,17 +160,17 @@ def _count_question(actor: Actor) -> None:
         raise TooManyQuestions(retry_after=wait)
 
 
-def _log(outcome: str, report: Report | None = None, words: WordsOutcome | None = None) -> None:
+def _log(outcome: str, worked: Worked | None = None) -> None:
     """One line per question: what kind of question, never its words or its numbers.
     words: how the second AI call went (ok, refused, no_ai), not the text."""
-    request = report.request if report is not None else None
+    request = worked.report.request if worked is not None else None
     logger.info(
         "assistant question finished",
         extra={
             "outcome": outcome,
             "topic": request.topic if request else None,
             "split_by": request.split_by if request else None,
-            "words": words,
+            "words": worked.words if worked is not None else None,
             "compared": request.compare_to is not None if request else None,
         },
     )

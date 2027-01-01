@@ -31,7 +31,8 @@ def form_for(case, system: str) -> dict:
 
 class PerfectAI:
     """Answers every question of the dataset right. `wrong` changes one case's form; `fail` lists,
-    per case id, how many times the AI fails first."""
+    per case id, how many times the AI fails first. Both are about the form: the second call, which
+    offers no tool, always gets a right text, copied from the facts in its prompt."""
 
     model_id = "script"
     max_output_tokens = 0
@@ -44,6 +45,8 @@ class PerfectAI:
         self.asked: list[str] = []
 
     def reply(self, system, turns, timeout_seconds, tools=(), steps=(), may_call_tools=True) -> AIReply:
+        if not tools:
+            return AIReply(re.search(r"^Period: .*\n(.+)$", system, re.MULTILINE).group(1), 0, 0)
         case = self.cases[turns[-1].text]
         self.asked.append(case.id)
         if self.fail.get(case.id, 0) > 0:
