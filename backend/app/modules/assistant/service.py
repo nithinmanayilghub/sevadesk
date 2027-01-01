@@ -12,6 +12,9 @@
 #      fails in any way, the Owner still gets the plain answer.
 #   8. Short transaction 3: save the answer, and keep only the newest 100.
 #
+# "Ask again" on a Saved Answer starts at step 5: its report request is saved, so no AI decides what
+# to count. "this_week" then means the week of today, not the week it was first asked.
+#
 # The question and the answer are never logged (AD-13).
 import logging
 import time
@@ -36,9 +39,9 @@ from app.modules.assistant.models import SavedAnswer
 from app.modules.assistant.report import Report, UnknownService, calculate
 from app.modules.assistant.repository import SavedAnswerRepository
 from app.modules.assistant.request import ReportRequest
-from app.modules.assistant.schemas import AnswerOut
+from app.modules.assistant.schemas import AnswerOut, SavedAnswerOut, SavedAnswersOut, SavedLineOut
 from app.modules.assistant.understand import PreviousQuestion, Refusal, understand
-from app.modules.assistant.wording import language_of, refuse, write_answer
+from app.modules.assistant.wording import about, language_of, refuse, write_answer
 from app.modules.business import service as business_service
 from app.modules.business.schemas import BusinessClock
 
@@ -99,6 +102,64 @@ def ask(actor: Actor, question: str) -> AnswerOut:
     return worked.answer
 
 
+def list_saved(session: Session, actor: Actor) -> SavedAnswersOut:
+    """This Business's Saved Answers, the newest first. Every Owner of the Business sees them all."""
+    accounts_service.require_roles(actor, Permission.ASK_ABOUT_BUSINESS)
+    lines = []
+    for row in SavedAnswerRepository(session).newest():
+        answer = _answer_in(row)
+        lines.append(
+            SavedLineOut(
+                saved_answer_id=row.id,
+                asked_at=row.asked_at,
+                language=answer.language,
+                about=about(answer),
+                result=answer.text,
+            )
+        )
+    return SavedAnswersOut(answers=lines, timezone=business_service.business_clock(session).timezone)
+
+
+def open_saved(session: Session, actor: Actor, saved_answer_id: uuid.UUID) -> SavedAnswerOut:
+    """One Saved Answer as it was. It counts nothing, so the old numbers stay. 404 when it is gone."""
+    accounts_service.require_roles(actor, Permission.ASK_ABOUT_BUSINESS)
+    row = SavedAnswerRepository(session).get_or_raise(saved_answer_id)
+    return SavedAnswerOut(
+        saved_answer_id=row.id,
+        asked_at=row.asked_at,
+        question=row.question,
+        answer=_answer_in(row),
+        timezone=business_service.business_clock(session).timezone,
+    )
+
+
+def ask_again(actor: Actor, saved_answer_id: uuid.UUID) -> SavedAnswerOut:
+    """Count a Saved Answer's request again, now, and save it as a new answer of this member.
+
+    Opens its own transactions: the caller must not hold one. 404 when the answer is gone."""
+    accounts_service.require_roles(actor, Permission.ASK_ABOUT_BUSINESS)
+    _count_question(actor)  # the words cost money
+    with tenant_scope(actor.business_id):
+        with Session(get_engine()) as session, session.begin():
+            row = SavedAnswerRepository(session).get_or_raise(saved_answer_id)
+            question = row.question
+            clock = business_service.business_clock(session)
+            report = calculate(session, actor, ReportRequest.model_validate(row.request), clock)
+        try:
+            ai = get_ai()
+        except AIConfigError:
+            ai = None  # the numbers need no AI
+        worked = _word_and_save(actor, question, report, clock, ai)
+    _log("asked_again", worked)
+    return SavedAnswerOut(
+        saved_answer_id=worked.saved_id,
+        asked_at=clock.now,
+        question=question,
+        answer=worked.answer,
+        timezone=clock.timezone,
+    )
+
+
 def work_out(actor: Actor, safe_question: str, ai: AIModel) -> Worked | Refusal:
     """The saved answer to a question with its phone numbers hidden, or why there is none.
     The evals call this too, so they test what the Owner gets.
@@ -121,13 +182,23 @@ def work_out(actor: Actor, safe_question: str, ai: AIModel) -> Worked | Refusal:
                 report = calculate(session, actor, request, clock)
             except UnknownService:  # the AI made up an id, or it is another Business's Service
                 return "cannot_answer"
-        language = language_of(safe_question)
+        return _word_and_save(actor, safe_question, report, clock, ai)
+
+
+def _word_and_save(
+    actor: Actor, safe_question: str, report: Report, clock: BusinessClock, ai: AIModel | None
+) -> Worked:
+    """Steps 6 to 8: the numbers are ready. ai None = there is no AI, so the answer has no words."""
+    language = language_of(safe_question)
+    words: str | None = None
+    outcome: WordsOutcome = "no_ai"
+    if ai is not None:
         words_deadline = time.monotonic() + WORDS_DEADLINE_SECONDS
         words, outcome = in_words(ai, actor.business_id, safe_question, report, language, words_deadline)
-        answer = write_answer(report, language).model_copy(update={"words": words})
-        with Session(get_engine()) as session, session.begin():
-            saved_id = _save(session, actor, clock.now, safe_question, report, answer)
-        return Worked(answer, report, outcome, saved_id)
+    answer = write_answer(report, language).model_copy(update={"words": words})
+    with Session(get_engine()) as session, session.begin():
+        saved_id = _save(session, actor, clock.now, safe_question, report, answer)
+    return Worked(answer, report, outcome, saved_id)
 
 
 def _question_before(session: Session, actor: Actor, clock: BusinessClock) -> PreviousQuestion | None:
@@ -155,6 +226,11 @@ def _save(
     )
     answers.trim()
     return row.id
+
+
+def _answer_in(row: SavedAnswer) -> AnswerOut:
+    """The answer as the Owner saw it: the opposite of what _save stores."""
+    return AnswerOut.model_validate(row.result | {"words": row.words})
 
 
 def delete_business_rows(session: Session) -> None:

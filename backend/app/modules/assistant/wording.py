@@ -200,6 +200,12 @@ def write_answer(report: Report, language: Language) -> AnswerOut:
     )
 
 
+def about(answer: AnswerOut) -> str:
+    """What an answer counted and when: its line in the list of Saved Answers.
+    "New chats · This week (…) / Last week (…)" for a comparison."""
+    return f"{answer.counted} · {' / '.join(part.period for part in answer.parts)}"
+
+
 def _label(request: ReportRequest, words: _Words) -> str:
     """What the number counts: "Finished jobs", or with one status "Bookings (Cancelled)"."""
     label = words.counts[request.topic]

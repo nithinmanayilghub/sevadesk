@@ -6,7 +6,7 @@ import pytest
 
 from app.modules.assistant.report import Line, PeriodResult, Report
 from app.modules.assistant.request import DateRange, Period, ReportRequest
-from app.modules.assistant.wording import language_of, refuse, write_answer
+from app.modules.assistant.wording import about, language_of, refuse, write_answer
 
 WEEK = DateRange(date(2026, 11, 30), date(2026, 12, 6))
 LAST_WEEK = DateRange(date(2026, 11, 23), date(2026, 11, 29))
@@ -227,3 +227,17 @@ def test_a_follow_up_with_nothing_before_it_asks_for_the_full_question():
     assert answer.answered is False
     assert answer.text == "Please ask the full question. For example:"
     assert refuse("needs_full_question", "hi").text == "कृपया पूरा सवाल पूछें। जैसे:"
+
+
+def test_about_says_what_was_counted_and_when():
+    # The line in the list of Saved Answers. Code writes it, so it is there also without the AI's words.
+    last_week = _result(1, kind="last_week", dates=LAST_WEEK, finished=True)
+    one = write_answer(_report("completed_jobs", last_week, service_name="AC service"), "en")
+    assert about(one) == "Finished jobs · AC service · Last week (23 Nov 2026 – 29 Nov 2026)"
+
+    two = write_answer(_report("new_conversations", _result(2), last_week, count_difference=1), "en")
+    assert about(two) == (
+        "New chats · This week (30 Nov 2026 – 6 Dec 2026, not finished yet) / Last week (23 Nov 2026 – 29 Nov 2026)"
+    )
+
+    assert about(write_answer(_report("new_conversations", _result(1, kind=None)), "hi")) == "नई चैट · अब तक का कुल"

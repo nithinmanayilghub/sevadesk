@@ -601,20 +601,24 @@ def check_get_dashboard(owners: TwoOwners) -> None:
     assert [row["conversation_id"] for row in b["handoffs"]] == [conversation_id]
 
 
+def _jobs_ai(**request):
+    """An AI that asks for the finished jobs."""
+    from app.modules.agent.adapters.fake import FakeAI  # noqa: PLC0415 - only the assistant checks need it
+    from app.modules.agent.ai import ToolCall  # noqa: PLC0415
+
+    return FakeAI(script=[ToolCall("1", "make_report", {"topic": "completed_jobs"} | request)])
+
+
 def check_ask_question(owners: TwoOwners) -> None:
     # B has a finished job, A has none. A's answer finds nothing; an AI that picks B's Service for
     # A's question gives "cannot answer". B's own answer finds the job: so A's is filtered, not broken.
     from tests.integration.booking_helpers import MON_10, book  # noqa: PLC0415 - it imports this file
 
-    from app.modules.agent.adapters.fake import FakeAI  # noqa: PLC0415 - only this check needs it
-    from app.modules.agent.ai import ToolCall  # noqa: PLC0415
-
     b_service = owners.b.post("/api/v1/services", json=SERVICE).json()["service_id"]
     book(owners.b_business_id, uuid.UUID(b_service), MON_10, "completed")
 
     def ask(client: TestClient, **request) -> dict:
-        ai = FakeAI(script=[ToolCall("1", "make_report", {"topic": "completed_jobs"} | request)])
-        with patch("app.modules.assistant.service.get_ai", return_value=ai):
+        with patch("app.modules.assistant.service.get_ai", return_value=_jobs_ai(**request)):
             response = client.post("/api/v1/assistant/questions", json={"question": "How many jobs?"})
         assert response.status_code == 200, response.text
         return response.json()
@@ -624,8 +628,46 @@ def check_ask_question(owners: TwoOwners) -> None:
     assert ask(owners.b, service_id=b_service)["text"].startswith("Finished jobs: 1.")
 
 
+def _saved_answer_of(client: TestClient) -> str:
+    """Ask one question as this Owner. Returns the id of the Saved Answer."""
+    with patch("app.modules.assistant.service.get_ai", return_value=_jobs_ai()):
+        asked = client.post("/api/v1/assistant/questions", json={"question": "How many jobs?"})
+    assert asked.status_code == 200, asked.text
+    [answer] = client.get("/api/v1/assistant/saved-answers").json()["answers"]
+    return answer["saved_answer_id"]
+
+
+def check_list_saved_answers(owners: TwoOwners) -> None:
+    # B has one Saved Answer. A's list is empty.
+    _saved_answer_of(owners.b)
+    assert owners.a.get("/api/v1/assistant/saved-answers").json()["answers"] == []
+
+
+def check_get_saved_answer(owners: TwoOwners) -> None:
+    path = f"/api/v1/assistant/saved-answers/{_saved_answer_of(owners.b)}"
+    assert_not_found(owners.a.get(path))
+    assert owners.b.get(path).status_code == 200
+
+
+def check_ask_saved_answer_again(owners: TwoOwners) -> None:
+    # A asks B's question again: 404, and nobody gets a new row.
+    path = f"/api/v1/assistant/saved-answers/{_saved_answer_of(owners.b)}/ask-again"
+
+    def saved(client: TestClient) -> int:
+        return len(client.get("/api/v1/assistant/saved-answers").json()["answers"])
+
+    with patch("app.modules.assistant.service.get_ai", return_value=_jobs_ai()):
+        assert_not_found(owners.a.post(path))
+        assert (saved(owners.a), saved(owners.b)) == (0, 1)
+        assert owners.b.post(path).status_code == 200
+    assert (saved(owners.a), saved(owners.b)) == (0, 2)
+
+
 ISOLATION_CHECKS: dict[tuple[str, str], Callable[[TwoOwners], None]] = {
     ("POST", "/api/v1/assistant/questions"): check_ask_question,
+    ("GET", "/api/v1/assistant/saved-answers"): check_list_saved_answers,
+    ("GET", "/api/v1/assistant/saved-answers/{saved_answer_id}"): check_get_saved_answer,
+    ("POST", "/api/v1/assistant/saved-answers/{saved_answer_id}/ask-again"): check_ask_saved_answer_again,
     ("GET", "/api/v1/me"): check_me,
     ("PUT", "/api/v1/me/theme"): check_theme,
     ("POST", "/api/v1/logout"): check_logout,
