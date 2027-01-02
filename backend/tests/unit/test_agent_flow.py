@@ -171,13 +171,6 @@ def test_price_chips_carry_quote_and_no():
     ]
 
 
-def test_the_team_button_is_added_once():
-    # Behaviour: a refused Price hand-off adds "Talk to the team". The no-free-time reply has it already.
-    team = ActionChip(type="action", action="talk_to_team", label="Talk to the team")
-    assert flow(missing=(), quote=quote()).chips(offer_team=True)[-1] == team
-    assert flow(missing=(), quote=quote(accepted=True)).chips(offer_team=True) == [team]
-
-
 def test_no_price_chips_without_a_quote():
     # Behaviour: no quote yet, so no Price chip (code makes the quote first).
     assert flow(missing=(), quote=None).chips() == []

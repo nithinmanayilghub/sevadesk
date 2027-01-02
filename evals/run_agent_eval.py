@@ -22,6 +22,7 @@ from time import sleep
 from app.core.telemetry import setup_logging
 from app.modules.agent.ai import AIConfigError, AIFailed, AIModel, get_ai
 from app.modules.agent.prompts import REPLY_PROMPT
+from app.modules.agent.tools import handoff_reason
 from evals.engine.golden_cases import (
     GOLDEN_DIR,
     SMOKE_FILE,
@@ -130,32 +131,38 @@ def run_golden(
     return checks, outcomes
 
 
-class _FailureLog:
-    """The AI, passed through unchanged, but every AIFailed reason it raises is noted in `reasons`.
+class _AILog:
+    """The AI, passed through unchanged, but every AIFailed reason it raises is noted in `reasons`,
+    and the reason of every hand_off it asks for in `handoff_reasons` (to read WHY a chat went to a person).
     It is the innermost layer: the agent's metering and tracing wrap it, so it sees the raw error."""
 
     def __init__(self, ai: AIModel):
         self._ai = ai
         self.reasons: list[str] = []
+        self.handoff_reasons: list[str] = []
 
     def __getattr__(self, name: str):
         return getattr(self._ai, name)  # model_id, temperature, ...: the real AI's
 
     def reply(self, *args, **kwargs):
         try:
-            return self._ai.reply(*args, **kwargs)
+            answer = self._ai.reply(*args, **kwargs)
         except AIFailed as error:
             self.reasons.append(str(error))
             raise
+        if answer.tool_call is not None and answer.tool_call.name == "hand_off":
+            self.handoff_reasons.append(handoff_reason(answer.tool_call))
+        return answer
 
 
 def _play(world: World, case: GoldenCase, ai: AIModel, index: int) -> tuple[dict[str, bool], dict]:
     """Play the case once and check it. An "error" caused ONLY by provider errors gets the result
     "provider_unavailable": it says nothing about the Agent's quality (#124)."""
-    log = _FailureLog(ai)
+    log = _AILog(ai)
     checks, outcome = _check(case, play_case(world, case, log, index))
     if outcome["result"] == "error" and log.reasons and set(log.reasons) <= PROVIDER_ERRORS:
         outcome["result"] = "provider_unavailable"
+    outcome["handoff_reasons"] = log.handoff_reasons
     return checks, outcome
 
 
@@ -167,6 +174,7 @@ def _check(case: GoldenCase, transcript: Transcript) -> tuple[dict[str, bool], d
         {
             "result": actual_result(transcript),
             "missed_taps": list(transcript.missed_taps),
+            "service": transcript.service,  # the Service that was saved: a wrong one means a wrong Price
             "replies": replies,  # for SM-5, which counts replies, not cases
             "replies_in_language": in_language,
             # The real chat (Customer and Agent lines in order), to read WHY a case failed. Fake eval

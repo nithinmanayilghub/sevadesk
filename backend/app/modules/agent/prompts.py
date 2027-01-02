@@ -33,8 +33,7 @@ def _load(version: str) -> Prompt:
 # v8 (issue #114): a Service the Customer names or clearly describes is saved at once; no guess.
 # v9: a price question or a goodbye is never a hand_off.
 # v10 (Story 9.3): at step sent the AI goes by the {booking} blank; it never says when someone arrives.
-# v11: a Price question is answered in the chat ("the Price shows here"), never sent to the team.
-# Code refuses a hand_off with reason price_question (tools.py), because a prompt rule alone did not hold.
+# v11: at step collect, "what does it cost?" gets "the Price shows in this chat", not "ask the team".
 REPLY_PROMPT = _load("reply.v11")
 # The note added to the system prompt for the one rewrite call (Story 6.7, AD-8): the first draft
 # failed the post-check (guardrails.check_reply). Its own file, so Langfuse shows the call was a rewrite.

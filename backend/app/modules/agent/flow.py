@@ -34,9 +34,6 @@ Step = Literal["collect", "price", "slot", "sent"]
 # At most this many time chips under one reply (UX-DR8). More times -> an "Other times" chip.
 SLOT_CHIPS = 4
 
-# A tap on it gives the chat to a person at once (settle.py).
-TEAM_CHIP = ActionChip(type="action", action="talk_to_team", label="Talk to the team")
-
 
 # A Booking in these states means the team owns the job now, or has done it: the chat is at "sent".
 # "completed" too (Story 9.3): "Thanks!" after a done job must not show a new Price for it.
@@ -124,7 +121,7 @@ class BookingFlow:
             return ALLOWED_TOOLS[self.step] | {"start_new_booking"}
         return ALLOWED_TOOLS[self.step]
 
-    def chips(self, offer_team: bool = False) -> list[ChatAction]:
+    def chips(self) -> list[ChatAction]:
         """The chips (tap buttons) under the reply. Built by code, never by the AI (UX-DR9).
 
         - collect, Service still missing: one chip per Service. No Services -> no chips.
@@ -132,15 +129,7 @@ class BookingFlow:
           only which chip; inbox copies this chip back from the saved reply (AR-13).
         - slot: the first SLOT_CHIPS free times, plus "Other times" when there are more.
           No free time at all -> only "Talk to the team" (Story 6.6).
-        - anything else (sent included): no chips.
-        offer_team: code refused a Price hand-off in this turn, so "Talk to the team" comes last."""
-        chips = self._step_chips()
-        if offer_team and TEAM_CHIP not in chips:
-            chips.append(TEAM_CHIP)
-        return chips
-
-    def _step_chips(self) -> list[ChatAction]:
-        """The chips of this step alone."""
+        - anything else (sent included): no chips."""
         if self.step == "collect" and "service_id" in self.missing:
             return [ServiceChip(type="service", service_id=s.service_id, label=s.name) for s in self.services]
         if self.step == "price" and self.quote is not None:
@@ -154,7 +143,7 @@ class BookingFlow:
             ]
         if self.step == "slot":
             if not self.slot_times:
-                return [TEAM_CHIP]
+                return [ActionChip(type="action", action="talk_to_team", label="Talk to the team")]
             chips: list[ChatAction] = [
                 SlotChip(type="slot", starts_at=t.starts_at, label=t.label) for t in self.slot_times[:SLOT_CHIPS]
             ]

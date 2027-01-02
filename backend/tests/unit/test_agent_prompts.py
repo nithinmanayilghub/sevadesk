@@ -85,8 +85,6 @@ def test_price_question_and_goodbye_are_not_a_handoff():
     assert "asks for a discount" in rule
     assert "Call hand_off only after they say yes to that offer." in rule
     assert "write again later" in rule
-    assert "Then call it with reason asked_for_person." in rule  # the yes: never price_question, which code refuses
-    assert "No offer is needed" not in text
     [hand_off] = [tool for tool in TOOLS if tool.name == "hand_off"]
     reason = hand_off.parameters["properties"]["reason"]["description"]
     assert "never a price question or a goodbye" in reason
@@ -94,45 +92,12 @@ def test_price_question_and_goodbye_are_not_a_handoff():
 
 def test_price_question_is_answered_in_the_chat():
     # Regression (error discovery, 2027-01-02): "what does it cost?" got "the team will tell you", but
-    # the Price shows in this chat once the details are saved. The Facts rule taught the AI that.
+    # the Price shows in this chat once the details are saved. Only step collect changes: wider rules
+    # made the AI send discount questions straight to the team (9 of 12 in three eval runs).
     text = REPLY_PROMPT.template
-    facts = text[text.index("Facts:") : text.index("What you know about this Business:")]
-    assert "If the Customer asks for a date, a time, or a promise, say that the team will confirm it soon." in facts
-    assert "Never say that the team will tell or confirm the Price" in facts
     collect = text[text.index("At step collect:") : text.index("At step price:")]
     assert "the Price shows in this chat after the missing details are saved" in collect
-    assert "Do not offer the team for this." in collect
-
-
-def test_asking_what_a_service_costs_names_the_service():
-    # Regression (error discovery, 2027-01-02): "how much does an AC gas refill cost?" names the Service.
-    # The AI did not save it and asked "AC service or AC gas refill?", so the Price never came.
-    assert "Asking what a Service costs also names it." in REPLY_PROMPT.template
-
-
-def test_price_step_does_not_tell_the_customer_to_wait():
-    # Regression (error discovery, 2027-01-02): the Accept button was on screen, but the reply said
-    # "the team will give you more information soon". A discount is still a question for the team.
-    text = REPLY_PROMPT.template
-    price = text[text.index("At step price:") : text.index("At step slot:")]
-    assert "Do not say that the team will contact them or send more information" in price
-    assert "asks for a lower price" in price and "offer to connect them to the team" in price
-
-
-def test_price_answer_has_no_words_the_ai_can_copy_wrong():
-    # Regression (eval run, 2027-01-02): the rule said "it is under your reply", and the AI told Customers
-    # "the Price shown under my reply", in Hinglish even "under YOUR reply". Give it words it can copy.
-    assert "say that it is under your reply" not in REPLY_PROMPT.template
-    assert "say that the Price is shown below" in REPLY_PROMPT.template
-
-
-def test_discount_rule_comes_first_in_the_no_handoff_list():
-    # Regression (eval run, 2027-01-02): a cost rule placed before it, and softer words, made the AI hand
-    # a discount question to a person at once. It must offer first.
-    text = REPLY_PROMPT.template
-    rule = text[text.index("Do not call hand_off for these.") :]
-    assert rule.index("asks for a discount") < rule.index("asks what a Service costs")
-    assert "Say the team can answer price questions" in text
+    assert "do not say that the team will tell them the Price" in collect
 
 
 def test_unknown_questions_offer_a_handoff():

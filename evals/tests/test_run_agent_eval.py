@@ -4,7 +4,7 @@ import json
 import pytest
 
 from app.core.settings import get_settings
-from app.modules.agent.ai import AIFailed
+from app.modules.agent.ai import AIFailed, AIReply, ToolCall
 from app.modules.agent.prompts import REPLY_PROMPT
 from evals import run_agent_eval
 from evals.engine.golden_cases import dataset_version, save_case
@@ -328,6 +328,17 @@ def test_smoke_runs_each_case_twice_and_both_reach_a_request(tmp_path, world):
     assert {c["result"] for c in result["cases"].values()} == {"booking_request"}
     assert result["dataset"] == "golden-smoke"
     assert result["repeats"] == 2
+
+
+def test_the_reason_of_each_hand_off_is_noted():
+    # Behaviour: the result must show WHY the AI gave a chat to a person; the logs of a run do not.
+    class HandOffAI:
+        def reply(self, *args, **kwargs):
+            return AIReply("", 1, 1, ToolCall("c1", "hand_off", {"reason": "asked_for_person"}))
+
+    log = run_agent_eval._AILog(HandOffAI())
+    log.reply("system", [], 5.0)
+    assert log.handoff_reasons == ["asked_for_person"]
 
 
 def test_smoke_uses_its_own_baseline_and_result_files(tmp_path, world, monkeypatch, capsys):
