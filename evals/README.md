@@ -13,7 +13,7 @@ Run from the repo root, in WSL, with Docker running and the AI env vars exported
 ```
 uv run --project backend python -m evals.runner             # the full set (30 cases), as the nightly run does
 uv run --project backend python -m evals.runner --smoke     # the smoke set (10 cases x 2), as CI does on a PR
-uv run --project backend python -m evals.assistant_eval     # 15 questions to the Owner Assistant, as CI does on a PR
+uv run --project backend python -m evals.assistant_eval     # 17 questions to the Owner Assistant, as CI does on a PR
 uv run --project backend pytest evals/tests                 # test the eval code itself (no AI, no cost)
 ```
 
@@ -47,7 +47,7 @@ uv run --project backend pytest evals/tests                 # test the eval code
 | `eval_businesses.py` | The Businesses evals seed: the two demo Businesses plus the fully booked `full` one (Story 7.3) |
 | `eval_world.py` | The test database for golden mode: Docker, migrations, seed |
 | `play.py` | Plays one case on the real Agent; reads what happened |
-| `assistant_eval.py` | The exam for the Owner Assistant (Story 10.1) |
+| `assistant_eval.py` | The exam for the Owner Assistant (Stories 10.1 and 10.2) |
 | `datasets/assistant.json` | Its 15 questions and the exact answers |
 
 ## Golden Dataset (Story 7.1)
@@ -192,17 +192,22 @@ The current smoke baseline (2026-12-21, issue #114, prompt `reply.v8`, same data
 
 - **Read a failed case**: the run page keeps the result file as the artifact `eval-smoke-result` (`eval-full-result` for the nightly run), pass or fail, for 14 days. Each case (`id#run`) holds its `checks`, `result`, `missed_taps` and the real `chat`. Put the chat next to the case file in `datasets/golden/`: count the lines from 0 to find the message a missed tap points at, and read what the Agent said just before it.
 
-## The Owner Assistant questions (Story 10.1)
+## The Owner Assistant questions (Stories 10.1 and 10.2)
 
-`assistant_eval.py` asks the Owner Assistant 15 fixed questions on the real AI: 8 in English, 7 in Hindi or Hinglish. The CI `eval` job runs it after the smoke set, with the same key and the same rule for forks.
+`assistant_eval.py` asks the Owner Assistant 17 fixed questions on the real AI: 9 in English, 8 in Hindi or Hinglish. The CI `eval` job runs it after the smoke set, with the same key and the same rule for forks.
 
 - **Every field must be exact**: what is counted, the status, the Service, the split, the days, the count, the value, and each line of the split. There is no score and no baseline: one wrong answer blocks the merge. A wrong number looks as good as a right one, so "mostly right" is not enough.
 - **The numbers never move**: "now" is always Wednesday 2 December 2026, 12:00 in India, and each run makes a new Business with the jobs in `BOOKINGS` and the chats in `CHATS`. If you change those rows, change the numbers in `assistant.json` too. A test checks that they match.
 - **`"expect": null`** means "the assistant must say that it cannot answer".
+- **`"after": "<case id>"`** marks a follow-up ("And this month?"). It must come right after that case, because the app uses the newest saved answer. Every other case also has an older question before it, and must take nothing from it.
+- **The AI's text is checked too**: each number in it must be a number of the expected answer. The check is separate from the app's own (`check_words.py`), so one bug cannot hide in both.
+- **A missing text is not wrong**: the app shows the plain result when its own check refuses the text. But when fewer than half of the answers have a text, the run fails (or stops with `3` when the AI did not answer).
 - **Exit codes** are the same as above. A failed AI call is tried again after 10, 30 and 60 seconds. If it still fails, the run stops with `3`. A wrong answer is never tried again.
 - **Read a wrong answer**: the run prints the case and the field. `results/assistant.json` holds the full answers (in CI: the artifact `eval-smoke-result`).
 
 The first run (2026-12-31, `gpt-6-luna`, `ask.v1`) had 2 wrong: "Compare this month with last month", and "कल" with a verb in the present. Two new rules in the prompt fixed both; then 15 of 15 passed three times in a row.
+
+Story 10.2 (2027-01-02, `gpt-6-luna`, `ask.v2`, `words.v1`): 17 of 17 passed, and 15 of 15 answers had words, three times in a row. "And last month?" and "और पिछले महीने?" with nothing saved asked for the full question, 5 of 5 each.
 
 ## The full set, nightly or on demand (Story 7.4)
 

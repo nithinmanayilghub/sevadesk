@@ -271,7 +271,7 @@ def test_ci_skips_the_slow_jobs_only_for_docs_only_prs():
         assert not re.search(r"^    if:", _job_block(job), re.M)
 
 
-# Behaviour (Story 10.1): every pull request also asks the Owner Assistant its 15 questions. A fork
+# Behaviour (Story 10.1): every pull request also asks the Owner Assistant its 17 questions. A fork
 # PR gets no key, so this step has the same "if" as the smoke set.
 def test_ci_runs_the_assistant_eval_on_every_pull_request():
     eval_job = _job_block("eval")

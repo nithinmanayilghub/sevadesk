@@ -6,7 +6,7 @@ Numbers:
 - Use only the facts below. If a fact is not there, do not write about it.
 - Copy each number in digits, exactly as it stands. Keep the ₹ sign.
 - Never add, subtract, round, or work out a number. Never write a percent, "double", or "half".
-- Never write a date or a year: the page shows them. Name the period in words, such as "last week".
+- Never write a date or a year: the page shows them. Name the period in words, such as "last week". For one given day write "on that day" ("उस दिन"), and for other given dates "in that period" ("उस अवधि में"), also when the question has the date.
 - "Difference" is the first period minus the second period. A minus sign means that the first period is lower. Write "fewer" or "more", and leave the sign out.
 
 Money:
@@ -15,6 +15,7 @@ Money:
 Names:
 - [TECH_A], [TECH_B] and so on stand for technicians. Copy them exactly, with the brackets.
 - Copy each Service name exactly.
+- You do not know the name of a technician. If the question names one, do not guess who it is. Write the total of all technicians, and that the page shows a line for each one.
 
 Do not give advice or a reason. Do not write a list, a heading, or Markdown.
 

@@ -1,10 +1,18 @@
-# The exam for the Owner Assistant (Story 10.1, FR-35 to FR-37).
+# The exam for the Owner Assistant (Stories 10.1 and 10.2, FR-35 to FR-37).
 # Run from the repo root:  uv run --project backend python -m evals.assistant_eval
 #
 #   question -> the real AI fills in the form -> our code counts -> compare with the expected answer
+#                                              -> the AI writes it in words -> check each number in the text
 #
 # The AI only chooses WHAT to count, so one wrong field gives a wrong number that looks right. That
 # is why every field must match exactly, and one wrong case fails the run: no score, no baseline.
+#
+# The app saves every answer, and it offers the newest one to a follow-up ("And this month?"). So the
+# order of the cases matters: a follow-up comes right after its question. Every other case has an older
+# question before it too, and must take nothing from it.
+#
+# The text may be missing: the app shows no text that fails its own check. But a text that is there
+# must be right, and at least half of the answers must have one.
 #
 # The numbers can be exact because nothing moves: the clock stands still (NOW), and each run makes
 # its own fresh Business with the same jobs and chats (BOOKINGS, CHATS).
@@ -16,8 +24,10 @@ import argparse
 import dataclasses
 import json
 import logging
+import re
 import secrets
 import uuid
+from collections.abc import Iterable
 from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -38,6 +48,7 @@ from app.modules.accounts.schemas import Actor
 from app.modules.agent.ai import AIConfigError, AIModel, get_ai
 from app.modules.agent.metered import NoAIReply
 from app.modules.assistant import service as assistant_service
+from app.modules.assistant.in_words import WORDS_PROMPT
 from app.modules.assistant.request import DateRange, Split, Topic
 from app.modules.assistant.service import Worked
 from app.modules.assistant.understand import ASK_PROMPT, Refusal
@@ -116,6 +127,8 @@ class Answer(BaseModel):
     compare_value_paise: int | None
     # The split: a Service name, or "owner" / "tech1" / "tech2" -> the count and the value.
     lines: dict[str, tuple[int, int | None]]
+    # Only for bookings_by_status over all statuses: how many in each one.
+    by_status: dict[BookingState, int] | None = None
 
 
 class Case(BaseModel):
@@ -124,6 +137,7 @@ class Case(BaseModel):
     id: str
     language: Literal["en", "hi", "hinglish"]
     question: str
+    after: str | None = None  # a follow-up: the id of the case just before it in the file
     expect: Answer | None  # None = "we cannot answer this". Required, so a typo never means None.
 
 
@@ -137,6 +151,9 @@ def load_cases(path: Path) -> list[Case]:
         raise BadInput(f"no cases in {path}")
     if len({case.id for case in cases}) != len(cases):
         raise BadInput(f"two cases have the same id in {path}")
+    for before, case in zip([None, *cases], cases, strict=False):
+        if case.after is not None and (before is None or before.id != case.after):
+            raise BadInput(f"{case.id} must come right after {case.after} in {path}")
     return cases
 
 
@@ -215,14 +232,14 @@ def _india(text: str) -> datetime:
 # ---------------------------------------------------------------- asking and comparing
 
 
-def ask(shop: Shop, question: str, ai: AIModel) -> Answer | None:
-    """The app's own answer (assistant.service.work_out), as an Answer.
+def ask(shop: Shop, question: str, ai: AIModel) -> Worked | Refusal:
+    """The app's own answer (assistant.service.work_out).
 
     A failed AI call is tried again after each wait. The last failure raises NoAIReply. A wrong
     answer is never tried again: a second try would hide an AI that is right only sometimes."""
     for wait in (*REPLAY_WAITS, None):
         try:
-            return _answer(shop, assistant_service.work_out(shop.owner, hide_phones(question), ai))
+            return assistant_service.work_out(shop.owner, hide_phones(question), ai)
         except NoAIReply as error:
             # Another reason (e.g. the run's money limit) does not go away after a wait.
             if wait is None or error.reason != "ai_failed":
@@ -252,6 +269,7 @@ def _answer(shop: Shop, worked: Worked | Refusal) -> Answer | None:
             shop.people.get(line.label or "", line.label or "nobody"): (line.count, line.value_paise)
             for line in first.lines
         },
+        by_status=first.by_status,
     )
 
 
@@ -267,6 +285,32 @@ def differences(expected: Answer | None, actual: Answer | None) -> list[str]:
         return ["answered, but it must say it cannot" if expected is None else "said it cannot answer"]
     want, got = expected.model_dump(mode="json"), actual.model_dump(mode="json")
     return [f"{field}: expected {want[field]}, got {got[field]}" for field in want if want[field] != got[field]]
+
+
+def text_problem(text: str, want: Answer, emails: Iterable[str]) -> str | None:
+    """The first wrong thing in the AI's text, or None. want: the expected answer.
+
+    The app has its own check (assistant/check_words.py). This one is separate on purpose: it knows
+    only the expected answer, so one bug cannot hide in both."""
+    for email in emails:
+        text = text.replace(email, "")  # "tech1@..." has a digit that is not a number of the answer
+    # "₹1,047" is 1047. int() reads Hindi digits too.
+    found = [int(number.replace(",", "")) for number in re.findall(r"\d[\d,]*", text)]
+    counts = {want.count, *(count for count, _ in want.lines.values()), *(want.by_status or {}).values()}
+    values = {want.value_paise, *(value for _, value in want.lines.values())}
+    if want.compare_count is not None:
+        counts |= {want.compare_count, abs(want.count - want.compare_count)}
+    if want.value_paise is not None and want.compare_value_paise is not None:
+        values |= {want.compare_value_paise, abs(want.value_paise - want.compare_value_paise)}
+    allowed = counts | {value // 100 for value in values if value is not None}
+    for number in found:
+        if number not in allowed:
+            return f"{number} is not in the answer"
+    if want.split_by is None and want.compare_dates is None:
+        main = {want.count} if want.value_paise is None else {want.count, want.value_paise // 100}
+        if not main & set(found):
+            return "the answer's number is missing"
+    return None
 
 
 # ---------------------------------------------------------------- the command
@@ -299,30 +343,50 @@ def main(argv: list[str] | None = None, *, ai: AIModel | None = None, world: Wor
 
 
 def _run(cases: list[Case], shop: Shop, ai: AIModel, out: Path) -> int:
-    print(f"Owner Assistant eval: {len(cases)} questions, model {ai.model_id}, prompt {ASK_PROMPT.version}")
+    prompts = f"{ASK_PROMPT.version}, {WORDS_PROMPT.version}"
+    print(f"Owner Assistant eval: {len(cases)} questions, model {ai.model_id}, prompts {prompts}")
     results: dict[str, dict] = {}
     unavailable: str | None = None
     for case in cases:
         try:
-            actual = ask(shop, case.question, ai)
+            worked = ask(shop, case.question, ai)
         except NoAIReply as error:
             # Stop here: the next questions would wait for the same outage.
             unavailable = f"{case.id}: no answer from the AI ({error.reason})"
             break
+        actual = _answer(shop, worked)
         wrong = differences(case.expect, actual)
+        words = worked.answer.words if isinstance(worked, Worked) else None
+        if words is not None and case.expect is not None and not wrong:
+            problem = text_problem(words, case.expect, shop.people)
+            wrong = [f"text: {problem}"] if problem else []
         results[case.id] = {
             "question": case.question,
             "wrong": wrong,
             "actual": actual.model_dump(mode="json") if actual else None,
+            "words": words,
+            "words_outcome": worked.words if isinstance(worked, Worked) else None,
         }
         print(f"{case.id}: {'WRONG: ' + '; '.join(wrong) if wrong else 'ok'}")
 
     failed = [case_id for case_id, result in results.items() if result["wrong"]]
-    passed = not failed and unavailable is None
+    outcomes = [result["words_outcome"] for result in results.values() if result["words_outcome"]]
+    with_words = outcomes.count("ok")
+    print(f"{with_words} of {len(outcomes)} answers have words")
+    too_few_words = False
+    if with_words * 2 < len(outcomes) and not failed and unavailable is None:
+        # Enough of them failed only because the AI was down: that says nothing about the prompt.
+        if (with_words + outcomes.count("no_ai")) * 2 >= len(outcomes):
+            unavailable = "too few answers have words: the AI did not answer"
+        else:
+            too_few_words = True
+    passed = not failed and not too_few_words and unavailable is None
     if unavailable:
         print(unavailable)
     if failed:
         print(f"FAIL: {len(failed)} wrong of {len(results)} asked")
+    elif too_few_words:
+        print("FAIL: fewer than half of the answers have words")
     elif unavailable:
         print("AI NOT AVAILABLE: rerun the eval")
     else:
@@ -330,14 +394,14 @@ def _run(cases: list[Case], shop: Shop, ai: AIModel, out: Path) -> int:
     # Fake questions and fake jobs only, so the file is safe to keep in a CI artifact.
     result = {
         "model": ai.model_id,
-        "prompt_version": ASK_PROMPT.version,
+        "prompt_version": prompts,
         "cases": results,
         "unavailable": unavailable,
         "passed": passed,
     }
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
-    if failed:  # wins over 3: a wrong answer is known
+    if failed or too_few_words:  # wins over 3: a wrong answer is known
         return 1
     return 3 if unavailable else 0
 

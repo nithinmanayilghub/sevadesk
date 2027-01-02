@@ -94,6 +94,25 @@
     }
   },
   {
+    "id": "en-follow-up",
+    "language": "en",
+    "question": "And this month?",
+    "after": "en-one-service",
+    "expect": {
+      "topic": "completed_jobs",
+      "status": null,
+      "service": "Fan installation",
+      "split_by": null,
+      "dates": ["2026-12-01", "2026-12-31"],
+      "compare_dates": null,
+      "count": 1,
+      "compare_count": null,
+      "value_paise": 34900,
+      "compare_value_paise": null,
+      "lines": {}
+    }
+  },
+  {
     "id": "en-waiting-now",
     "language": "en",
     "question": "How many booking requests are waiting for an answer?",
@@ -158,6 +177,29 @@
     }
   },
   {
+    "id": "hi-follow-up",
+    "language": "hi",
+    "question": "और इस महीने?",
+    "after": "hi-top-service",
+    "expect": {
+      "topic": "completed_jobs",
+      "status": null,
+      "service": null,
+      "split_by": "service",
+      "dates": ["2026-12-01", "2026-12-31"],
+      "compare_dates": null,
+      "count": 2,
+      "compare_count": null,
+      "value_paise": 54800,
+      "compare_value_paise": null,
+      "lines": {
+        "Tap repair": [1, 19900],
+        "Fan installation": [1, 34900],
+        "Bathroom deep cleaning": [0, 0]
+      }
+    }
+  },
+  {
     "id": "hi-tomorrow",
     "language": "hi",
     "question": "कल कितनी बुकिंग हैं?",
@@ -169,6 +211,7 @@
       "dates": ["2026-12-03", "2026-12-03"],
       "compare_dates": null,
       "count": 2,
+      "by_status": { "confirmed": 2 },
       "compare_count": null,
       "value_paise": null,
       "compare_value_paise": null,
@@ -187,6 +230,7 @@
       "dates": ["2026-11-15", "2026-11-15"],
       "compare_dates": null,
       "count": 2,
+      "by_status": { "completed": 1, "cancelled": 1 },
       "compare_count": null,
       "value_paise": null,
       "compare_value_paise": null,
