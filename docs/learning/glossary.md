@@ -385,3 +385,7 @@ Plain-word meanings. Newest terms at the bottom.
 - **Untrusted input** - Data that can be wrong or hostile, so code checks it before use. What a person types is untrusted, and so is what an AI sends back.
 - **Half-open range** - A stretch of time that includes its start but not its end: from 1 November 00:00 up to, but not at, 1 December 00:00. No moment is lost, and none counts twice.
 - **Fixed clock** - A test clock that stands still. The test always gives the same dates, so the right answer never changes.
+- **Saved Answer** - One question of an Owner with its answer, as it was at that moment. It never changes. The newest 100 of each Business stay.
+- **Follow-up** - A question that is not complete by itself, like "And last month?". The AI remembers nothing, so code sends it the newest question of today.
+- **Token (stand-in)** - A made-up name that code sends to the AI in place of personal data: `[TECH_A]` for a Technician's email. Code puts the real one back after the call. Not the same as an AI's "token" (a piece of a word that you pay for).
+- **Guardrail** - A rule in code that checks what an AI made before a person sees it. A bad text is dropped, and the Owner sees the plain numbers.

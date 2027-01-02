@@ -15,7 +15,7 @@ from app.core.redis_client import get_redis
 from app.core.settings import get_settings
 from app.modules.agent import cap, metered
 from app.modules.agent.adapters.fake import FakeAI
-from app.modules.agent.ai import AIFailed, ToolCall, get_ai
+from app.modules.agent.ai import AIFailed, AIReply, ToolCall, get_ai
 from app.modules.assistant import service
 from app.modules.business import service as business_service
 
@@ -46,10 +46,28 @@ class RecordingAI(FakeAI):
     def __init__(self, **request):
         super().__init__(script=[ToolCall("1", "make_report", request)])
         self.sent = ""
+        self.calls = 0
 
     def reply(self, system, turns, timeout_seconds, tools=(), steps=(), may_call_tools=True):
+        self.calls += 1
         self.sent += f"{system} {turns} {tools} {steps}"
         return super().reply(system, turns, timeout_seconds, tools, steps, may_call_tools)
+
+
+class TwoStepAI(FakeAI):
+    """Like the real AI: it fills in the form when it gets the tool, else it writes this text.
+    before_words runs at the start of the second call."""
+
+    def __init__(self, words="You finished 1 job.", before_words=None, **request):
+        super().__init__(script=[ToolCall("1", "make_report", request)])
+        self.words, self.before_words = words, before_words
+
+    def reply(self, system, turns, timeout_seconds, tools=(), steps=(), may_call_tools=True):
+        if tools:
+            return super().reply(system, turns, timeout_seconds, tools, steps, may_call_tools)
+        if self.before_words is not None:
+            self.before_words(timeout_seconds)
+        return AIReply(self.words, 1, 1)
 
 
 def _ask(client, question="How many jobs did we finish today?"):
@@ -68,6 +86,7 @@ def test_owner_gets_exact_numbers(sign_up_owner, use_ai):
         "answered": True,
         "language": "en",
         "text": "Finished jobs: 1. Value of finished jobs: ₹499.",
+        "words": None,  # this FakeAI writes no words
         "counted": "Finished jobs",
         "parts": [
             {
@@ -78,6 +97,64 @@ def test_owner_gets_exact_numbers(sign_up_owner, use_ai):
         ],
         "note": 'The final amount can differ: each Price is a "starting from" amount.',
     }
+
+
+def test_owner_sees_words_and_the_numbers(sign_up_owner, use_ai):
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    book(business_id, service_id, MON_10, "completed")
+    use_ai(TwoStepAI(topic="completed_jobs", period={"kind": "today"}))
+
+    answer = _ask(owner).json()
+
+    assert answer["words"] == "You finished 1 job."
+    assert answer["text"] == answer["parts"][0]["text"] == "Finished jobs: 1. Value of finished jobs: ₹499."
+
+
+def test_wrong_number_shows_the_plain_result(sign_up_owner, use_ai, caplog):
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    book(business_id, service_id, MON_10, "completed")
+    use_ai(TwoStepAI("You finished 2 jobs.", topic="completed_jobs"))
+
+    with caplog.at_level(logging.INFO):
+        response = _ask(owner)
+
+    assert response.status_code == 200
+    assert response.json()["words"] is None
+    assert response.json()["text"].startswith("Finished jobs: 1.")
+    [line] = [r for r in caplog.records if r.getMessage() == "assistant question finished"]
+    assert (line.outcome, line.words) == ("answered", "refused")
+
+
+@pytest.mark.parametrize("why", ["ai_failed", "too_slow", "daily_cap"])
+def test_second_call_problem_shows_the_plain_result(sign_up_owner, use_ai, monkeypatch, caplog, why):
+    # The numbers are ready before the second call, so its failure must never hide them.
+    owner, business_id, service_id = make_shop(sign_up_owner)
+    book(business_id, service_id, MON_10, "completed")
+    second_calls = []
+
+    def problem(timeout_seconds):
+        second_calls.append(timeout_seconds)
+        if why == "too_slow":
+            time.sleep(timeout_seconds)
+        raise AIFailed("timeout" if why == "too_slow" else "error")
+
+    use_ai(TwoStepAI(before_words=problem, topic="completed_jobs"))
+    if why == "too_slow":
+        monkeypatch.setattr(service, "WORDS_DEADLINE_SECONDS", 0.5)
+        monkeypatch.setattr(metered, "MIN_AI_SECONDS", 0.1)
+    if why == "daily_cap":  # exactly one more call is allowed
+        get_redis().set(cap.cap_key(business_id, cap.utc_today()), get_settings().agent_daily_cap - 1)
+
+    with caplog.at_level(logging.INFO):
+        response = _ask(owner)
+
+    assert response.status_code == 200
+    assert response.json()["words"] is None
+    assert response.json()["text"].startswith("Finished jobs: 1.")
+    assert len(second_calls) == (0 if why == "daily_cap" else 1)
+    assert all(seconds <= service.WORDS_DEADLINE_SECONDS for seconds in second_calls)  # its own time limit
+    [line] = [r for r in caplog.records if r.getMessage() == "assistant question finished"]
+    assert (line.outcome, line.words) == ("answered", "no_ai")
 
 
 @pytest.mark.parametrize("role", ["staff", "technician"])
@@ -113,6 +190,8 @@ def test_ai_gets_no_saved_personal_data(sign_up_owner, invite_member, use_ai):
 
     answer = _ask(owner, "Who did the most jobs?").json()
 
+    assert ai.calls == 2  # the form, then the words: the second call carries the result
+    assert "- [TECH_A]: " in ai.sent  # a token stands in for the email
     assert "Fan repair" in ai.sent and "Who did the most jobs?" in ai.sent  # the recorder works
     for secret in ("Asha", "9876543210", "MG Road", "noise", "secret message", owner_email, technician.email):
         assert secret not in ai.sent
@@ -156,7 +235,7 @@ def test_no_database_connection_is_held_during_the_ai_call(sign_up_owner, use_ai
     use_ai(_fake(on_reply=lambda: held.append(get_engine().pool.checkedout()), topic="completed_jobs"))
 
     assert _ask(owner).status_code == 200
-    assert held == [0]
+    assert held == [0, 0]  # the form, then the words
 
 
 def test_midnight_during_the_ai_call_keeps_the_day_the_ai_saw(sign_up_owner, use_ai, monkeypatch):

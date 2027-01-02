@@ -12,6 +12,10 @@ from app.modules.agent.ai import AIFailed, AIReply, ToolCall, ToolSpec, ToolStep
 # and FakeAI asks for save_booking_details with those details. Only FakeAI knows this command; a
 # real AI never sees special treatment, and production never runs FakeAI.
 BOOKING_PREFIX = "fake-book:"
+# The same for the Owner Assistant (Story 10.2): the E2E test types this line on the Ask page, and
+# FakeAI fills in the report request (assistant/request.py). Only these two keys:
+#   fake-ask: topic=completed_jobs; period=this_month
+ASK_PREFIX = "fake-ask:"
 # The text keys the save tool takes as they are. "service" is a Service NAME, turned into its id.
 _TEXT_KEYS = frozenset({"name", "phone", "address", "problem"})
 # The Services list in the system prompt: one "- {service_id}: {name}" line each (flow.py).
@@ -23,30 +27,50 @@ def _plain(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def _is_book_command(
-    turns: list[Turn], tools: Sequence[ToolSpec], steps: Sequence[ToolStep], may_call_tools: bool
+def _is_command(
+    prefix: str,
+    tool_name: str,
+    turns: list[Turn],
+    tools: Sequence[ToolSpec],
+    steps: Sequence[ToolStep],
+    may_call_tools: bool,
 ) -> bool:
-    """True when FakeAI should answer a fake-book line with the save tool. All must hold:
-    tools are allowed now, no tool ran yet this turn (so it asks once, not in a loop), the save
-    tool is offered, and the NEWEST turn is the Customer's fake-book line (an older one is done)."""
+    """True when FakeAI should answer a command line with this tool. All must hold:
+    tools are allowed now, no tool ran yet this turn (so it asks once, not in a loop), the tool is
+    offered, and the NEWEST turn is the person's command line (an older one is done)."""
     newest = turns[-1] if turns else None
     return (
         may_call_tools
         and not steps
-        and any(tool.name == "save_booking_details" for tool in tools)
+        and any(tool.name == tool_name for tool in tools)
         and newest is not None
         and newest.role == "customer"
-        and newest.text.strip().startswith(BOOKING_PREFIX)
+        and newest.text.strip().startswith(prefix)
     )
+
+
+def _pairs(text: str, prefix: str) -> list[tuple[str, str]]:
+    """The "key=value" pairs of a command line."""
+    pairs = (pair.partition("=") for pair in text.strip().removeprefix(prefix).split(";"))
+    return [(key.strip(), value.strip()) for key, _, value in pairs]
+
+
+def _report_arguments(text: str) -> dict[str, object]:
+    """The report tool's arguments from a fake-ask line. Unknown keys are dropped."""
+    given = dict(_pairs(text, ASK_PREFIX))
+    arguments: dict[str, object] = {}
+    if "topic" in given:
+        arguments["topic"] = given["topic"]
+    if "period" in given:
+        arguments["period"] = {"kind": given["period"]}
+    return arguments
 
 
 def _booking_arguments(text: str, system: str) -> dict[str, str]:
     """The save tool's arguments from a fake-book line. Unknown keys are dropped: the tool refuses
     any key it does not know (extra="forbid"). An unknown Service name sends no service_id."""
     arguments: dict[str, str] = {}
-    for pair in text.strip().removeprefix(BOOKING_PREFIX).split(";"):
-        key, _, value = pair.partition("=")
-        key, value = key.strip(), value.strip()
+    for key, value in _pairs(text, BOOKING_PREFIX):
         if key in _TEXT_KEYS:
             arguments[key] = value
         elif key == "service":
@@ -98,9 +122,13 @@ class FakeAI:
         if may_call_tools and len(steps) < len(self.script):
             return AIReply("", input_words, 0, tool_call=self.script[len(steps)])
         # The fake-book command (Story 8.4): ask for the save tool once, at the start of the turn.
-        if _is_book_command(turns, tools, steps, may_call_tools):
+        if _is_command(BOOKING_PREFIX, "save_booking_details", turns, tools, steps, may_call_tools):
             arguments = _booking_arguments(turns[-1].text, system)
             return AIReply("", input_words, 0, tool_call=ToolCall("fake-book", "save_booking_details", arguments))
+        # The fake-ask command (Story 10.2): fill in the report request.
+        if _is_command(ASK_PREFIX, "make_report", turns, tools, steps, may_call_tools):
+            report = _report_arguments(turns[-1].text)
+            return AIReply("", input_words, 0, tool_call=ToolCall("fake-ask", "make_report", report))
         # Every Customer Message since the last Business turn: shows which Messages one reply covers.
         unanswered: list[str] = []
         for turn in turns:

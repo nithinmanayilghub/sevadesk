@@ -58,6 +58,12 @@ function partsIn(moment: Date, timeZone: string) {
   return { year: get("year"), month: get("month"), day: get("day"), hour: get("hour"), minute: get("minute") };
 }
 
+// "Wed, 4 Nov". The weekday is built in UTC from the calendar date, so no timezone can move it.
+function dayText(at: { year: number; month: number; day: number }): string {
+  const weekday = WEEKDAYS[new Date(Date.UTC(at.year, at.month - 1, at.day)).getUTCDay()];
+  return `${weekday}, ${at.day} ${MONTHS[at.month - 1]}`;
+}
+
 // An Inbox row's time (story 4.3), in the BUSINESS timezone (UX-DR4), not the viewer's:
 // today -> "10:42 am"; earlier this year -> "Wed, 4 Nov"; an older year -> "Thu, 4 Dec 2025".
 // "Today" is also the Business's today: 23:30 UTC is already the next day in IST.
@@ -67,18 +73,22 @@ export function formatListTime(iso: string, now: Date, timeZone: string): string
   if (at.year === today.year && at.month === today.month && at.day === today.day) {
     return formatTime(`${at.hour}:${at.minute}`);
   }
-  // The weekday of that calendar date (built in UTC, so no timezone can move it).
-  const weekday = WEEKDAYS[new Date(Date.UTC(at.year, at.month - 1, at.day)).getUTCDay()];
-  const date = `${weekday}, ${at.day} ${MONTHS[at.month - 1]}`;
-  return at.year === today.year ? date : `${date} ${at.year}`;
+  return at.year === today.year ? dayText(at) : `${dayText(at)} ${at.year}`;
 }
 
 // A Slot start for the booking form (story 5.2), in the BUSINESS timezone (UX-DR4):
 // "2026-11-30T04:30:00Z" in Asia/Kolkata -> "Mon, 30 Nov, 10:00 am".
 export function formatSlot(iso: string, timeZone: string): string {
   const at = partsIn(new Date(iso), timeZone);
-  const weekday = WEEKDAYS[new Date(Date.UTC(at.year, at.month - 1, at.day)).getUTCDay()];
-  return `${weekday}, ${at.day} ${MONTHS[at.month - 1]}, ${formatTime(`${at.hour}:${at.minute}`)}`;
+  return `${dayText(at)}, ${formatTime(`${at.hour}:${at.minute}`)}`;
+}
+
+// When a saved answer was asked (story 10.2), in the BUSINESS timezone: "Mon, 30 Nov, 10:42 am",
+// and in another year "Mon, 30 Nov 2026, 10:42 am".
+export function formatMoment(iso: string, now: Date, timeZone: string): string {
+  const at = partsIn(new Date(iso), timeZone);
+  if (at.year === partsIn(now, timeZone).year) return formatSlot(iso, timeZone);
+  return `${dayText(at)} ${at.year}, ${formatTime(`${at.hour}:${at.minute}`)}`;
 }
 
 // ---------------------------------------------------------------- the Calendar (story 5.4)

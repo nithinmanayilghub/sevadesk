@@ -186,7 +186,8 @@ jobs:
           AI_MODEL: gpt-6-luna
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: uv run --project backend python -m evals.runner --smoke
-      # Story 10.1: 15 questions to the Owner Assistant on the real AI. Every number must be exact.
+      # Stories 10.1 and 10.2: 17 questions to the Owner Assistant on the real AI. Every number must be
+      # exact, also in the AI's own text.
       # The same "if" and key as the smoke set above.
       - name: Run the Owner Assistant questions
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository

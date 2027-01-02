@@ -12,6 +12,7 @@ from app.core.text import format_rupees, has_devanagari
 from app.modules.assistant.report import Line, PeriodResult, Report
 from app.modules.assistant.request import PeriodKind, ReportRequest, Split, Topic
 from app.modules.assistant.schemas import AnswerLine, AnswerOut, AnswerPart, Language
+from app.modules.assistant.understand import Refusal
 from app.modules.bookings.schemas import BookingState
 
 
@@ -26,7 +27,7 @@ class _Words:
     difference: str
     value_difference: str
     note: str
-    cannot_answer: str
+    refusals: dict[Refusal, str]  # the page shows example questions below it
     no_technician: str
     all_time: str
     waiting_now: str
@@ -52,7 +53,10 @@ _WORDS: dict[Language, _Words] = {
         difference="Difference",
         value_difference="Difference in value",
         note='The final amount can differ: each Price is a "starting from" amount',
-        cannot_answer="I can't answer that question. Try one of these:",
+        refusals={
+            "cannot_answer": "I can't answer that question. Try one of these:",
+            "needs_full_question": "Please ask the full question. For example:",
+        },
         no_technician="No Technician",
         all_time="All time",
         waiting_now="Waiting now",
@@ -101,7 +105,10 @@ _WORDS: dict[Language, _Words] = {
         difference="अंतर",
         value_difference="कीमत में अंतर",
         note="अंतिम रकम अलग हो सकती है: हर कीमत शुरुआती कीमत है",
-        cannot_answer="इस सवाल का जवाब नहीं मिल सकता। इनमें से कोई पूछें:",
+        refusals={
+            "cannot_answer": "इस सवाल का जवाब नहीं मिल सकता। इनमें से कोई पूछें:",
+            "needs_full_question": "कृपया पूरा सवाल पूछें। जैसे:",
+        },
         no_technician="कोई तकनीशियन नहीं",
         all_time="अब तक का कुल",
         waiting_now="अभी इंतज़ार में",
@@ -157,9 +164,9 @@ def language_of(question: str) -> Language:
     return "hi" if has_devanagari(question) else "en"
 
 
-def cannot_answer(language: Language) -> AnswerOut:
-    """The answer to a question we do not understand or do not support. No number in it."""
-    text = _WORDS[language].cannot_answer
+def refuse(refusal: Refusal, language: Language) -> AnswerOut:
+    """The answer when we count nothing: we cannot answer, or we need the full question. No number in it."""
+    text = _WORDS[language].refusals[refusal]
     return AnswerOut(answered=False, language=language, text=text, counted=None, parts=[], note=None)
 
 
@@ -191,6 +198,12 @@ def write_answer(report: Report, language: Language) -> AnswerOut:
         parts=parts,
         note=words.note + words.stop if topic == "completed_jobs" and found else None,
     )
+
+
+def about(answer: AnswerOut) -> str:
+    """What an answer counted and when: its line in the list of Saved Answers.
+    "New chats · This week (…) / Last week (…)" for a comparison."""
+    return f"{answer.counted} · {' / '.join(part.period for part in answer.parts)}"
 
 
 def _label(request: ReportRequest, words: _Words) -> str:

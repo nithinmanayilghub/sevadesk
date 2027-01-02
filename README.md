@@ -394,7 +394,7 @@ npm run gen:api
 | Evals | `uv run --project backend python -m evals.runner --smoke` | Needs Docker and an AI key. Costs a few cents. |
 | E2E | see below | Real browsers against the whole stack |
 
-### E2E tests (three user journeys in real browsers)
+### E2E tests (user journeys in real browsers)
 
 Playwright drives Chromium, WebKit, and Firefox, at phone and desktop width.
 
@@ -403,6 +403,7 @@ Playwright drives Chromium, WebKit, and Firefox, at phone and desktop width.
 | UJ-1 | A customer books; the owner confirms; the Chat Page shows "Confirmed" within 5 s, and then each job step |
 | UJ-2 | A customer asks for a person; staff take over, book by hand, and give the chat back |
 | UJ-3 | An owner signs up, adds Services and working hours, and copies the chat link |
+| Owner asks | An owner asks a question, loads the page again, opens the saved answer, and asks it again |
 
 The E2E stack serves `https://localhost` (WebKit keeps our `Secure` cookies only over HTTPS) and always uses the Fake AI. It is its own Docker project (`sevadesk-e2e`), so its data never mixes with the dev stack.
 
@@ -434,7 +435,7 @@ flowchart LR
 |---|---|---|
 | `lint` | Python style (ruff), module import rules (import-linter), frontend style and types | `uv run --project backend ruff check .` · `uv run --project backend ruff format --check .` · `cd backend && uv run lint-imports` · `cd frontend && npm run lint && npm run typecheck` |
 | `test` | All tests, coverage ≥ 80%, one Alembic head, migrations undo cleanly, API client matches the API | `cd backend && uv run pytest --cov` · `uv run --project backend pytest evals/tests --cov --cov-config=evals/.coveragerc` · `cd frontend && npm test` |
-| `e2e` | UJ-1, UJ-2, UJ-3 in three browsers, at 360 px and desktop width | see "E2E tests" above |
+| `e2e` | UJ-1, UJ-2, UJ-3, and "Owner asks" in three browsers, at 360 px and desktop width | see "E2E tests" above |
 | `eval` | The AI scores are not below the baseline | `uv run --project backend python -m evals.runner --smoke` |
 | `build` | Docker images for `amd64` and `arm64`; on `main` they go to `ghcr.io/nithinmanayilghub/sevadesk-*` | `docker compose -f infra/compose/docker-compose.yml build` |
 | `deploy` | On `main` only: the demo server pulls the new images | — |

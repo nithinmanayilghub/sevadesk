@@ -1,4 +1,4 @@
-# Tests for evals/assistant_eval.py (Story 10.1): the exam for the Owner Assistant.
+# Tests for evals/assistant_eval.py (Stories 10.1 and 10.2): the exam for the Owner Assistant.
 # The AI is a scripted one, so no test needs a network or money. `world` is a real test database.
 import json
 import re
@@ -15,8 +15,8 @@ def form_for(case, system: str) -> dict:
     """The form a perfect AI fills in for this case. The Service id comes from the prompt's list."""
     want = case.expect
     if want is None:
-        return {"topic": "cannot_answer"}
-    form = {"topic": want.topic}
+        return {"follow_up": False, "topic": "cannot_answer"}
+    form = {"follow_up": case.after is not None, "topic": want.topic}
     if want.service:
         form["service_id"] = re.search(rf"^- (\S+): {re.escape(want.service)}$", system, re.MULTILINE).group(1)
     if want.status:
@@ -31,20 +31,34 @@ def form_for(case, system: str) -> dict:
 
 class PerfectAI:
     """Answers every question of the dataset right. `wrong` changes one case's form; `fail` lists,
-    per case id, how many times the AI fails first."""
+    per case id, how many times the AI fails first. Both are about the form.
+    The second call offers no tool. It gets a right text, copied from the facts in its prompt, or
+    the one in `texts` for this case. None = the AI fails there."""
 
     model_id = "script"
     max_output_tokens = 0
     temperature = 0.0
 
-    def __init__(self, wrong: dict[str, dict] | None = None, fail: dict[str, int] | None = None):
+    def __init__(
+        self,
+        wrong: dict[str, dict] | None = None,
+        fail: dict[str, int] | None = None,
+        texts: dict[str, str | None] | None = None,
+    ):
         self.cases = {case.question: case for case in load_cases(DATASET)}
         self.wrong = wrong or {}
         self.fail = dict(fail or {})
+        self.texts = texts or {}
         self.asked: list[str] = []
 
     def reply(self, system, turns, timeout_seconds, tools=(), steps=(), may_call_tools=True) -> AIReply:
         case = self.cases[turns[-1].text]
+        if not tools:
+            right = re.search(r"^Period: .*\n(.+)$", system, re.MULTILINE).group(1)
+            text = self.texts.get(case.id, right)
+            if text is None:
+                raise AIFailed("APITimeoutError")
+            return AIReply(text, 0, 0)
         self.asked.append(case.id)
         if self.fail.get(case.id, 0) > 0:
             self.fail[case.id] -= 1
@@ -67,11 +81,20 @@ def run(tmp_path, ai, world: World, *extra: str) -> tuple[int, dict]:
 # ---------------------------------------------------------------- the dataset
 
 
-def test_dataset_has_15_cases_and_about_half_hindi():
+def test_dataset_has_17_cases_and_about_half_hindi():
     cases = load_cases(DATASET)
-    assert len(cases) == 15
-    assert [case.language for case in cases].count("en") == 8
+    assert len(cases) == 17
+    assert [case.language for case in cases].count("en") == 9
     assert sum(1 for case in cases if re.search(r"[\u0900-\u097f]", case.question)) >= 3
+
+
+def test_dataset_has_a_follow_up_in_english_and_in_hindi():
+    follow_ups = [case for case in load_cases(DATASET) if case.after]
+    assert [(case.id, case.after) for case in follow_ups] == [
+        ("en-follow-up", "en-one-service"),
+        ("hi-follow-up", "hi-top-service"),
+    ]
+    assert all(form_for(case, "- 1: Fan installation")["follow_up"] is True for case in follow_ups)
 
 
 def test_dataset_covers_every_kind_of_question():
@@ -99,7 +122,10 @@ def test_perfect_ai_passes_so_the_expected_numbers_match_the_seeded_jobs(world, 
     code, result = run(tmp_path, PerfectAI(), world)
     assert code == 0, capsys.readouterr().out
     assert result["passed"] is True
-    assert len(result["cases"]) == 15
+    assert len(result["cases"]) == 17
+    assert result["cases"]["en-follow-up"]["words"] == "Finished jobs: 1. Value of finished jobs: ₹349."
+    assert result["cases"]["en-follow-up"]["words_outcome"] == "ok"
+    assert result["cases"]["en-forecast"]["words"] is None
 
 
 def test_a_wrong_period_fails_and_names_the_case_and_the_field(world, tmp_path, capsys):
@@ -156,7 +182,7 @@ def test_one_ai_failure_is_tried_again(world, tmp_path):
 
 def test_an_ai_that_is_down_exits_3_and_stops(world, tmp_path, capsys):
     # Behaviour: "the AI was down" is not "the AI got worse". The first case that uses up its tries
-    # ends the run, so an outage does not hold the CI job for 15 cases x 100 seconds.
+    # ends the run, so an outage does not hold the CI job for 17 cases x 100 seconds.
     ai = PerfectAI(fail={"en-jobs-this-week": 99})
     code, result = run(tmp_path, ai, world)
     assert code == 3
@@ -171,6 +197,78 @@ def test_a_wrong_answer_wins_over_an_outage(world, tmp_path):
     assert run(tmp_path, ai, world)[0] == 1
 
 
+# ---------------------------------------------------------------- the AI's text
+
+
+def test_wrong_number_in_the_text_fails(world, tmp_path, capsys, monkeypatch):
+    # Behaviour: the app checks the text too. If that check has a bug, this exam still finds the number.
+    monkeypatch.setattr("app.modules.assistant.in_words.problem_in", lambda *_: None)
+    ai = PerfectAI(texts={"en-jobs-this-week": "You finished 4 jobs."})
+    code, result = run(tmp_path, ai, world)
+    assert code == 1
+    assert "en-jobs-this-week: WRONG: text: 4 is not in the answer" in capsys.readouterr().out
+    assert result["cases"]["en-jobs-this-week"]["words"] == "You finished 4 jobs."
+
+
+def _answered() -> list[str]:
+    return [case.id for case in load_cases(DATASET) if case.expect]
+
+
+def test_one_plain_result_passes(world, tmp_path):
+    # Behaviour: a refused text is the guardrail at work, not a wrong answer.
+    code, result = run(tmp_path, PerfectAI(texts={"en-jobs-this-week": "You finished 999 jobs."}), world)
+    assert code == 0
+    assert result["cases"]["en-jobs-this-week"]["words_outcome"] == "refused"
+    assert result["cases"]["en-jobs-this-week"]["words"] is None
+
+
+@pytest.mark.parametrize(("without", "code"), [(7, 0), (8, 1)])
+def test_too_few_texts_fail(world, tmp_path, capsys, without, code):
+    # Behaviour: 8 of the 15 answers must have words. Else the feature is broken, and nobody would see it.
+    texts = dict.fromkeys(_answered()[:without], "You finished 999 jobs.")
+    got, result = run(tmp_path, PerfectAI(texts=texts), world)
+    assert got == code
+    assert result["passed"] is (code == 0)
+    assert f"{15 - without} of 15 answers have words" in capsys.readouterr().out
+
+
+def test_no_ai_for_the_texts_exits_3(world, tmp_path, capsys):
+    code, result = run(tmp_path, PerfectAI(texts=dict.fromkeys(_answered()[:8])), world)
+    assert code == 3
+    assert result["passed"] is False
+    assert "rerun" in capsys.readouterr().out
+
+
+def _want(case_id: str) -> assistant_eval.Answer:
+    return next(case.expect for case in load_cases(DATASET) if case.id == case_id)
+
+
+@pytest.mark.parametrize(
+    ("case_id", "text"),
+    [
+        ("en-technician-by-name", "tech1.8f31@example.com finished 2 jobs, with a value of ₹548."),
+        ("hi-one-day", "2 बुकिंग थीं। उनमें से 1 रद्द हुई।"),
+        ("en-compare-months", "You finished 2 jobs, 5 fewer than last month. The value is ₹2,595 lower."),
+        ("en-value-last-month", "The value of finished jobs last month was ₹3,143."),
+    ],
+)
+def test_text_check_accepts(case_id, text):
+    assert assistant_eval.text_problem(text, _want(case_id), {"tech1.8f31@example.com"}) is None
+
+
+@pytest.mark.parametrize(
+    ("case_id", "text"),
+    [
+        ("en-value-last-month", "The value of finished jobs last month was ₹3,14."),
+        ("en-value-last-month", "It was a good month."),  # no number at all: it does not answer
+        ("hi-one-day", "३ बुकिंग थीं।"),  # a Hindi digit is a number too
+        ("en-compare-months", "You finished 6 fewer jobs."),
+    ],
+)
+def test_text_check_refuses(case_id, text):
+    assert assistant_eval.text_problem(text, _want(case_id), set()) is not None
+
+
 # ---------------------------------------------------------------- bad input: stops before Docker
 
 
@@ -183,6 +281,11 @@ def test_a_wrong_answer_wins_over_an_outage(world, tmp_path):
         '[{"id": "a", "language": "en", "question": "Hi?", "expect": null, "extra": 1}]',
         '[{"id": "a", "language": "en", "question": "Hi?", "expect": null},'
         ' {"id": "a", "language": "en", "question": "Ho?", "expect": null}]',
+        # A follow-up must come right after its question: the app uses the newest one.
+        '[{"id": "a", "language": "en", "question": "Hi?", "expect": null, "after": "b"}]',
+        '[{"id": "a", "language": "en", "question": "Hi?", "expect": null},'
+        ' {"id": "b", "language": "en", "question": "Ho?", "expect": null},'
+        ' {"id": "c", "language": "en", "question": "And?", "expect": null, "after": "a"}]',
     ],
 )
 def test_a_broken_dataset_exits_2(tmp_path, capsys, content):

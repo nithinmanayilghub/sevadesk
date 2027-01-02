@@ -1,20 +1,34 @@
 "use client";
-// Ask about your Business (Story 10.1, FR-35 to FR-37): one question, one answer.
+// Ask about your Business (Stories 10.1 and 10.2, FR-35 to FR-37): one question, one answer.
 // The backend writes every word and every number of the answer; this file only shows them.
-// Nothing is saved: a page reload starts empty.
-import { useId, useRef, useState, type FormEvent } from "react";
+// Three actions, and only one runs at a time:
+// - Ask: a new question. Its answer is saved by the server.
+// - Open: a tap on a Saved Answer shows it with its OLD numbers.
+// - Ask again: the server counts an opened answer again, now, and saves that as a new one.
+import { useEffect, useId, useRef, useState, type FormEvent, type Ref } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { formatMoment } from "@/lib/time";
+import { useLoad } from "@/lib/useLoad";
+import { SavedAnswers } from "./SavedAnswers";
 
 type Answer = components["schemas"]["AnswerOut"];
 type Language = Answer["language"];
+type SavedList = components["schemas"]["SavedAnswersOut"];
+type Saved = components["schemas"]["SavedAnswerOut"];
+
+// The answer on screen, with the question it belongs to: the box may already hold the next question.
+// saved: only for an opened answer. It has the time and the "Ask again" button.
+type Shown = { question: string; answer: Answer; saved?: Saved };
+const asShown = (saved: Saved): Shown => ({ question: saved.question, answer: saved.answer, saved });
 
 // The same limit and message as the backend (assistant/schemas.py, assistant/service.py).
 const MAX_QUESTION = 500;
 const NO_ANSWER_NOW = "We can't answer questions right now. Please try again later.";
+const GONE = "This answer is no longer saved.";
 
 const EXAMPLES: { language: Language; text: string }[] = [
   { language: "en", text: "How many jobs did we finish this week?" },
@@ -28,32 +42,77 @@ const EXAMPLES: { language: Language; text: string }[] = [
 export function AskView() {
   const id = useId();
   const [question, setQuestion] = useState("");
-  // The answer with the question it belongs to: the box may already hold the next question.
-  const [result, setResult] = useState<{ question: string; answer: Answer } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const list = useLoad<SavedList>(() => api.GET("/api/v1/assistant/saved-answers"), []);
+  const [shown, setShown] = useState<Shown | null>(null);
+  const [error, setError] = useState<string | null>(null); // about the question in the box
+  const [problem, setProblem] = useState<string | null>(null); // about Open or Ask again
   const [busy, setBusy] = useState(false);
   // A ref, not only state: two very quick taps can both run before React re-renders, and each
-  // question costs money.
+  // question costs money. It also means that no late answer can replace a newer one.
   const working = useRef(false);
   const box = useRef<HTMLInputElement | null>(null);
+  const card = useRef<HTMLElement | null>(null);
 
-  async function ask(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  // An opened answer is above the list, so a phone may not show it. The focus brings it on screen,
+  // and a screen reader starts reading there.
+  const openedAnswer = shown?.saved;
+  useEffect(() => {
+    if (openedAnswer) card.current?.focus();
+  }, [openedAnswer]);
+
+  /** Run one action, unless another one still runs. */
+  async function run(action: () => Promise<void>, onNoNetwork: (message: string) => void) {
     if (working.current) return;
     working.current = true;
     setBusy(true);
     setError(null);
-    setResult(null);
+    setProblem(null);
     try {
-      const { data, error } = await api.POST("/api/v1/assistant/questions", { body: { question } });
-      if (data) setResult({ question, answer: data });
-      else setError(error.error.fields?.[0]?.message ?? error.error.message);
+      await action();
     } catch {
-      setError(NO_ANSWER_NOW); // no network, or an answer that is not ours
+      onNoNetwork(NO_ANSWER_NOW); // no network, or an answer that is not ours
     } finally {
       working.current = false;
       setBusy(false);
     }
+  }
+
+  function ask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void run(async () => {
+      setShown(null);
+      const { data, error } = await api.POST("/api/v1/assistant/questions", { body: { question } });
+      if (data) {
+        setShown({ question, answer: data });
+        if (data.answered) list.reload(); // a refusal is not saved
+      } else setError(error.error.fields?.[0]?.message ?? error.error.message);
+    }, setError);
+  }
+
+  function open(id: string) {
+    void run(async () => {
+      const { data, error, response } = await api.GET("/api/v1/assistant/saved-answers/{saved_answer_id}", {
+        params: { path: { saved_answer_id: id } },
+      });
+      if (data) setShown(asShown(data));
+      else if (response.status === 404) {
+        setShown(null); // or the message would seem to be about another answer
+        setProblem(GONE);
+        list.reload();
+      } else setProblem(error.error.message);
+    }, setProblem);
+  }
+
+  function askAgain(id: string) {
+    void run(async () => {
+      const { data, error, response } = await api.POST(
+        "/api/v1/assistant/saved-answers/{saved_answer_id}/ask-again",
+        { params: { path: { saved_answer_id: id } } },
+      );
+      if (data) setShown(asShown(data));
+      else setProblem(response.status === 404 ? GONE : error.error.message);
+      if (data || response.status === 404) list.reload();
+    }, setProblem);
   }
 
   // Fill the box only. Sending costs money, so the Owner taps Ask.
@@ -62,9 +121,11 @@ export function AskView() {
     box.current?.focus();
   }
 
-  const answer = result?.answer;
-  const examples = EXAMPLES.filter(
-    (example) => answer === undefined || (!answer.answered && example.language === answer.language),
+  const answer = shown?.answer;
+  const nothingSaved = list.status === "ready" && list.data.answers.length === 0;
+  // All examples on an empty page; after a refusal, the ones in its language.
+  const examples = EXAMPLES.filter((example) =>
+    answer === undefined ? nothingSaved : !answer.answered && example.language === answer.language,
   );
   return (
     <div className="flex w-full max-w-2xl flex-col gap-4">
@@ -94,10 +155,16 @@ export function AskView() {
         )}
       </form>
 
+      {problem && (
+        <p role="alert" className="text-sm text-destructive">
+          {problem}
+        </p>
+      )}
+
       {/* aria-live: a screen reader reads out the waiting text, then the answer. */}
       <div aria-live="polite" aria-busy={busy || undefined}>
         {busy && <p className="text-muted-foreground">Working it out…</p>}
-        {result && <AnswerCard question={result.question} answer={result.answer} />}
+        {shown && <AnswerCard shown={shown} ref={card} busy={busy} onAskAgain={askAgain} />}
       </div>
 
       {examples.length > 0 && (
@@ -118,23 +185,43 @@ export function AskView() {
           ))}
         </ul>
       )}
+
+      <SavedAnswers saved={list} onOpen={open} />
     </div>
   );
 }
 
-function AnswerCard({ question, answer }: { question: string; answer: Answer }) {
+type AnswerCardProps = {
+  shown: Shown;
+  ref: Ref<HTMLElement>;
+  busy: boolean;
+  onAskAgain: (id: string) => void;
+};
+
+function AnswerCard({ shown: { question, answer, saved }, ref, busy, onAskAgain }: AnswerCardProps) {
+  // The AI's words when there are any, else the plain sentence. The numbers that code wrote are
+  // always on the card: in a comparison, `text` is the difference, and each period has its own.
+  const { words } = answer;
+  const compares = answer.parts.length > 1;
   return (
-    <section aria-label="Answer" className="flex flex-col gap-3 rounded-lg border bg-card p-6">
+    // tabIndex -1: code can move the focus here, the Tab key cannot.
+    <section ref={ref} tabIndex={-1} aria-label="Answer" className="flex flex-col gap-3 rounded-lg border bg-card p-6">
       <p className="text-sm break-words text-muted-foreground">{question}</p>
+      {saved && (
+        <p className="text-sm text-muted-foreground">
+          Asked {formatMoment(saved.asked_at, new Date(), saved.timezone)}
+        </p>
+      )}
       <div lang={answer.language} className="flex flex-col gap-3">
-        <p className="text-lg font-semibold break-words">{answer.text}</p>
+        <p className="text-lg font-semibold break-words">{words ?? answer.text}</p>
         {answer.counted && <p className="text-sm break-words text-muted-foreground">{answer.counted}</p>}
+        {words && compares && <p className="text-sm">{answer.text}</p>}
         {/* The index is the key: the lists never change, and two Services can have the same name. */}
         {answer.parts.map((part, index) => (
           <div key={index} className="flex flex-col gap-1">
             <p className="text-sm font-medium">{part.period}</p>
-            {/* One period: its numbers are already the main sentence above. */}
-            {answer.parts.length > 1 && <p className="text-sm">{part.text}</p>}
+            {/* One period without words: its numbers are already the main sentence above. */}
+            {(words || compares) && <p className="text-sm">{part.text}</p>}
             {part.lines.length > 0 && (
               <dl className="flex flex-col gap-1 text-sm">
                 {part.lines.map((line, lineIndex) => (
@@ -150,6 +237,13 @@ function AnswerCard({ question, answer }: { question: string; answer: Answer }) 
         ))}
         {answer.note && <p className="text-sm text-muted-foreground">{answer.note}</p>}
       </div>
+      {saved && (
+        <div>
+          <Button variant="outline" aria-disabled={busy || undefined} onClick={() => onAskAgain(saved.saved_answer_id)}>
+            Ask again
+          </Button>
+        </div>
+      )}
     </section>
   );
 }
