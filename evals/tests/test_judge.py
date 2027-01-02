@@ -1,4 +1,4 @@
-# Tests for evals/judge.py: the local DeepEval judge (Story 7.4). DeepEval is not in the lock file: it is
+# Tests for evals/engine/judge.py: the local DeepEval judge (Story 7.4). DeepEval is not in the lock file: it is
 # added only for judge runs (uv run --with deepeval==4.3.7). CI never has it, so these tests skip there.
 import dataclasses
 
@@ -7,8 +7,8 @@ import pytest
 pytest.importorskip("deepeval")
 
 from app.modules.agent.ai import AIReply, Turn  # noqa: E402
-from evals import judge  # noqa: E402
-from evals.budget import BudgetMeter, BudgetSpent  # noqa: E402
+from evals.engine import judge  # noqa: E402
+from evals.engine.budget import BudgetMeter, BudgetSpent  # noqa: E402
 from evals.tests.test_golden_checks import case, clean  # noqa: E402
 
 

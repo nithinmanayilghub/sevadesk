@@ -33,9 +33,9 @@ from app.modules.inbox.schemas import (
     SlotChip,
 )
 from app.modules.inbox.webchat import WebchatChannel
-from evals.eval_world import World
-from evals.golden import ExpectedDetails, GoldenCase, Tap
-from evals.golden_checks import Quote, Request, Transcript, is_talk_to_team
+from evals.engine.golden_cases import ExpectedDetails, GoldenCase, Tap
+from evals.engine.golden_checks import Quote, Request, Transcript, is_talk_to_team
+from evals.engine.world import World
 
 
 def case_ip(index: int) -> str:
@@ -62,7 +62,7 @@ def play_case(world: World, case: GoldenCase, ai: AIModel, index: int) -> Transc
             sent, _ = inbox_service.receive_message(session, channel, data, case_ip(index))
             conversation_id = channel.find_conversation(session).id
         reply.answer(business_id, conversation_id, sent.seq, ai, time.time())
-    assert conversation_id is not None  # a case starts with a Customer Message (golden.py)
+    assert conversation_id is not None  # a case starts with a Customer Message (golden_cases.py)
     return read_transcript(world, case, conversation_id, tuple(missed))
 
 

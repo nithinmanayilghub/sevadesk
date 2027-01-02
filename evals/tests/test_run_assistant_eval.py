@@ -1,4 +1,4 @@
-# Tests for evals/assistant_eval.py (Stories 10.1 and 10.2): the exam for the Owner Assistant.
+# Tests for evals/run_assistant_eval.py (Stories 10.1 and 10.2): the exam for the Owner Assistant.
 # The AI is a scripted one, so no test needs a network or money. `world` is a real test database.
 import json
 import re
@@ -6,9 +6,9 @@ import re
 import pytest
 
 from app.modules.agent.ai import AIFailed, AIReply, ToolCall
-from evals import assistant_eval
-from evals.assistant_eval import DATASET, load_cases, main
-from evals.eval_world import World
+from evals import run_assistant_eval
+from evals.engine.world import World
+from evals.run_assistant_eval import DATASET, load_cases, main
 
 
 def form_for(case, system: str) -> dict:
@@ -69,7 +69,7 @@ class PerfectAI:
 
 @pytest.fixture(autouse=True)
 def no_waits(monkeypatch):
-    monkeypatch.setattr(assistant_eval, "sleep", lambda seconds: None)
+    monkeypatch.setattr(run_assistant_eval, "sleep", lambda seconds: None)
 
 
 def run(tmp_path, ai, world: World, *extra: str) -> tuple[int, dict]:
@@ -148,8 +148,8 @@ def test_a_wrong_period_fails_and_names_the_case_and_the_field(world, tmp_path, 
 def test_every_number_is_compared(case_id, change):
     # Behaviour: a wrong value in the second period, or in one line of a split, is a difference too.
     want = next(case.expect for case in load_cases(DATASET) if case.id == case_id)
-    got = assistant_eval.Answer.model_validate({**want.model_dump(), **change})
-    assert len(assistant_eval.differences(want, got)) == 1
+    got = run_assistant_eval.Answer.model_validate({**want.model_dump(), **change})
+    assert len(run_assistant_eval.differences(want, got)) == 1
 
 
 def test_a_wrong_split_fails(world, tmp_path):
@@ -239,7 +239,7 @@ def test_no_ai_for_the_texts_exits_3(world, tmp_path, capsys):
     assert "rerun" in capsys.readouterr().out
 
 
-def _want(case_id: str) -> assistant_eval.Answer:
+def _want(case_id: str) -> run_assistant_eval.Answer:
     return next(case.expect for case in load_cases(DATASET) if case.id == case_id)
 
 
@@ -253,7 +253,7 @@ def _want(case_id: str) -> assistant_eval.Answer:
     ],
 )
 def test_text_check_accepts(case_id, text):
-    assert assistant_eval.text_problem(text, _want(case_id), {"tech1.8f31@example.com"}) is None
+    assert run_assistant_eval.text_problem(text, _want(case_id), {"tech1.8f31@example.com"}) is None
 
 
 @pytest.mark.parametrize(
@@ -266,7 +266,7 @@ def test_text_check_accepts(case_id, text):
     ],
 )
 def test_text_check_refuses(case_id, text):
-    assert assistant_eval.text_problem(text, _want(case_id), set()) is not None
+    assert run_assistant_eval.text_problem(text, _want(case_id), set()) is not None
 
 
 # ---------------------------------------------------------------- bad input: stops before Docker

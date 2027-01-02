@@ -1,4 +1,4 @@
-# Tests for evals/runner.py: the eval command end to end, with the real files and with temporary ones.
+# Tests for evals/run_agent_eval.py: the eval command end to end, with the real files and with temporary ones.
 import json
 
 import pytest
@@ -6,13 +6,14 @@ import pytest
 from app.core.settings import get_settings
 from app.modules.agent.ai import AIFailed
 from app.modules.agent.prompts import REPLY_PROMPT
-from evals import runner
-from evals.golden import dataset_version, save_case
-from evals.runner import main
+from evals import run_agent_eval
+from evals.engine.golden_cases import dataset_version, save_case
+from evals.run_agent_eval import main
 from evals.tests.test_play import booking_ai, solo_booking_case
 
 
 def write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data), encoding="utf-8")
     return str(path)
 
@@ -71,7 +72,7 @@ def test_golden_does_not_load_settings_before_world(tmp_path, monkeypatch):
     def stub_world():
         raise WorldStarted
 
-    monkeypatch.setattr(runner, "eval_world", stub_world)
+    monkeypatch.setattr(run_agent_eval, "eval_world", stub_world)
     with pytest.raises(WorldStarted):
         golden(tmp_path, golden_dir(tmp_path, solo_booking_case()))
     get_settings.cache_clear()
@@ -102,7 +103,7 @@ def test_golden_result_records_versions(tmp_path, world, capsys):
 
 
 def test_golden_hard_fail_exits_1(tmp_path, world, monkeypatch, capsys):
-    monkeypatch.setitem(runner.GOLDEN_CHECKS, "no_request_without_accepted_price", lambda case, t: False)
+    monkeypatch.setitem(run_agent_eval.GOLDEN_CHECKS, "no_request_without_accepted_price", lambda case, t: False)
     case = solo_booking_case("runner-hard")
     assert golden(tmp_path, golden_dir(tmp_path, case), ai=booking_ai(), world=world) == 1
     output = capsys.readouterr().out
@@ -114,7 +115,7 @@ def test_golden_hard_fail_exits_1(tmp_path, world, monkeypatch, capsys):
 def waits(monkeypatch):
     """A replay waits for real in CI (an outage needs time to pass). Tests record the waits instead."""
     waited: list[float] = []
-    monkeypatch.setattr(runner, "sleep", waited.append)
+    monkeypatch.setattr(run_agent_eval, "sleep", waited.append)
     return waited
 
 
@@ -211,7 +212,7 @@ def test_provider_unavailable_case_is_left_out_of_scores(tmp_path, world):
 def test_real_failure_wins_over_provider_unavailable(tmp_path, world, monkeypatch, capsys):
     # Behaviour: one case the provider never let play must not hide a real failure in another case.
     # Exit 1 (the Agent got worse), not 3 (rerun): a rerun would not fix it.
-    monkeypatch.setitem(runner.GOLDEN_CHECKS, "no_request_without_accepted_price", lambda case, t: False)
+    monkeypatch.setitem(run_agent_eval.GOLDEN_CHECKS, "no_request_without_accepted_price", lambda case, t: False)
     folder = golden_dir(tmp_path, solo_booking_case("runner-a-down"), solo_booking_case("runner-b-hard"))
     ai = FailsAI(booking_ai(), times=4, reason="APITimeoutError")  # the first play + 3 replays
     assert golden(tmp_path, folder, ai=ai, world=world) == 1
@@ -247,7 +248,7 @@ def test_golden_bad_ai_config_exits_2_before_world(tmp_path, monkeypatch, capsys
     def stub_world():
         raise WorldStarted
 
-    monkeypatch.setattr(runner, "eval_world", stub_world)
+    monkeypatch.setattr(run_agent_eval, "eval_world", stub_world)
     assert golden(tmp_path, golden_dir(tmp_path, solo_booking_case())) == 2
     assert message in capsys.readouterr().out
 
@@ -283,7 +284,7 @@ def test_save_baseline_writes_scores(tmp_path, world, capsys):
 
 def test_save_baseline_refused_on_hard_fail(tmp_path, world, monkeypatch, capsys):
     # Behaviour: a baseline with an invented Price in it would make that failure "normal". Never.
-    monkeypatch.setitem(runner.GOLDEN_CHECKS, "no_request_without_accepted_price", lambda case, t: False)
+    monkeypatch.setitem(run_agent_eval.GOLDEN_CHECKS, "no_request_without_accepted_price", lambda case, t: False)
     case = solo_booking_case("baseline-hard")
     assert save_baseline(tmp_path, golden_dir(tmp_path, case), ai=booking_ai(), world=world) == 1
     assert not (tmp_path / "b.json").exists()
@@ -330,11 +331,13 @@ def test_smoke_runs_each_case_twice_and_both_reach_a_request(tmp_path, world):
 
 
 def test_smoke_uses_its_own_baseline_and_result_files(tmp_path, world, monkeypatch, capsys):
-    # Behaviour: --smoke compares with golden_smoke_baseline.json, never the full-set baseline.
-    monkeypatch.setattr(runner, "EVALS_DIR", tmp_path)
-    write_json(tmp_path / "golden_smoke_baseline.json", {"dataset": "golden-smoke", "scores": {"language_match": 1.0}})
+    # Behaviour: --smoke compares with baselines/golden_smoke.json, never the full-set baseline.
+    monkeypatch.setattr(run_agent_eval, "EVALS_DIR", tmp_path)
+    write_json(
+        tmp_path / "baselines" / "golden_smoke.json", {"dataset": "golden-smoke", "scores": {"language_match": 1.0}}
+    )
     # If the full-set baseline were read, its unknown check would fail the run ("missing from this run").
-    write_json(tmp_path / "golden_baseline.json", {"scores": {"made_up_check": 1.0}})
+    write_json(tmp_path / "baselines" / "golden.json", {"scores": {"made_up_check": 1.0}})
     assert smoke(tmp_path, solo_booking_case("smoke-files"), ai=booking_ai(), world=world) == 0
     assert (tmp_path / "results" / "golden_smoke.json").exists()
     assert "(baseline 1.00)" in capsys.readouterr().out
@@ -342,7 +345,7 @@ def test_smoke_uses_its_own_baseline_and_result_files(tmp_path, world, monkeypat
 
 def test_missing_baseline_is_bad_input(tmp_path, monkeypatch, capsys):
     # Behaviour: with no baseline file, the gate could pass on anything, so it stops (exit 2) before Docker.
-    monkeypatch.setattr(runner, "EVALS_DIR", tmp_path)
+    monkeypatch.setattr(run_agent_eval, "EVALS_DIR", tmp_path)
     assert smoke(tmp_path, solo_booking_case("smoke-nobase")) == 2
     assert "--save-baseline" in capsys.readouterr().out
 
@@ -350,7 +353,7 @@ def test_missing_baseline_is_bad_input(tmp_path, monkeypatch, capsys):
 def test_smoke_hard_zero_in_one_repeat_fails(tmp_path, world, monkeypatch, capsys):
     # Behaviour: one invented Price in ONE of the two runs fails the run; repeats never average it away.
     calls = iter([True, False])
-    monkeypatch.setitem(runner.GOLDEN_CHECKS, "no_invented_price_or_slot", lambda case, t: next(calls))
+    monkeypatch.setitem(run_agent_eval.GOLDEN_CHECKS, "no_invented_price_or_slot", lambda case, t: next(calls))
     baseline = write_json(tmp_path / "sb.json", {"dataset": "golden-smoke", "scores": {}})
     case = solo_booking_case("smoke-hard")
     argv = ["--baseline", baseline, "--out", str(tmp_path / "s.json")]

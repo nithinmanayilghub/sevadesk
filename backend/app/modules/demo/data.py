@@ -16,7 +16,7 @@ class SeedService:
 class SeedBusiness:
     """One fake Business: its Owner, its Technicians, its Services, and its Working Hours."""
 
-    key: Literal["solo", "team", "full"]  # "full" is eval-only: evals/eval_businesses.py
+    key: Literal["solo", "team", "full"]  # "full" is eval-only: evals/engine/businesses.py
     name: str
     owner_email: str
     technician_emails: tuple[str, ...]  # invited Technicians; the Owner is a Technician too

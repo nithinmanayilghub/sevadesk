@@ -1,8 +1,8 @@
-# Tests for evals/budget.py: the dollar limit of one local judge run (Story 7.4, EVAL_BUDGET_USD).
+# Tests for evals/engine/budget.py: the dollar limit of one local judge run (Story 7.4, EVAL_BUDGET_USD).
 import pytest
 
 from app.modules.agent.ai import AIFailed, AIReply
-from evals.budget import BudgetMeter, BudgetSpent, MeteredAI, budget_from_env
+from evals.engine.budget import BudgetMeter, BudgetSpent, MeteredAI, budget_from_env
 
 
 def test_budget_default_is_050(monkeypatch):

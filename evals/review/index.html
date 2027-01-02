@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat review</title>
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: light dark;
+  --page: light-dark(#fff, #16181c); --soft: light-dark(#f4f5f7, #20242a); --line: light-dark(#dcdfe4, #363c45);
+  --ink: light-dark(#1b1e23, #e8eaed); --muted: light-dark(#5c6470, #a0a8b4); --accent: light-dark(#1f5fbf, #86b4ff);
+  --customer: light-dark(#e4eefc, #1f3352); --ai: light-dark(#7a3fb0, #cfa4f5); --bad: light-dark(#b3261e, #ff9a92); --mark: light-dark(#fff0b3, #5a4a10); }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, "Nirmala UI", sans-serif; }
+[hidden] { display: none !important; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--page); cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+button.main { background: var(--accent); border-color: var(--accent); color: var(--page); font-weight: 600; }
+button.link { border: 0; padding: 0; background: none; color: var(--accent); text-align: start; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+select, textarea, input[type=text] { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--page); }
+textarea { resize: vertical; }
+kbd { padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; font: 12px ui-monospace, monospace; color: var(--muted); }
+button.main kbd { color: inherit; }
+h1, h2, h3, p { margin: 0; } h2 { font-size: 17px; } h3 { font-size: 15px; }
+.small { font-size: 13px; color: var(--muted); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.error { color: var(--bad); }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+header nav { display: flex; gap: 4px; }
+header nav a { padding: 4px 10px; border-radius: 6px; color: var(--muted); text-decoration: none; }
+header nav a[aria-current] { background: var(--soft); color: var(--ink); font-weight: 600; }
+#progress { margin-inline-start: auto; }
+main { flex: 1; min-height: 0; }
+#read { display: grid; grid-template-columns: 260px minmax(0, 1fr) 320px; height: 100%; }
+#read > * { min-height: 0; overflow-y: auto; padding: 12px 16px; }
+#side { border-inline-end: 1px solid var(--line); }
+#panel { border-inline-start: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+#filters { display: grid; gap: 6px; margin-bottom: 10px; }
+#filters details > div { display: grid; gap: 6px; padding-top: 6px; }
+#filters summary { cursor: pointer; color: var(--muted); }
+#list { list-style: none; margin: 0; padding: 0; }
+#list button { display: block; width: 100%; padding: 6px 8px; border: 0; text-align: start; overflow-wrap: anywhere; }
+#list button[aria-current] { background: var(--soft); box-shadow: inset 3px 0 var(--accent); }
+#chat-head { position: sticky; top: -12px; margin: -12px -16px 12px; padding: 12px 16px 8px; background: var(--page); border-bottom: 1px solid var(--line); z-index: 1; }
+#chat-head h2 { overflow-wrap: anywhere; }
+#turns { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-width: 760px; }
+.turn { max-width: 85%; }
+.turn.customer { align-self: flex-end; } .turn.customer:not(:first-child) { margin-top: 14px; }
+.turn .who { display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--muted); }
+.turn .who button { font-size: 13px; }
+.bubble { padding: 8px 12px; border-radius: 10px; background: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.customer .bubble { background: var(--customer); }
+.turn.target .bubble { outline: 2px solid var(--accent); }
+.tap-tapped .bubble { border: 1px solid var(--accent); background: var(--page); font-weight: 600; }
+.tap-missed .bubble { border: 1px dashed var(--bad); }
+.outcome { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--line); max-width: 760px; }
+mark { background: var(--mark); color: inherit; }
+.note { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 4px; }
+.note.ai { border-style: dashed; border-color: var(--ai); } .tag-ai { color: var(--ai); font-size: 13px; font-weight: 600; }
+.note p { overflow-wrap: anywhere; white-space: pre-wrap; } .quote { border-inline-start: 3px solid var(--line); padding-inline-start: 8px; }
+.page { height: 100%; overflow-y: auto; padding: 16px; } .page > * { max-width: 1100px; margin-inline: auto; }
+.group { margin-bottom: 20px; display: grid; gap: 8px; }
+.suggestion { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; padding: 12px; border: 1px dashed var(--line); border-radius: 8px; }
+.suggestion.current { border-color: var(--ai); border-style: solid; } .suggestion > div { display: grid; gap: 6px; align-content: start; }
+#map-wrap { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 20px; margin-top: 12px; }
+#map { position: relative; height: 420px; } #map button { position: absolute; overflow: hidden; border: 2px solid var(--page); background: var(--customer); text-align: start; display: flex; flex-direction: column; }
+#map button[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: -4px; }
+#cats { display: grid; gap: 10px; align-content: start; }
+@media (max-width: 900px) {
+  body { height: auto; } #read, .page { height: auto; } #read { grid-template-columns: minmax(0, 1fr); } #read > * { overflow: visible; border: 0; }
+  #list { max-height: 180px; overflow-y: auto; } #chat-head { top: 0; }
+  #panel { position: sticky; bottom: 0; max-height: 45dvh; overflow-y: auto !important; background: var(--page); border-top: 1px solid var(--line) !important; }
+  .suggestion, #map-wrap { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1 style="font-size:16px">Chat review</h1>
+  <nav><a href="#/read">1. Read chats</a><a href="#/queue" id="nav-queue">2. Review all</a><a href="#/analysis">3. Analysis</a></nav>
+  <span id="status" class="small" role="status"></span>
+  <span id="progress" class="small"></span>
+</header>
+<main>
+  <div id="read" hidden>
+    <aside id="side" aria-label="Chats">
+      <div id="filters">
+        <select id="f-scope" aria-label="Which chats"><option value="sample">First sample</option><option value="current">All, current code</option><option value="all">All, with older nightly runs</option></select>
+        <details><summary>Filters</summary><div>
+          <select id="f-seen" aria-label="Review status"><option value="">Done or not done</option><option value="no">Not done</option><option value="yes">Done</option><option value="suggested">Has AI suggestions</option></select>
+          <select id="f-language" aria-label="Language"></select><select id="f-scenario" aria-label="Scenario"></select><select id="f-result" aria-label="Ending"></select>
+          <label><input type="checkbox" id="f-missed"> A button was missing</label>
+          <label class="small">At least <output id="f-min-out">1</output> messages<input type="range" id="f-min" min="1" value="1" style="width:100%"></label>
+          <button id="f-reset">Reset filters</button>
+        </div></details>
+        <span id="count" class="small"></span>
+      </div>
+      <ul id="list"></ul>
+    </aside>
+    <section id="chat" aria-label="Chat"></section>
+    <aside id="panel" aria-label="Notes">
+      <h2>What went wrong?</h2>
+      <form id="note-form" style="display:grid;gap:6px">
+        <div id="target" class="small row" hidden></div>
+        <textarea id="note" rows="3" maxlength="2000" aria-label="Note" placeholder="Write one problem in your own words"></textarea>
+        <span class="small"><kbd>N</kbd> write · <kbd>Enter</kbd> save · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line</span>
+        <button>Save note</button>
+      </form>
+      <button id="done" class="main"></button>
+      <div class="row"><button id="prev">Back <kbd>K</kbd></button><button id="next">Next <kbd>J</kbd></button></div>
+      <div id="notes" style="display:grid;gap:8px"></div>
+    </aside>
+  </div>
+  <div id="queue" class="page" hidden></div>
+  <div id="analysis" class="page" hidden></div>
+</main>
+<script type="module">
+const $ = (id) => document.getElementById(id)
+// Build elements with text nodes only: chat text is never read as HTML.
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag)
+  for (const [key, value] of Object.entries(props)) {
+    if (key.startsWith('on')) el.addEventListener(key.slice(2), value)
+    else if (key === 'style') el.style.cssText = value
+    else if (value === true) el.setAttribute(key, '')
+    else if (value !== false && value != null) el.setAttribute(key === 'cls' ? 'class' : key, value)
+  }
+  el.append(...children.flat().filter((c) => c != null && c !== false))
+  return el
+}
+const NAMES = { en: 'English', hi: 'Hindi', hinglish: 'Hinglish', other: 'Other language', booking_request: 'Booking request sent', handoff: 'Passed to the team', no_booking: 'No booking' }
+const nice = (key) => NAMES[key] ?? key.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase())
+const data = await (await fetch('/api/data')).json()
+const records = new Map(data.records.map((r) => [r.id, r]))
+const why = new Map(data.sample.map((s) => [s.id, s.why]))
+let state = data.state
+let view = 'read', current = null, target = null, sugIndex = 0, openCat = null
+const drafts = {} // text not saved yet, per chat
+
+async function send(op) {
+  $('status').className = 'small'; $('status').textContent = 'Saving…'
+  try {
+    const res = await fetch('/api/op', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(op) })
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.error)
+    state = body; $('status').textContent = 'Saved'; render(); return true
+  } catch (error) { $('status').className = 'error'; $('status').textContent = `Not saved: ${error.message}`; return false }
+}
+const pending = () => state.suggestions.filter((s) => s.status === 'pending')
+const link = (id, turn) => `#/read/${encodeURIComponent(id)}${turn == null ? '' : `/${turn}`}`
+const source = (x) => h('a', { href: link(x.recordId, x.turn), style: 'color:var(--accent);overflow-wrap:anywhere' }, `${records.get(x.recordId)?.caseId ?? x.recordId}${x.turn == null ? '' : `, message ${x.turn + 1}`}`)
+const distinct = (notes) => new Set(notes.map((n) => n.recordId)).size
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+// --- 1. Read ---
+for (const key of ['language', 'scenario', 'result']) {
+  $(`f-${key}`).append(h('option', { value: '' }, `Any ${key === 'result' ? 'ending' : key}`), ...[...new Set(data.records.map((r) => r[key]))].sort().map((v) => h('option', { value: v }, nice(v))))
+}
+$('f-min').max = Math.max(...data.records.map((r) => r.turns.length))
+function shown() {
+  const scope = $('f-scope').value
+  const base = scope === 'sample' ? data.sample.map((s) => records.get(s.id)) : data.records.filter((r) => scope === 'all' || r.current)
+  const seen = $('f-seen').value
+  return base.filter((r) => ['language', 'scenario', 'result'].every((k) => !$(`f-${k}`).value || r[k] === $(`f-${k}`).value)
+    && (!$('f-missed').checked || r.missedTap) && r.turns.length >= Number($('f-min').value)
+    && (!seen || (seen === 'suggested' ? pending().some((s) => s.recordId === r.id) : Boolean(state.reviewed[r.id]) === (seen === 'yes'))))
+}
+$('filters').addEventListener('input', () => { const list = shown(); if (list.length && !list.some((r) => r.id === current)) go(list[0].id); else render() })
+$('f-reset').addEventListener('click', () => { for (const el of $('filters').querySelectorAll('select')) el.selectedIndex = 0; $('f-missed').checked = false; $('f-min').value = 1; render() })
+const go = (id) => { location.hash = link(id) }
+function step(by) {
+  const list = shown(); if (!list.length) return
+  const at = list.findIndex((r) => r.id === current)
+  const to = at < 0 ? 0 : at + by
+  if (list[to]) go(list[to].id)
+}
+function marked(text, quotes) { // show the quoted words of saved notes
+  const quote = quotes.find((q) => q && text.includes(q)); if (!quote) return [text]
+  const at = text.indexOf(quote)
+  return [text.slice(0, at), h('mark', {}, quote), ...marked(text.slice(at + quote.length), quotes)]
+}
+function setTarget(turn, quote = null) { target = turn == null ? null : { turn, quote }; renderTarget() }
+function renderTarget() {
+  $('target').hidden = !target
+  document.querySelectorAll('.turn').forEach((el) => el.classList.toggle('target', target?.turn === Number(el.dataset.turn)))
+  if (target) $('target').replaceChildren(h('span', { cls: 'quote' }, target.quote ? `“${target.quote}”` : `About message ${target.turn + 1}`), h('button', { type: 'button', 'aria-label': 'Remove link to message', onclick: () => setTarget(null) }, '×'))
+}
+function editable(item, op) { // the text, or a box to change it
+  const text = h('p', {}, item.text)
+  const edit = () => {
+    const box = h('textarea', { rows: 3, 'aria-label': 'Edit text' }); box.value = item.text
+    const save = () => box.value.trim() && send({ op, id: item.id, text: box.value })
+    box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save() } if (e.key === 'Escape') render() })
+    text.replaceWith(h('div', {}, box, h('div', { cls: 'row' }, h('button', { onclick: save }, 'Save'), h('button', { onclick: render }, 'Cancel')))); box.focus()
+  }
+  return { text, edit }
+}
+const origin = (n) => n.origin === 'ai' ? h('span', { cls: 'tag-ai' }, n.edited ? 'AI suggestion, edited' : 'AI suggestion, accepted') : null
+function noteCard(n) {
+  const { text, edit } = editable(n, 'note.edit')
+  return h('div', { cls: 'note' }, origin(n), n.quote && h('span', { cls: 'quote small' }, `“${n.quote}”`), text, h('div', { cls: 'row small' },
+    n.turn != null && h('a', { href: link(n.recordId, n.turn), style: 'color:var(--accent)' }, `Message ${n.turn + 1}`),
+    h('button', { cls: 'link', onclick: edit }, 'Edit'), h('button', { cls: 'link', onclick: () => confirm('Delete this note?') && send({ op: 'note.delete', id: n.id }) }, 'Delete')))
+}
+function sugCard(s) {
+  const { text, edit } = editable(s, 'suggestion.edit')
+  return h('div', { cls: 'note ai' }, h('span', { cls: 'tag-ai' }, 'AI suggestion, not accepted yet'), s.quote && h('span', { cls: 'quote small' }, `“${s.quote}”`), text, h('div', { cls: 'row' },
+    h('button', { onclick: () => send({ op: 'suggestion.accept', ids: [s.id] }) }, 'Accept'), h('button', { onclick: () => send({ op: 'suggestion.dismiss', ids: [s.id] }) }, 'Dismiss'), h('button', { cls: 'link', onclick: edit }, 'Edit')))
+}
+function renderRead() {
+  const list = shown()
+  $('f-min-out').textContent = $('f-min').value
+  $('count').textContent = `${plural(list.length, 'chat')} shown`
+  $('list').replaceChildren(...list.map((r) => {
+    const n = state.notes.filter((x) => x.recordId === r.id).length
+    return h('li', {}, h('button', { 'aria-current': r.id === current ? 'true' : null, onclick: () => go(r.id) }, `${state.reviewed[r.id] ? '✓ ' : ''}${nice(r.scenario)}`,
+      h('div', { cls: 'small' }, `${nice(r.language)} · ${r.turns.length} msg${n ? ` · ${plural(n, 'note')}` : ''}`)))
+  }))
+  document.querySelector('#list [aria-current]')?.scrollIntoView({ block: 'nearest' })
+  const r = records.get(current)
+  $('panel').style.visibility = r ? '' : 'hidden'
+  if (!r) { $('chat').replaceChildren(h('p', {}, 'No chat here. Pick one from the list, or reset the filters.')); return }
+  const notes = state.notes.filter((n) => n.recordId === r.id), sugs = pending().filter((s) => s.recordId === r.id)
+  const at = list.findIndex((x) => x.id === r.id)
+  $('chat').replaceChildren(
+    h('div', { id: 'chat-head' }, h('h2', {}, `${nice(r.scenario)}, ${nice(r.language)}`),
+      h('div', { cls: 'small' }, `${at < 0 ? '' : `Chat ${at + 1} of ${list.length} · `}business “${r.business}” · ${r.run}, ${r.runDate}${r.seen > 1 ? ` · same chat in ${r.seen} plays` : ''}`),
+      why.has(r.id) && $('f-scope').value === 'sample' && h('div', { cls: 'small' }, `In the sample for: ${why.get(r.id)}`),
+      r.missedTap && h('div', { cls: 'error small' }, 'The Customer wanted to tap a button, but the button was not there.')),
+    h('ol', { id: 'turns' }, r.turns.map((t, i) => h('li', { cls: `turn ${t.role}${t.tap ? ` tap-${t.tap}` : ''}`, 'data-turn': i },
+      h('div', { cls: 'who' }, `${i + 1}. ${t.role === 'agent' ? 'Agent' : 'Customer'}${t.tap === 'tapped' ? ' tapped a button' : t.tap === 'missed' ? ' typed this, no button to tap' : ''}`,
+        h('button', { cls: 'link', onclick: () => { setTarget(i); $('note').focus() } }, 'Note')),
+      h('div', { cls: 'bubble', dir: 'auto' }, marked(t.text, notes.filter((n) => n.turn === i).map((n) => n.quote)))))),
+    h('div', { cls: 'outcome' }, h('strong', {}, `How it ended: ${nice(r.result)}`), r.result === 'handoff' && h('p', {}, 'The Customer then sees this fixed system line, always in English: “Connecting you to the team. Someone will reply here.” It is not in the saved chat.'), h('p', { cls: 'small' }, 'Price cards, buttons, and saved details are not in the saved chat. A message marked “tapped a button” shows that the button was there.')))
+  const done = Boolean(state.reviewed[r.id])
+  $('done').replaceChildren(done ? 'Done ✓ Open it again ' : 'Done, go to next ', h('kbd', {}, 'R'))
+  $('done').className = done ? '' : 'main'
+  $('prev').disabled = at <= 0; $('next').disabled = at >= list.length - 1
+  $('notes').replaceChildren(...sugs.map(sugCard), ...notes.map(noteCard))
+  renderTarget()
+}
+async function toggleDone() {
+  const id = current, was = Boolean(state.reviewed[id]), list = shown(), next = list[list.findIndex((r) => r.id === id) + 1]
+  if (!was && $('note').value.trim() && !(await saveNote())) return // never lose text that is still in the box
+  if (await send({ op: 'review.set', recordId: id, reviewed: !was }) && !was && next) go(next.id)
+}
+async function saveNote() {
+  const text = $('note').value.trim(), id = current; if (!text) return false
+  const ok = await send({ op: 'note.add', recordId: id, text, turn: target?.turn, quote: target?.quote })
+  if (ok) { $('note').value = ''; delete drafts[id]; setTarget(null) }
+  return ok
+}
+$('note-form').addEventListener('submit', (e) => { e.preventDefault(); saveNote() })
+$('note').addEventListener('input', () => { drafts[current] = $('note').value })
+$('note').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); saveNote() } if (e.key === 'Escape') $('note').blur() })
+$('done').addEventListener('click', toggleDone); $('prev').addEventListener('click', () => step(-1)); $('next').addEventListener('click', () => step(1))
+$('chat').addEventListener('mouseup', () => { // select words in a message to quote them
+  const sel = getSelection(), quote = sel.toString().trim(); if (!quote) return
+  const bubble = (node) => (node?.nodeType === 1 ? node : node?.parentElement)?.closest('.bubble'), el = bubble(sel.anchorNode)
+  if (el && el === bubble(sel.focusNode)) setTarget(Number(el.parentElement.dataset.turn), quote.slice(0, 500))
+})
+
+// --- 2. Review all ---
+function queue() { // pending suggestions, in group order
+  const groups = new Map()
+  for (const s of pending()) { const key = s.group ?? 'No group'; groups.set(key, [...(groups.get(key) ?? []), s]) }
+  return groups
+}
+function renderQueue() {
+  const groups = queue(), flat = [...groups.values()].flat()
+  sugIndex = Math.max(0, Math.min(sugIndex, flat.length - 1))
+  if (!flat.length) { $('queue').replaceChildren(h('h2', {}, 'No AI suggestions to check'), h('p', {}, 'Write notes on some chats first. Then ask Claude Code: “suggest notes”. Reload this page after that.')); return }
+  $('queue').replaceChildren(h('h2', {}, `${plural(flat.length, 'AI suggestion')} to check`),
+    h('p', { cls: 'small', style: 'margin-bottom:14px' }, h('kbd', {}, 'J'), ' / ', h('kbd', {}, 'K'), ' move · ', h('kbd', {}, 'A'), ' accept · ', h('kbd', {}, 'D'), ' dismiss. Accept makes a note. It does not mark the chat as done.'),
+    ...[...groups].map(([name, items]) => {
+      const list = h('ul', { hidden: true }, items.map((s) => h('li', {}, s.text)))
+      const all = h('button', { onclick: () => {
+        if (list.hidden) { list.hidden = false; all.textContent = `Yes, accept these ${items.length}` } else send({ op: 'suggestion.accept', ids: items.map((s) => s.id) })
+      } }, `Accept all ${items.length}…`)
+      return h('section', { cls: 'group' }, h('div', { cls: 'row' }, h('h3', {}, name), h('span', { cls: 'small' }, plural(items.length, 'suggestion')), all), list, items.map((s) => {
+        const { text, edit } = editable(s, 'suggestion.edit'), turn = records.get(s.recordId)?.turns[s.turn]
+        const group = h('input', { type: 'text', 'aria-label': 'Group', placeholder: 'Group name', list: 'groups' }); group.value = s.group ?? ''
+        group.addEventListener('change', () => send({ op: 'suggestion.group', ids: [s.id], group: group.value }))
+        return h('article', { cls: `suggestion${flat[sugIndex] === s ? ' current' : ''}`, onclick: () => { if (flat[sugIndex] !== s) { sugIndex = flat.indexOf(s); document.querySelector('.suggestion.current')?.classList.remove('current'); document.querySelectorAll('.suggestion')[sugIndex].classList.add('current') } } },
+          h('div', {}, source(s), turn && h('div', { cls: 'bubble', dir: 'auto' }, marked(turn.text, [s.quote]))),
+          h('div', {}, h('span', { cls: 'tag-ai' }, 'AI suggestion'), text, h('div', { cls: 'row' }, h('button', { onclick: () => send({ op: 'suggestion.accept', ids: [s.id] }) }, 'Accept'), h('button', { onclick: () => send({ op: 'suggestion.dismiss', ids: [s.id] }) }, 'Dismiss'), h('button', { onclick: edit }, 'Edit')), group))
+      }))
+    }), h('datalist', { id: 'groups' }, [...groups.keys()].map((g) => h('option', { value: g }))))
+}
+
+// --- 3. Analysis ---
+function tiles(items, x, y, w, hgt) { // split the box in two parts of near-equal weight, again and again
+  if (!items.length) return []
+  if (items.length === 1) return [{ ...items[0], x, y, w, h: hgt }]
+  const total = items.reduce((a, i) => a + i.size, 0); let sum = 0, cut = 0
+  while (cut < items.length - 1 && (cut === 0 || sum + items[cut].size / 2 < total / 2)) sum += items[cut++].size
+  const part = sum / total, a = items.slice(0, cut), b = items.slice(cut)
+  return w >= hgt ? [...tiles(a, x, y, w * part, hgt), ...tiles(b, x + w * part, y, w * (1 - part), hgt)] : [...tiles(a, x, y, w, hgt * part), ...tiles(b, x, y + hgt * part, w, hgt * (1 - part))]
+}
+function renderAnalysis() {
+  const of = (id) => state.notes.filter((n) => n.categoryId === id)
+  const cats = state.categories.map((c) => ({ ...c, notes: of(c.id) })).map((c) => ({ ...c, size: distinct(c.notes) })).sort((a, b) => b.size - a.size)
+  const loose = of(null), reviewed = Object.keys(state.reviewed).length
+  const show = (id) => { openCat = openCat === id ? null : id; render() }
+  const mover = (n) => { const s = h('select', { 'aria-label': 'Move note to', onchange: (e) => send({ op: 'note.move', id: n.id, categoryId: e.target.value || null }) }, h('option', { value: '' }, 'No category'), cats.map((c) => h('option', { value: c.id }, c.name))); s.value = n.categoryId ?? ''; return s }
+  const noteRow = (n) => h('div', { cls: 'note' }, origin(n), h('p', {}, n.text), n.quote && h('span', { cls: 'quote small' }, `“${n.quote}”`), source(n), cats.length > 0 && mover(n))
+  const name = h('input', { type: 'text', 'aria-label': 'New category name', placeholder: 'New category name' })
+  $('analysis').replaceChildren(h('h2', {}, 'Failure categories'),
+    h('p', { cls: 'small' }, `From ${plural(state.notes.length, 'note')} on ${plural(distinct(state.notes), 'chat')}. You finished ${plural(reviewed, 'chat')}. ${pending().length} AI suggestions are not counted. A bigger tile means more chats, in this sample only.`),
+    h('div', { id: 'map-wrap' },
+      h('div', { id: 'map', hidden: !cats.some((c) => c.size) }, tiles(cats.filter((c) => c.size), 0, 0, 100, 100).map((t) => h('button', { 'aria-pressed': String(openCat === t.id), title: t.name, style: `left:${t.x}%;top:${t.y}%;width:${t.w}%;height:${t.h}%`, onclick: () => show(t.id) }, h('strong', {}, t.name), h('span', {}, plural(t.size, 'chat'))))),
+      h('div', { id: 'cats' }, !cats.length && h('p', {}, 'No categories yet. Write notes first. Then ask Claude Code: “categorize my notes”.'),
+        cats.map((c) => h('section', { cls: 'note' }, h('div', { cls: 'row' }, h('button', { cls: 'link', 'aria-expanded': String(openCat === c.id), onclick: () => show(c.id) }, h('strong', {}, c.name)), h('span', { cls: 'small' }, `${plural(c.size, 'chat')}, ${plural(c.notes.length, 'note')}`)),
+          c.description && h('p', { cls: 'small' }, c.description),
+          openCat === c.id && h('div', { style: 'display:grid;gap:8px' }, h('div', { cls: 'row' }, h('button', { onclick: () => { const v = prompt('New name', c.name); if (v?.trim()) send({ op: 'category.rename', id: c.id, name: v }) } }, 'Rename'),
+            cats.length > 1 && h('select', { style: 'width:auto', 'aria-label': 'Merge into', onchange: (e) => { const into = cats.find((x) => x.id === e.target.value); if (into && confirm(`Move all notes of “${c.name}” into “${into.name}”?`)) { openCat = into.id; send({ op: 'category.merge', from: c.id, into: into.id }) } else render() } }, h('option', { value: '' }, 'Merge into…'), cats.filter((x) => x !== c).map((x) => h('option', { value: x.id }, x.name)))), c.notes.map(noteRow)))),
+        loose.length > 0 && h('section', { style: 'display:grid;gap:8px' }, h('h3', {}, `No category yet (${loose.length})`), loose.map(noteRow)),
+        h('form', { cls: 'row', style: 'flex-wrap:nowrap', onsubmit: (e) => { e.preventDefault(); if (name.value.trim()) send({ op: 'category.add', name: name.value }) } }, name, h('button', {}, 'Add')))))
+}
+
+// --- routing and keys ---
+function render() {
+  for (const id of ['read', 'queue', 'analysis']) $(id).hidden = view !== id
+  document.querySelectorAll('header nav a').forEach((a) => a.hash === `#/${view}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'))
+  const doneInSample = data.sample.filter((s) => state.reviewed[s.id]).length
+  $('progress').textContent = `First sample: ${doneInSample} of ${data.sample.length} done`
+  $('nav-queue').textContent = `2. Review all${pending().length ? ` (${pending().length})` : ''}`
+  ;({ read: renderRead, queue: renderQueue, analysis: renderAnalysis })[view]()
+}
+function route() {
+  const [, page, id, turn] = location.hash.split('/')
+  view = ['read', 'queue', 'analysis'].includes(page) ? page : 'read'
+  if (view === 'read') {
+    const wanted = id ? decodeURIComponent(id) : current ?? (data.sample.find((s) => !state.reviewed[s.id]) ?? data.sample[0])?.id
+    if (wanted !== current) { current = wanted; target = null; $('note').value = drafts[current] ?? ''; $('chat').scrollTop = 0 }
+  }
+  render()
+  if (view === 'read' && turn != null) { const el = document.querySelector(`[data-turn="${Number(turn)}"]`); el?.scrollIntoView({ block: 'center' }); el?.classList.add('target') }
+}
+addEventListener('hashchange', route)
+addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest?.('input, textarea, select')) return
+  const key = e.key.toLowerCase()
+  const keys = view === 'read' ? { j: () => step(1), k: () => step(-1), n: () => $('note').focus(), r: () => current && toggleDone() }
+    : view === 'queue' ? { j: () => { sugIndex++; render() }, k: () => { sugIndex--; render() }, a: () => act('accept'), d: () => act('dismiss') } : {}
+  if (keys[key]) { e.preventDefault(); keys[key](); if (view === 'queue') document.querySelector('.suggestion.current')?.scrollIntoView({ block: 'nearest' }) }
+})
+const act = (what) => { const s = [...queue().values()].flat()[sugIndex]; if (s) send({ op: `suggestion.${what}`, ids: [s.id] }) }
+route()
+</script>
+</body>
+</html>

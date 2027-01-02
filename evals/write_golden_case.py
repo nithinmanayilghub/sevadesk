@@ -1,7 +1,7 @@
 # The draft-and-review tool for the Golden Dataset (Story 7.1, FR-30). Run from the repo root:
-#   uv run --project backend python -m evals.golden_tool draft <card id>
+#   uv run --project backend python -m evals.write_golden_case draft <card id>
 #   (read evals/datasets/golden/<card id>.json, fix it by hand)
-#   uv run --project backend python -m evals.golden_tool review <case id>
+#   uv run --project backend python -m evals.write_golden_case review <case id>
 # Exit codes: 0 = done, 2 = bad input (missing or broken file, a broken rule, AI failure, file exists).
 #
 # The AI goes through our AI port (AIModel.reply), so the provider is an env var. It does NOT go
@@ -15,8 +15,17 @@ from string import Template
 from pydantic import TypeAdapter, ValidationError
 
 from app.modules.agent.ai import AIConfigError, AIFailed, AIModel, Turn, get_ai
-from evals.eval_businesses import EVAL_BUSINESSES
-from evals.golden import EVALS_DIR, GOLDEN_DIR, BadCase, CaseId, GoldenCase, ScenarioCard, load_case, save_case
+from evals.engine.businesses import EVAL_BUSINESSES
+from evals.engine.golden_cases import (
+    EVALS_DIR,
+    GOLDEN_DIR,
+    BadCase,
+    CaseId,
+    GoldenCase,
+    ScenarioCard,
+    load_case,
+    save_case,
+)
 
 DRAFT_PROMPT = EVALS_DIR / "prompts" / "draft.v1.md"
 CARDS_FILE = EVALS_DIR / "datasets" / "scenario_cards.json"

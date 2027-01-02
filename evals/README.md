@@ -11,9 +11,9 @@ The cases always run on the **real Agent** (the P0 placeholder was removed in St
 Run from the repo root, in WSL, with Docker running and the AI env vars exported (see "Golden mode" below):
 
 ```
-uv run --project backend python -m evals.runner             # the full set (30 cases), as the nightly run does
-uv run --project backend python -m evals.runner --smoke     # the smoke set (10 cases x 2), as CI does on a PR
-uv run --project backend python -m evals.assistant_eval     # 17 questions to the Owner Assistant, as CI does on a PR
+uv run --project backend python -m evals.run_agent_eval             # the full set (30 cases), as the nightly run does
+uv run --project backend python -m evals.run_agent_eval --smoke     # the smoke set (10 cases x 2), as CI does on a PR
+uv run --project backend python -m evals.run_assistant_eval     # 17 questions to the Owner Assistant, as CI does on a PR
 uv run --project backend pytest evals/tests                 # test the eval code itself (no AI, no cost)
 ```
 
@@ -28,27 +28,38 @@ uv run --project backend pytest evals/tests                 # test the eval code
 
 ## Files
 
-| File | What it holds |
+| Folder or file | What it holds |
 |---|---|
-| `runner.py` | The command: play cases, score, compare, print, save |
-| `scoring.py` | Turns pass/fail results into scores; compares with the baseline (`TOLERANCE`) |
-| `datasets/smoke.json` | The smoke set: the 10 case ids CI plays on each PR (Story 7.4) |
-| `golden_smoke_baseline.json` | The smoke set's baseline scores (Story 7.4) |
-| `budget.py` | The dollar limit of a judge run (`EVAL_BUDGET_USD`) (Story 7.4) |
-| `judge.py` | The local DeepEval judge, through our AI adapter (Story 7.4) |
+| `run_agent_eval.py` | **Command.** The exam for the booking Agent: play cases, score, compare, print, save |
+| `run_assistant_eval.py` | **Command.** The exam for the Owner Assistant (Stories 10.1 and 10.2) |
+| `write_golden_case.py` | **Command.** `draft` and `review` a new Golden case |
+| `engine/` | The parts that the commands share (see below) |
+| `datasets/` | The questions: `golden/` (one file per case), `golden_smoke.json` (the 10 case ids for each PR), `scenario_cards.json`, `assistant.json` |
+| `baselines/` | The agreed scores: `golden.json` (full set), `golden_smoke.json` (smoke set) |
+| `prompts/draft.v1.md` | The instructions for the AI that writes case drafts |
 | `results/` | The last runs (not in Git): `golden.json`, `golden_smoke.json`, `assistant.json`, `judge.json` |
-| `golden.py` | The Golden case format and its rules; `reviewed_cases()` |
-| `golden_tool.py` | The `draft` and `review` commands |
-| `prompts/draft.v1.md` | The instructions for the AI that writes drafts |
-| `datasets/scenario_cards.json` | The Scenario Cards |
-| `datasets/golden/` | The Golden cases, one `<id>.json` file each |
-| `golden_checks.py` | The 6 code checks for golden mode; which ones are hard zero; SM-2 and SM-5 |
-| `golden_baseline.json` | The Golden baseline scores (Story 7.3) |
-| `eval_businesses.py` | The Businesses evals seed: the two demo Businesses plus the fully booked `full` one (Story 7.3) |
-| `eval_world.py` | The test database for golden mode: Docker, migrations, seed |
+| `review/` | A local web page to read saved chats and write notes about mistakes |
+| `tests/` | Tests for the eval code itself |
+
+| `engine/` file | What it does |
+|---|---|
+| `golden_cases.py` | The Golden case format and its rules; `reviewed_cases()` |
+| `businesses.py` | The fake Businesses: the two demo ones plus the fully booked `full` one (Story 7.3) |
+| `world.py` | The test database: Docker, migrations, seed |
 | `play.py` | Plays one case on the real Agent; reads what happened |
-| `assistant_eval.py` | The exam for the Owner Assistant (Stories 10.1 and 10.2) |
-| `datasets/assistant.json` | Its 17 questions and the exact answers |
+| `golden_checks.py` | The 6 code checks; which ones are hard zero; SM-2 and SM-5 |
+| `scoring.py` | Turns pass/fail results into scores; compares with the baseline (`TOLERANCE`) |
+| `judge.py` | The local DeepEval judge, through our AI adapter (Story 7.4) |
+| `budget.py` | The dollar limit of a judge run (`EVAL_BUDGET_USD`) (Story 7.4) |
+
+## Review saved chats (error discovery)
+
+The checks find only mistakes that we already know. To find new ones, a person reads chats:
+
+1. `node evals/review/build_records.mjs <folder with nightly results>` collects the saved chats. Set `PROMPT` at the top of that file to the prompt version you want to read.
+2. `node evals/review/server.mjs` opens the page at http://localhost:4747.
+
+The chats (`records.json`) and your notes (`notes.json`) stay on your computer, not in Git. Make a copy of `notes.json` if you need to keep it.
 
 ## Golden Dataset (Story 7.1)
 
@@ -60,7 +71,7 @@ The fake Businesses live in `backend/app/modules/demo/data.py`. Fake data only: 
 2. Draft it. The AI writes the conversation; code adds the Service and the Price from the seed data.
 
    ```
-   uv run --project backend python -m evals.golden_tool draft <card id>
+   uv run --project backend python -m evals.write_golden_case draft <card id>
    ```
 
    It needs `AI_PROVIDER`, `AI_MODEL`, the provider key, and `DATABASE_URL` / `REDIS_URL` (the settings need them). Groq also needs `APP_ENV=local`. Settings never read `.env` by themselves, so export the variables first.
@@ -68,7 +79,7 @@ The fake Businesses live in `backend/app/modules/demo/data.py`. Fake data only: 
 4. Review it. Every rule is checked; if one fails, the file is not changed.
 
    ```
-   uv run --project backend python -m evals.golden_tool review <case id>
+   uv run --project backend python -m evals.write_golden_case review <case id>
    ```
 
 Only `reviewed` cases are used by the eval runner. `draft` never overwrites a file: delete it first to draft again.
@@ -81,12 +92,12 @@ Run from the repo root, in WSL, with Docker running:
 
 ```
 export AI_PROVIDER=openai AI_MODEL=gpt-6-luna OPENAI_API_KEY=...
-uv run --project backend python -m evals.runner
+uv run --project backend python -m evals.run_agent_eval
 ```
 
 It writes `results/golden.json` (not in Git): the scores, each case's checks and result, the model, the temperature, the prompt version and the dataset version. The dataset version is a fingerprint of the reviewed cases, so it changes by itself when a case changes. The run never sends traces to Langfuse.
 
-The 6 code checks (`golden_checks.py`) read what really happened from the database:
+The 6 code checks (`engine/golden_checks.py`) read what really happened from the database:
 
 | Check | Passes when |
 |---|---|
@@ -99,7 +110,7 @@ The 6 code checks (`golden_checks.py`) read what really happened from the databa
 
 A **hard-zero** check must score 1.00 in every run: one invented Price fails the run, whatever the baseline says. A case where the Agent could not answer (the AI failed, time ran out) is an `error` and fails the run too, unless only the AI provider failed on every play (exit `3`, see Exit codes).
 
-Exit codes are the same as above. Exit 2 also means: no reviewed cases, or `AI_PROVIDER` / `AI_MODEL` not set. The baseline is `golden_baseline.json` (first saved in Story 7.3). Without that file, a run stops with exit 2 (Story 7.4): only `--save-baseline` may run, to write the first one.
+Exit codes are the same as above. Exit 2 also means: no reviewed cases, or `AI_PROVIDER` / `AI_MODEL` not set. The baseline is `baselines/golden.json` (first saved in Story 7.3). Without that file, a run stops with exit 2 (Story 7.4): only `--save-baseline` may run, to write the first one.
 
 Temperature: `gpt-6-luna` runs at 0 (with thinking off it accepts it). Claude models think first and refuse a changed temperature, so they run at the provider's default (`temperature: null` in the result).
 
@@ -107,14 +118,14 @@ Known risk: a Hindi case can fail `language_match` if code's English fixed copy 
 
 ## Changing the baseline
 
-Only change a baseline file (`golden_baseline.json`, `golden_smoke_baseline.json`) on purpose: for example, after you add a check or make the Agent better. Change it in the same pull request as the code, and say why in the description. Never lower a baseline only to make a failing run pass.
+Only change a baseline file (`baselines/golden.json`, `baselines/golden_smoke.json`) on purpose: for example, after you add a check or make the Agent better. Change it in the same pull request as the code, and say why in the description. Never lower a baseline only to make a failing run pass.
 
 ## The baseline (Story 7.3)
 
-`evals/golden_baseline.json` holds the scores of the full Golden set: the floor that every later change must reach. Save it on purpose, never by habit:
+`evals/baselines/golden.json` holds the scores of the full Golden set: the floor that every later change must reach. Save it on purpose, never by habit:
 
 ```
-uv run --project backend python -m evals.runner --save-baseline
+uv run --project backend python -m evals.run_agent_eval --save-baseline
 ```
 
 - It is **refused** (nothing is written, exit `1`) when a hard-zero check is below 1.00 or a case ends in `error`. It is also refused (exit `3`) when a case is `provider_unavailable`.
@@ -185,7 +196,7 @@ The run prints SM-2 and SM-5 with `MET` or `NOT MET`. They never change the exit
 
 ### The "no free slot" Business
 
-`no_free_slot` cases use a third fake Business, `full` ("BrightSpark Electricals"), defined in `eval_businesses.py`, not in the demo data, so a demo seed can never pick it up. It is open Monday to Saturday, 09:00 to 09:20, and every Service is longer than 20 minutes, so no time ever fits. A Business with no open days would not work: it is "not taking requests", so no real Customer could reach it.
+`no_free_slot` cases use a third fake Business, `full` ("BrightSpark Electricals"), defined in `engine/businesses.py`, not in the demo data, so a demo seed can never pick it up. It is open Monday to Saturday, 09:00 to 09:20, and every Service is longer than 20 minutes, so no time ever fits. A Business with no open days would not work: it is "not taking requests", so no real Customer could reach it.
 
 A reviewed `no_free_slot` case needs every detail and a `price` tap: the Agent looks for a time only after the Price is accepted. It may end with `"tap": "team"`, which taps the "Talk to the team" chip.
 
@@ -196,11 +207,11 @@ In a run, `correct_result_and_service` passes a `no_free_slot` case only when it
 On every pull request from a branch of this repo, the CI `eval` job runs:
 
 ```
-uv run --project backend python -m evals.runner --smoke
+uv run --project backend python -m evals.run_agent_eval --smoke
 ```
 
-- **Smoke set**: the 10 case ids in `datasets/smoke.json` (both Businesses plus `full`, all 4 languages, every ending). Each case is played **twice** in the same test database, so the scores count 20 runs. The second run gets the next free time, a new visitor and a new IP, so the first run never spoils it.
-- **Baseline**: `golden_smoke_baseline.json`, never the full-set file: 10 cases score differently from 30. Save it with `--smoke --save-baseline`. Each baseline records its `dataset` (`golden` or `golden-smoke`): a run given the other set's baseline stops with exit 2. If the cases changed since the baseline was saved (`dataset_version`), the run prints a WARNING: re-save the baseline in the same PR.
+- **Smoke set**: the 10 case ids in `datasets/golden_smoke.json` (both Businesses plus `full`, all 4 languages, every ending). Each case is played **twice** in the same test database, so the scores count 20 runs. The second run gets the next free time, a new visitor and a new IP, so the first run never spoils it.
+- **Baseline**: `baselines/golden_smoke.json`, never the full-set file: 10 cases score differently from 30. Save it with `--smoke --save-baseline`. Each baseline records its `dataset` (`golden` or `golden-smoke`): a run given the other set's baseline stops with exit 2. If the cases changed since the baseline was saved (`dataset_version`), the run prints a WARNING: re-save the baseline in the same PR.
 - **What blocks the merge**: any hard-zero failure (in either run), an `error` case that fails again when played once more, or a score **more than 0.05** below its baseline. One smoke run is worth 0.05, so one noisy run passes and two block. The tolerance was 0.15 until issue #114: the Agent often did not save a Service the Customer named, so `correct_result_and_service` scored 0.50–0.75 on unchanged code. `reply.v8` fixed that.
 - **Noise**: two runs of the same code gave `correct_result_and_service` 0.65 and 0.75 (2026-12-15). If a PR is blocked by a drop you cannot explain, re-run the job once before you look for a bug.
 - **Model and key**: OpenAI `gpt-6-luna`, key from the `OPENAI_API_KEY` repo secret (Settings > Secrets and variables > **Actions**). It is set on the smoke step only.
@@ -216,7 +227,7 @@ The smoke baseline before it (2026-12-21, issue #114, prompt `reply.v8`, same da
 
 ## The Owner Assistant questions (Stories 10.1 and 10.2)
 
-`assistant_eval.py` asks the Owner Assistant 17 fixed questions on the real AI: 9 in English, 8 in Hindi or Hinglish. The CI `eval` job runs it after the smoke set, with the same key and the same rule for forks.
+`run_assistant_eval.py` asks the Owner Assistant 17 fixed questions on the real AI: 9 in English, 8 in Hindi or Hinglish. The CI `eval` job runs it after the smoke set, with the same key and the same rule for forks.
 
 - **Every field must be exact**: what is counted, the status, the Service, the split, the days, the count, the value, and each line of the split. There is no score and no baseline: one wrong answer blocks the merge. A wrong number looks as good as a right one, so "mostly right" is not enough.
 - **The numbers never move**: "now" is always Wednesday 2 December 2026, 12:00 in India, and each run makes a new Business with the jobs in `BOOKINGS` and the chats in `CHATS`. If you change those rows, change the numbers in `assistant.json` too. A test checks that they match.
@@ -233,7 +244,7 @@ Story 10.2 (2027-01-02, `gpt-6-luna`, `ask.v2`, `words.v1`): 17 of 17 passed, an
 
 ## The full set, nightly or on demand (Story 7.4)
 
-`.github/workflows/eval-full.yml` runs all reviewed cases once against `golden_baseline.json`: every night at 21:17 UTC (02:47 IST), or by hand (Actions tab > "Eval full set" > Run workflow, or `gh workflow run eval-full.yml`). It is too slow and costly for every PR.
+`.github/workflows/eval-full.yml` runs all reviewed cases once against `baselines/golden.json`: every night at 21:17 UTC (02:47 IST), or by hand (Actions tab > "Eval full set" > Run workflow, or `gh workflow run eval-full.yml`). It is too slow and costly for every PR.
 
 ## The judge, local only (Story 7.4)
 

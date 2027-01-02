@@ -392,7 +392,7 @@ npm run gen:api
 |---|---|---|
 | Backend | `cd backend && uv run pytest` | Needs Docker: Testcontainers starts a real Postgres 18 for the tests. On Windows, run it in WSL. |
 | Frontend | `cd frontend && npm test` | Vitest |
-| Evals | `uv run --project backend python -m evals.runner --smoke` | Needs Docker and an AI key. Costs a few cents. |
+| Evals | `uv run --project backend python -m evals.run_agent_eval --smoke` | Needs Docker and an AI key. Costs a few cents. |
 | E2E | see below | Real browsers against the whole stack |
 
 ### E2E tests (user journeys in real browsers)
@@ -437,7 +437,7 @@ flowchart LR
 | `lint` | Python style (ruff), module import rules (import-linter), frontend style and types | `uv run --project backend ruff check .` · `uv run --project backend ruff format --check .` · `cd backend && uv run lint-imports` · `cd frontend && npm run lint && npm run typecheck` |
 | `test` | All tests, coverage ≥ 80%, one Alembic head, migrations undo cleanly, API client matches the API | `cd backend && uv run pytest --cov` · `uv run --project backend pytest evals/tests --cov --cov-config=evals/.coveragerc` · `cd frontend && npm test` |
 | `e2e` | UJ-1, UJ-2, UJ-3, and "Owner asks" in three browsers, at 360 px and desktop width | see "E2E tests" above |
-| `eval` | The AI scores are not below the baseline | `uv run --project backend python -m evals.runner --smoke` |
+| `eval` | The AI scores are not below the baseline | `uv run --project backend python -m evals.run_agent_eval --smoke` |
 | `build` | Docker images for `amd64` and `arm64`; on `main` they go to `ghcr.io/nithinmanayilghub/sevadesk-*` | `docker compose -f infra/compose/docker-compose.yml build` |
 | `deploy` | On `main` only: the demo server pulls the new images | — |
 

@@ -1,4 +1,4 @@
-# Tests for evals/golden_checks.py: the 6 code checks (Story 7.2). Pure: each test builds a
+# Tests for evals/engine/golden_checks.py: the 6 code checks (Story 7.2). Pure: each test builds a
 # Transcript by hand (what the database held after a run), so no Docker and no AI are needed.
 import uuid
 from dataclasses import replace
@@ -7,8 +7,8 @@ from datetime import UTC, datetime
 from app.modules.agent.settle import NO_OTHER_SLOT_TEXT
 from app.modules.inbox.agent_chat import AGENT_FALLBACK_TEXT, HANDOFF_STARTED_TEXT
 from app.modules.inbox.schemas import ActionChip, MessageOut, PriceChip, SlotChip
-from evals.golden import ExpectedDetails, GoldenCase
-from evals.golden_checks import (
+from evals.engine.golden_cases import ExpectedDetails, GoldenCase
+from evals.engine.golden_checks import (
     GOLDEN_CHECKS,
     HARD_ZERO_CHECKS,
     SM2_TARGET,
@@ -29,7 +29,7 @@ from evals.golden_checks import (
     sm5_language_match,
     success_measures,
 )
-from evals.tests.test_golden import FULL_DETAILS, full_case, good_case
+from evals.tests.test_golden_cases import FULL_DETAILS, full_case, good_case
 
 QUOTE_ID = uuid.uuid4()
 SLOT = datetime(2026, 12, 15, 4, 30, tzinfo=UTC)  # 10:00 am in India

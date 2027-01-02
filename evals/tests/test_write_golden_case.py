@@ -1,12 +1,12 @@
-# Tests for evals/golden_tool.py: the draft-and-review command (Story 7.1, FR-30).
+# Tests for evals/write_golden_case.py: the draft-and-review command (Story 7.1, FR-30).
 # A stub AI stands in for the real one: same port (AIModel.reply), no network, no cost.
 import json
 
 import pytest
 
 from app.modules.agent.ai import AIFailed, AIReply
-from evals.golden import GOLDEN_DIR, load_case
-from evals.golden_tool import CARDS_FILE, draft_prompt, load_cards, main
+from evals.engine.golden_cases import GOLDEN_DIR, load_case
+from evals.write_golden_case import CARDS_FILE, draft_prompt, load_cards, main
 
 CARD = {
     "id": "tap-en-happy",
