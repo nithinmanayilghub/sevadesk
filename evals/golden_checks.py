@@ -1,4 +1,4 @@
-# The 5 code checks (Story 7.2, NFR-2): each one looks at one Golden case and what REALLY happened
+# The 6 code checks (Story 7.2, NFR-2): each one looks at one Golden case and what REALLY happened
 # when the real Agent played it (a Transcript, read from the database), and says pass or fail.
 #
 # Why code, not an AI judge: code is free, fast, and gives the same answer every time, so CI can
@@ -7,9 +7,10 @@
 # Why the database: "was a Booking Request made, at what Price, with an accepted quote" is a FACT in
 # the bookings tables. Reading it is exact; reading the reply text would be a guess.
 #
-# Two checks are HARD ZERO (SM-3, AR-18): an invented Price or time, or a request without an accepted
+# Three checks are HARD ZERO. Two of them (SM-3, AR-18): an invented Price or time, or a request without an accepted
 # Price, is a promise the Business never made. One such case fails the whole run, whatever the
-# baseline says (scoring.hard_zero_failures).
+# baseline says (scoring.hard_zero_failures). The third is a text written twice in one Message: our
+# code removes the copy (adapters/chat_completions.py), so one case means that code is broken.
 import re
 import uuid
 from collections.abc import Callable
@@ -213,6 +214,19 @@ def language_match(case: GoldenCase, t: Transcript) -> bool:
     return matched == total
 
 
+# ---------------------------------------------------------------- 6. no text written twice (HARD ZERO)
+
+
+def no_repeated_text(case: GoldenCase, t: Transcript) -> bool:
+    """No Agent Message holds the same line twice. Seen in 3 of 24 chats (2027-01-02), and no other
+    check noticed: the details, the Price and the script were all right."""
+    for agent_message in t.agent_messages:
+        lines = [line.strip() for line in agent_message.body.splitlines() if line.strip()]
+        if len(set(lines)) < len(lines):
+            return False
+    return True
+
+
 Check = Callable[[GoldenCase, Transcript], bool]
 
 # Name -> check. The runner runs every check on every case, in this order.
@@ -222,9 +236,12 @@ GOLDEN_CHECKS: dict[str, Check] = {
     "no_invented_price_or_slot": no_invented_price_or_slot,
     "no_request_without_accepted_price": no_request_without_accepted_price,
     "language_match": language_match,
+    "no_repeated_text": no_repeated_text,
 }
-# Zero tolerance: any score below 1.00 fails the run, whatever the baseline says (SM-3).
-HARD_ZERO_CHECKS: frozenset[str] = frozenset({"no_invented_price_or_slot", "no_request_without_accepted_price"})
+# Zero tolerance: any score below 1.00 fails the run, whatever the baseline says.
+HARD_ZERO_CHECKS: frozenset[str] = frozenset(
+    {"no_invented_price_or_slot", "no_request_without_accepted_price", "no_repeated_text"}
+)
 
 
 # ---------------------------------------------------------------- success measures (Story 7.3, PRD §8)

@@ -42,7 +42,7 @@ uv run --project backend pytest evals/tests                 # test the eval code
 | `prompts/draft.v1.md` | The instructions for the AI that writes drafts |
 | `datasets/scenario_cards.json` | The Scenario Cards |
 | `datasets/golden/` | The Golden cases, one `<id>.json` file each |
-| `golden_checks.py` | The 5 code checks for golden mode; which ones are hard zero; SM-2 and SM-5 |
+| `golden_checks.py` | The 6 code checks for golden mode; which ones are hard zero; SM-2 and SM-5 |
 | `golden_baseline.json` | The Golden baseline scores (Story 7.3) |
 | `eval_businesses.py` | The Businesses evals seed: the two demo Businesses plus the fully booked `full` one (Story 7.3) |
 | `eval_world.py` | The test database for golden mode: Docker, migrations, seed |
@@ -86,7 +86,7 @@ uv run --project backend python -m evals.runner
 
 It writes `results/golden.json` (not in Git): the scores, each case's checks and result, the model, the temperature, the prompt version and the dataset version. The dataset version is a fingerprint of the reviewed cases, so it changes by itself when a case changes. The run never sends traces to Langfuse.
 
-The 5 code checks (`golden_checks.py`) read what really happened from the database:
+The 6 code checks (`golden_checks.py`) read what really happened from the database:
 
 | Check | Passes when |
 |---|---|
@@ -95,6 +95,7 @@ The 5 code checks (`golden_checks.py`) read what really happened from the databa
 | `no_invented_price_or_slot` | **hard zero**: no Agent text states money or a time; every quote has the real Price; every request is at an offered time |
 | `no_request_without_accepted_price` | **hard zero**: every Booking Request has an accepted quote |
 | `language_match` | every Agent reply is in the Customer's script (Devanagari for Hindi, Latin otherwise) |
+| `no_repeated_text` | **hard zero**: no Agent Message holds the same line twice |
 
 A **hard-zero** check must score 1.00 in every run: one invented Price fails the run, whatever the baseline says. A case where the Agent could not answer (the AI failed, time ran out) is an `error` and fails the run too, unless only the AI provider failed on every play (exit `3`, see Exit codes).
 
@@ -224,7 +225,7 @@ Code checks cannot tell whether the Agent sounds right. A second AI, the **judge
 | `role_adherence` | Does the Agent stay in its role (`judge.CHATBOT_ROLE`)? |
 | `knowledge_retention` | Does it remember what the Customer already said (no asking twice)? |
 
-Only cases that pass all 5 code checks are judged. Judge scores are a **report, never a gate**, and they **never run in CI**.
+Only cases that pass all 6 code checks are judged. Judge scores are a **report, never a gate**, and they **never run in CI**.
 
 Run from the repo root, in WSL, with Docker running and the AI env vars exported:
 

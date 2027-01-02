@@ -1,5 +1,5 @@
 # The FULL eval set (Story 7.4, AR-18): every reviewed Golden case on the real Agent, scored by the
-# 5 code checks, compared with evals/golden_baseline.json. Too slow and costly for every PR, so it runs
+# 6 code checks, compared with evals/golden_baseline.json. Too slow and costly for every PR, so it runs
 # nightly or when started by hand (Actions tab -> "Eval full set" -> Run workflow, or
 # `gh workflow run eval-full.yml`). The PR gate is the smoke set in ci.yml.
 # Schedules run only on main, and only people with write access can start it by hand, so no fork

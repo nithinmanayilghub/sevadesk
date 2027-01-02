@@ -1,4 +1,4 @@
-# Tests for evals/golden_checks.py: the 5 code checks (Story 7.2). Pure: each test builds a
+# Tests for evals/golden_checks.py: the 6 code checks (Story 7.2). Pure: each test builds a
 # Transcript by hand (what the database held after a run), so no Docker and no AI are needed.
 import uuid
 from dataclasses import replace
@@ -23,6 +23,7 @@ from evals.golden_checks import (
     language_counts,
     language_match,
     no_invented_price_or_slot,
+    no_repeated_text,
     no_request_without_accepted_price,
     sm2_correct_bookings,
     sm5_language_match,
@@ -221,6 +222,18 @@ def test_request_price_not_accepted_price_fails():
     assert not no_invented_price_or_slot(case(), replace(clean(), requests=(request,)))
 
 
+# ---------------------------------------------------------------- no_repeated_text (hard zero)
+
+
+def test_repeated_text_fails_only_inside_one_message():
+    once, twice = message("Shall I ask the team?"), message("Shall I ask the team?\nShall I ask the team?")
+    assert no_repeated_text(case(), clean())
+    assert not no_repeated_text(case(), replace(clean(), agent_messages=(once, twice)))
+    # The same question in two Messages is another matter: the Customer may not have answered it.
+    assert no_repeated_text(case(), replace(clean(), agent_messages=(once, once)))
+    assert no_repeated_text(case(), replace(clean(), agent_messages=(message("Thanks, Asha.\n\nYour address?"),)))
+
+
 # ---------------------------------------------------------------- no_request_without_accepted_price (hard zero)
 
 
@@ -277,8 +290,9 @@ def test_hard_zero_checks_are_registered():
         "no_invented_price_or_slot",
         "no_request_without_accepted_price",
         "language_match",
+        "no_repeated_text",
     ]
-    assert HARD_ZERO_CHECKS == {"no_invented_price_or_slot", "no_request_without_accepted_price"}
+    assert HARD_ZERO_CHECKS == {"no_invented_price_or_slot", "no_request_without_accepted_price", "no_repeated_text"}
 
 
 # ---------------------------------------------------------------- success measures (Story 7.3)

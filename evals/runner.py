@@ -1,7 +1,7 @@
 # The eval command (Story 7.2; the only mode since Story 7.4 removed the P0 placeholder).
 # Run from the repo root:  uv run --project backend python -m evals.runner
 # Plays every REVIEWED Golden case through the real agent loop on a fresh, seeded test database
-# (eval_world, play), scores the 5 code checks (golden_checks), and fails on:
+# (eval_world, play), scores the 6 code checks (golden_checks), and fails on:
 #   - a hard-zero check below 1.00 (an invented Price or time, a request without an accepted Price);
 #   - any other check more than scoring.TOLERANCE below its baseline;
 #   - any case where the Agent could not answer ("error") twice: an error is played once more.
@@ -152,7 +152,7 @@ def _play(world: World, case: GoldenCase, ai: AIModel, index: int) -> tuple[dict
 
 
 def _check(case: GoldenCase, transcript: Transcript) -> tuple[dict[str, bool], dict]:
-    """The 5 checks and the outcome of one play."""
+    """The 6 checks and the outcome of one play."""
     in_language, replies = language_counts(case, transcript)
     return (
         {name: check(case, transcript) for name, check in GOLDEN_CHECKS.items()},

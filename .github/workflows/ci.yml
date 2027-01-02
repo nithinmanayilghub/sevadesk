@@ -157,7 +157,7 @@ jobs:
           git diff --exit-code -- openapi.json src/api/schema.d.ts
 
   # Job 4 (after e2e): the eval smoke set (Story 7.4, AR-18): 10 Golden cases on the REAL Agent, each played twice,
-  # scored by the 5 code checks only (the DeepEval judge never runs in CI). It blocks the merge on a
+  # scored by the 6 code checks only (the DeepEval judge never runs in CI). It blocks the merge on a
   # hard-zero failure (an invented Price or time), an error case, or a score more than the tolerance
   # below evals/golden_smoke_baseline.json. It needs the OpenAI key; the full 30-case set runs nightly
   # (eval-full.yml), not here.
