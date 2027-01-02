@@ -122,7 +122,7 @@ def test_received_is_fine_for_chats():
     assert problem_in("You earned 3 new chats.", CHATS, "en") == "money_word"
 
 
-@pytest.mark.parametrize("text", ["", "   ", "a" * 401, "One. Two. Three. Four."])
+@pytest.mark.parametrize("text", ["", "   ", "a" * 401, "One. Two. Three. Four.", "You finished **3** jobs."])
 def test_bad_shape_is_refused(text):
     assert problem_in(text, ALLOWED, "en") == "shape"
 

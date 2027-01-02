@@ -67,6 +67,8 @@ def problem_in(text: str, allowed: Allowed, language: Language) -> Problem | Non
         return "shape"
     # Names and "last 7 days" go first, so no later rule sees their digits, dots, or script.
     text = _without_names(_plain(text), allowed)
+    if _MARKDOWN.search(text):
+        return "shape"
     if len(_SENTENCE_END.findall(text.replace("rs.", "rs "))) > MAX_SENTENCES:
         return "shape"
     if has_devanagari(text) != (language == "hi"):
@@ -86,6 +88,7 @@ _SIGN = r"[\w\u0900-\u0963\u0966-\u097f]"
 _BEFORE, _AFTER = rf"(?<!{_SIGN})", rf"(?!{_SIGN})"
 
 _SENTENCE_END = re.compile(r"[.!?।]+(?=\s|$)")
+_MARKDOWN = re.compile(r"[*#`]")
 _INVISIBLE = re.compile(r"[\u200b-\u200f\u2060]")
 
 
