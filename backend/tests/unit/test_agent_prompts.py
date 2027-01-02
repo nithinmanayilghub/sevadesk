@@ -117,6 +117,22 @@ def test_price_step_does_not_tell_the_customer_to_wait():
     assert "asks for a lower price" in price and "offer to connect them to the team" in price
 
 
+def test_price_answer_has_no_words_the_ai_can_copy_wrong():
+    # Regression (eval run, 2027-01-02): the rule said "it is under your reply", and the AI told Customers
+    # "the Price shown under my reply", in Hinglish even "under YOUR reply". Give it words it can copy.
+    assert "say that it is under your reply" not in REPLY_PROMPT.template
+    assert "say that the Price is shown below" in REPLY_PROMPT.template
+
+
+def test_discount_rule_comes_first_in_the_no_handoff_list():
+    # Regression (eval run, 2027-01-02): a cost rule placed before it, and softer words, made the AI hand
+    # a discount question to a person at once. It must offer first.
+    text = REPLY_PROMPT.template
+    rule = text[text.index("Do not call hand_off for these.") :]
+    assert rule.index("asks for a discount") < rule.index("asks what a Service costs")
+    assert "Say the team can answer price questions" in text
+
+
 def test_unknown_questions_offer_a_handoff():
     # Behaviour (FR-20): a question the facts cannot answer gets "the team will answer" and an offer.
     assert "Say that the team will answer it" in REPLY_PROMPT.template
