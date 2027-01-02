@@ -6,6 +6,7 @@ import {
   formatDate,
   formatDuration,
   formatListTime,
+  formatMoment,
   formatSlot,
   formatTime,
   formatTimeRange,
@@ -73,6 +74,22 @@ describe("formatSlot", () => {
   test("a late UTC time is already the next Business day", () => {
     // 19:00 UTC on Sun 29 Nov is 00:30 on Mon 30 Nov in India.
     expect(formatSlot("2026-11-29T19:00:00Z", "Asia/Kolkata")).toBe("Mon, 30 Nov, 12:30 am");
+  });
+});
+
+// formatMoment (story 10.2): when a saved answer was asked.
+describe("formatMoment", () => {
+  const now = new Date("2026-12-02T06:00:00Z");
+
+  test("shows the day and the time; an older year shows the year too", () => {
+    expect(formatMoment("2026-11-30T05:12:00Z", now, "Asia/Kolkata")).toBe("Mon, 30 Nov, 10:42 am");
+    expect(formatMoment("2025-12-04T05:12:00Z", now, "Asia/Kolkata")).toBe("Thu, 4 Dec 2025, 10:42 am");
+  });
+
+  test("the day and the year are the Business's, not UTC's", () => {
+    expect(formatMoment("2026-11-29T23:30:00Z", now, "Asia/Kolkata")).toBe("Mon, 30 Nov, 5:00 am");
+    // 31 Dec 2025 in UTC, but already 2026 in India.
+    expect(formatMoment("2025-12-31T23:30:00Z", now, "Asia/Kolkata")).toBe("Thu, 1 Jan, 5:00 am");
   });
 });
 
