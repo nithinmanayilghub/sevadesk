@@ -809,3 +809,35 @@ def test_fake_book_with_spaces_before_it_still_asks_for_save_tool():
         "problem": "AC not cooling",
         "service_id": AC_ID,
     }
+
+
+# ---------------------------------------------------------------- the fake-ask command (Story 10.2)
+# An E2E test types this line on the Ask page, so FakeAI can fill in the report request.
+REPORT = ToolSpec("make_report", "Say what to count.", {"type": "object", "properties": {}})
+
+
+def _fake_ask(text: str, tools=(REPORT,)) -> AIReply:
+    return FakeAI().reply("system", [Turn("customer", text)], timeout_seconds=T, tools=tools)
+
+
+def test_fake_ask_fills_in_the_report_request():
+    reply = _fake_ask("fake-ask: topic=completed_jobs; period=this_month; colour=red")
+    assert reply.tool_call is not None
+    assert reply.tool_call.name == "make_report"
+    assert reply.tool_call.arguments == {"topic": "completed_jobs", "period": {"kind": "this_month"}}
+
+
+def test_fake_ask_without_a_period():
+    reply = _fake_ask("fake-ask: topic=new_conversations")
+    assert reply.tool_call is not None
+    assert reply.tool_call.arguments == {"topic": "new_conversations"}
+
+
+@pytest.mark.parametrize(
+    ("text", "tools"),
+    [("fake-ask: topic=completed_jobs", ()), ("fake-ask: topic=completed_jobs", (SAVE,)), ("How many?", (REPORT,))],
+)
+def test_no_report_without_the_tool_or_the_command(text, tools):
+    reply = _fake_ask(text, tools)
+    assert reply.tool_call is None
+    assert reply.text == f"Fake reply: {text}"
