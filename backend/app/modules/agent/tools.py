@@ -36,7 +36,11 @@ _DETAIL = {"type": "string"}
 
 # Why the AI hands off (Story 6.7, FR-19, FR-21). Logged on the "agent turn finished" line only:
 # no table (architecture D7). The Customer sees the same Handoff copy for each.
-HANDOFF_REASONS = ("asked_for_person", "out_of_scope", "not_understood", "other_language")
+#
+# price_question is the one reason code REFUSES (refuse_price_hand_off): the AI kept sending "can I get
+# a discount?" straight to the team, whatever the prompt said. It has its own word so that code can tell.
+PRICE_QUESTION = "price_question"
+HANDOFF_REASONS = ("asked_for_person", PRICE_QUESTION, "out_of_scope", "not_understood", "other_language")
 
 
 TOOLS: tuple[ToolSpec, ...] = (
@@ -77,8 +81,9 @@ TOOLS: tuple[ToolSpec, ...] = (
                     "type": "string",
                     "enum": list(HANDOFF_REASONS),
                     "description": (
-                        "Why: asked_for_person (they asked for a person), out_of_scope (a complaint, a "
-                        "refund, or nothing to do with booking a visit; "
+                        "Why: asked_for_person (they asked for a person, or said yes to your offer), "
+                        "price_question (a discount, a lower price, or any question about the price), "
+                        "out_of_scope (a complaint, a refund, or nothing to do with booking a visit; "
                         "never a price question or a goodbye), not_understood (you failed to understand "
                         "them twice in a row), other_language (not English or Hindi)."
                     ),
@@ -96,6 +101,17 @@ def handoff_reason(call: ToolCall) -> str:
     reason never blocks the hand-off: a Customer who wants a person must get one (Story 6.7)."""
     reason = call.arguments.get("reason")
     return reason if reason in HANDOFF_REASONS else "unknown"
+
+
+def refuse_price_hand_off(call: ToolCall) -> ToolOutcome:
+    """Code's answer to hand_off for a price question: no person yet, the AI must write the offer. The
+    turn adds the "Talk to the team" button to that reply, so the Customer is never stuck."""
+    return _error(
+        call,
+        "Not handed off: the Customer did not ask for a person. Say that the team can answer price questions "
+        "and offer to connect them: a button under your reply does it. If the Customer said no or goodbye, "
+        "answer warmly in one sentence instead.",
+    )
 
 
 def tools_for(allowed: frozenset[str]) -> tuple[ToolSpec, ...]:

@@ -40,11 +40,17 @@ def test_three_tools_are_defined():
 
 
 def test_hand_off_requires_a_known_reason():
-    # Behaviour (Story 6.7, FR-21): hand_off must say why, as one of four fixed words.
+    # Behaviour (Story 6.7, FR-21): hand_off must say why, as one of five fixed words.
     [spec] = [tool for tool in TOOLS if tool.name == "hand_off"]
     assert spec.parameters["required"] == ["reason"]
     assert spec.parameters["properties"]["reason"]["enum"] == list(HANDOFF_REASONS)
-    assert HANDOFF_REASONS == ("asked_for_person", "out_of_scope", "not_understood", "other_language")
+    assert HANDOFF_REASONS == (
+        "asked_for_person",
+        "price_question",
+        "out_of_scope",
+        "not_understood",
+        "other_language",
+    )
 
 
 def test_handoff_reason_reads_only_known_words():

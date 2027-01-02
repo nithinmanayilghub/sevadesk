@@ -235,7 +235,7 @@ The prompt is a versioned file: `agent/prompts/reply.v11.md`. A changed prompt i
 |---|---|
 | `save_booking_details` | Checks each field alone (for example a valid Indian mobile number), saves the good ones, and returns errors and what is still missing |
 | `start_new_booking` | Starts a new job in the same chat. Name, phone, and address stay. |
-| `hand_off` | A person from the team takes the chat. A reason is logged: `asked_for_person`, `out_of_scope`, `not_understood`, `other_language`. |
+| `hand_off` | A person from the team takes the chat. A reason is logged: `asked_for_person`, `out_of_scope`, `not_understood`, `other_language`. Code refuses the reason `price_question`: the AI must offer first, and the reply gets a "Talk to the team" button. |
 
 ### 5. One AI port, many providers
 

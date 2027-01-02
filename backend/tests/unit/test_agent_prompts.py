@@ -85,6 +85,8 @@ def test_price_question_and_goodbye_are_not_a_handoff():
     assert "asks for a discount" in rule
     assert "Call hand_off only after they say yes to that offer." in rule
     assert "write again later" in rule
+    assert "Then call it with reason asked_for_person." in rule  # the yes: never price_question, which code refuses
+    assert "No offer is needed" not in text
     [hand_off] = [tool for tool in TOOLS if tool.name == "hand_off"]
     reason = hand_off.parameters["properties"]["reason"]["description"]
     assert "never a price question or a goodbye" in reason

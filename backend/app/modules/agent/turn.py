@@ -19,7 +19,8 @@
 # Price quote (Story 6.5), and the Booking Request (Story 6.6), in one fixed order, before call 1
 # and again after a save. The AI never sees the Price or a time, and cannot accept or book.
 # A time taken just before the tap gets fixed copy and fresh chips, with no AI call.
-# hand_off ends the turn at once: a person takes the chat, with the Handoff copy.
+# hand_off ends the turn at once: a person takes the chat, with the Handoff copy. One exception: a
+# price question. Code refuses it, the AI writes an offer, and the reply gets a "Talk to the team" button.
 #
 # Limits, so a turn always ends on time and on budget:
 # - FINAL_RESERVE_SECONDS: when less time than this is left, call 1 has tools OFF: there would be
@@ -40,7 +41,7 @@ from app.modules.agent.metered import NoAIReply, metered_reply
 from app.modules.agent.pricing import cost_micro_usd
 from app.modules.agent.prompts import REPLY_PROMPT, REWRITE_PROMPT, REWRITE_SCRIPT_PROMPT, Prompt
 from app.modules.agent.settle import settle_tap
-from app.modules.agent.tools import TOOLS, handoff_reason, run_tool, tools_for
+from app.modules.agent.tools import PRICE_QUESTION, TOOLS, handoff_reason, refuse_price_hand_off, run_tool, tools_for
 from app.modules.inbox.schemas import ChatAction
 
 # Read at call time, so tests can change it.
@@ -120,13 +121,13 @@ def run_turn(
         record.cost_micro_usd += cost_micro_usd(ai.model_id, ai_reply.input_tokens, ai_reply.output_tokens)
         return ai_reply
 
-    def finish(current: BookingFlow, steps: list[ToolStep], text: str) -> TurnResult:
+    def finish(current: BookingFlow, steps: list[ToolStep], text: str, offer_team: bool = False) -> TurnResult:
         """The post-check (AD-8), on every AI-written reply. A failed draft gets ONE rewrite: tools
         off, the same steps (the tool's real result; the tool is NOT run again). Never logs text."""
         names = tuple(service.name for service in current.services)  # the Business's own words: allowed
         failure = check_reply(text, names, devanagari_ok)
         if failure is None:
-            return TurnResult(text.strip(), current.chips())
+            return TurnResult(text.strip(), current.chips(offer_team))
         record.post_check = failure
         note = REWRITE_SCRIPT_PROMPT if failure == "script" else REWRITE_PROMPT
         again = call(current, steps, False, rewrite=note)
@@ -134,7 +135,7 @@ def run_turn(
             raise NoAIReply("ai_failed")  # tools are off for the rewrite
         if check_reply(again.text, names, devanagari_ok) is not None:
             raise NoAIReply("guardrail")  # failed twice: a person takes over, with the Handoff copy
-        return TurnResult(again.text.strip(), current.chips())
+        return TurnResult(again.text.strip(), current.chips(offer_team))
 
     # AI call 1: act. No tools after a tap alone: the Customer asked for nothing else.
     enough_time = turn_deadline - time.monotonic() > FINAL_RESERVE_SECONDS
@@ -150,8 +151,16 @@ def run_turn(
     known = {tool.name for tool in TOOLS}
     record.tool = acted.tool_call.name if acted.tool_call.name in known else "unknown"
     if acted.tool_call.name == "hand_off":
-        # inbox sends the Handoff copy; a person takes the chat
-        raise NoAIReply("hand_off", why=handoff_reason(acted.tool_call))
+        why = handoff_reason(acted.tool_call)
+        if why != PRICE_QUESTION:
+            # inbox sends the Handoff copy; a person takes the chat
+            raise NoAIReply("hand_off", why=why)
+        # A price question: offer the team first, in words (call 2) and with a button. Nothing was saved.
+        offer_step = refuse_price_hand_off(acted.tool_call).step
+        offered = call(flow, [offer_step], False)
+        if offered.tool_call is not None:
+            raise NoAIReply("ai_failed")  # tools are off for this call
+        return finish(flow, [offer_step], offered.text, offer_team=True)
     # A person who took the chat during this turn ends it here (NoAIReply "hand_off"): no speak
     # call, since its reply would be dropped and it costs money.
     outcome = run_tool(conversation_id, acted.tool_call, flow.allowed_tools)
