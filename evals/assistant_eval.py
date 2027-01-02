@@ -365,7 +365,7 @@ def _run(cases: list[Case], shop: Shop, ai: AIModel, out: Path) -> int:
             "wrong": wrong,
             "actual": actual.model_dump(mode="json") if actual else None,
             "words": words,
-            "words_outcome": worked.words if isinstance(worked, Worked) else None,
+            "words_outcome": worked.words_outcome if isinstance(worked, Worked) else None,
         }
         print(f"{case.id}: {'WRONG: ' + '; '.join(wrong) if wrong else 'ok'}")
 

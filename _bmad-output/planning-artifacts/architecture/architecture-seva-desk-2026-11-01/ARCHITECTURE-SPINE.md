@@ -211,7 +211,7 @@ flowchart LR
   agent --> core
   dashboard --> core
   assistant --> core
-  demo -.seeds via front doors.-> accounts & business & inbox & bookings
+  demo -.seeds and resets via front doors.-> accounts & business & inbox & bookings & assistant
 ```
 
 Arrows point only to front doors. `core` depends on no module. No cycles. `bookings` never imports `inbox`: it stores `customer_id` and a nullable `conversation_id` (phone-in bookings have none) as plain ids. Flows that span both (Chat Page status, Inbox rows, phone-in booking, Customer delete) are composed by `inbox` calling `bookings`. Modules enqueue jobs by name through `core`; only `worker.py` imports job handlers. `import-linter` also forbids `agent` from importing `app.modules.bookings.slots` (front door only; Story 6.11).

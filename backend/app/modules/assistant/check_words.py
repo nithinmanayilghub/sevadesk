@@ -127,7 +127,7 @@ _MONEY_WORD = re.compile(
     _words(
         "earn earns earned earning earnings revenue income profit profits sales turnover paid payment payments "
         "revenues incomes sale pay paying कमाई कमायी कमाया कमाये कमाए कमा आय आमदनी मुनाफा राजस्व बिक्री भुगतान "
-        "kamai kamayi kamaya kamaye".split()
+        "sell selling sold kamai kamayi kamaya kamaye".split()
     )
 )
 # Fine for chats ("You received 3 new chats"), but with an amount they also mean "earned".
@@ -173,7 +173,7 @@ def _has_wrong_digits(text: str, allowed: Allowed) -> bool:
 
 
 def _number_words() -> dict[str, int]:
-    """0 to 99 in English and in Hindi, and the Hinglish words up to 10 that are not English words."""
+    """0 to 99 in English, in Hindi, and in Hinglish (Hindi in English letters)."""
     small = (
         "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
         "seventeen eighteen nineteen"
@@ -183,9 +183,10 @@ def _number_words() -> dict[str, int]:
         words[name] = ten * 10
         words |= {f"{name} {small[unit]}": ten * 10 + unit for unit in range(1, 10)}
     words |= {_plain(word): number for number, spellings in enumerate(_HINDI.split()) for word in _spellings(spellings)}
-    # Not "ek" and "do": "do" is an English word.
-    hinglish = {"teen": 3, "char": 4, "chaar": 4, "paanch": 5, "panch": 5, "chhe": 6, "saat": 7, "aath": 8}
-    return words | hinglish | {"nau": 9, "das": 10}
+    words |= {word: number for number, spellings in enumerate(_HINGLISH.split()) for word in spellings.split("/")}
+    # "do" is also an English word, so it is the number 2 only before a thing that we count.
+    words |= {f"do {thing}": 2 for thing in "kaam booking bookings chat chats".split()}
+    return words | {"single": 1, "couple": 2, "pair": 2}
 
 
 def _spellings(entry: str) -> set[str]:
@@ -209,6 +210,19 @@ _HINDI = """
 अस्सी इक्यासी बयासी तिरासी चौरासी पचासी छियासी सत्तासी/सतासी अट्ठासी/अठासी नवासी
 नब्बे इक्यानवे/इक्यानबे बानवे/बानबे तिरानवे/तिरानबे चौरानवे/चौरानबे पचानवे/पंचानवे/पचानबे छियानवे/छियानबे सत्तानवे/सत्तानबे अट्ठानवे/अठानवे/अट्ठानबे निन्यानवे/निन्यानबे
 """  # noqa: E501 - one line for each ten, so a missing word is easy to see
+# The same for Hinglish. People spell it freely, so this holds only the common spellings. "-" = no word here.
+_HINGLISH = """
+shunya ek - teen char/chaar paanch/panch chhe/chhah/chah/che saat aath/aanth nau
+das/dus gyarah/gyara barah/baarah terah chaudah/chauda pandrah/pandra solah satrah/satra atharah/athara unnis/unnees
+bees/bis ikkis/ikkees bais/baees teis/tees/teees chaubis/chaubees pachis/pachees/pachchis/pachchees chhabbis/chabbis/chhabbees sattais/sattaees atthais/athais untis/unatis
+tis ikattis/iktis battis/battees taintis chauntis paintis chhattis/chattis saintis adtis/artis untalis/unchalis
+chalis/chaalis/chalees iktalis bayalis taintalis/tetalis chauvalis/chavalis paintalis chhiyalis/chiyalis saintalis adtalis/artalis unchas
+pachas/pachaas ikyavan/ikyawan bavan/bawan tirpan chauvan/chauwan pachpan chhappan/chappan sattavan/sattawan atthavan/athavan/athawan unsath
+saath/sath iksath basath tirsath chaunsath paisath/painsath chhiyasath/chiyasath sadsath/sarsath adsath/arsath unhattar
+sattar ikhattar bahattar tihattar chauhattar pachhattar/pachattar chhihattar/chihattar satahattar/sathattar athhattar/athattar unasi/unyasi
+assi ikyasi bayasi tirasi chaurasi pachasi chhiyasi/chiyasi sattasi/satasi atthasi/athasi navasi/nawasi
+nabbe ikyanve/ikyanave banve/banave tiranve/tiranave chauranve/chauranave pachanve/panchanve chhiyanve/chiyanve sattanve/sattanave atthanve/athanve ninyanve/ninyanave
+"""  # noqa: E501
 _NUMBER_WORDS = _number_words()
 _NUMBER_WORD = re.compile(
     rf"(?P<before>{_BEFORE}{_CURRENCY}\s*)?(?P<word>{_words(_NUMBER_WORDS)})(?P<after>\s*{_CURRENCY}{_AFTER})?"
@@ -222,7 +236,7 @@ _NEVER = re.compile(
         "triple tripled triples tripling threefold quadrupled times percent "
         "सैकड़ा सैकड़ों हजारों लाखों करोड़ों अरबों दर्जनों दुगुना दुगुने दुगुनी दुगना दुगने दुगनी तिगुना तिगुने तिगुनी चौगुना चौगुने चौगुनी "
         "सौ हजार लाख करोड़ अरब दर्जन आधा आधे आधी डेढ़ ढाई सवा साढ़े पौने तिहाई चौथाई गुना दोगुना दोगुने दोगुनी "
-        "प्रतिशत फीसदी sau hazaar hazar".split()
+        "प्रतिशत फीसदी sau hazaar hazar hazaron lakhon dugna duguna dugni tiguna tigna aadha aadhe adha".split()
     )
 )
 # "No jobs" says 0, and so does "did not finish any jobs". In Hindi: "कोई काम पूरा नहीं हुआ", "काम नहीं हुए".
@@ -233,6 +247,7 @@ _NOTHING = re.compile(
             _words(["no", "none", "nothing"]),
             rf"(?:{_BEFORE}not|n['’]t){_AFTER}[^.!?।]*{_BEFORE}any{_AFTER}",
             rf"{_BEFORE}कोई{_AFTER}[^.!?।]*{_BEFORE}नहीं{_AFTER}",
+            rf"{_BEFORE}koi{_AFTER}[^.!?।]*{_BEFORE}nahin?{_AFTER}",
             rf"{_BEFORE}(?:काम|बुकिंग|चैट)\s+(?:(?:पूरा|पूरे|पूरी)\s+)?नहीं{_AFTER}",
         ]
     )

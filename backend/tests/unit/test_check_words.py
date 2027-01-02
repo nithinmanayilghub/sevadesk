@@ -261,3 +261,33 @@ def test_the_new_rules_keep_right_texts():
     assert problem_in("3 jobs, worth fifty rupees.", five, "en") is None
     zero = Allowed(counts=frozenset({0}))
     assert problem_in("You did not finish any jobs.", zero, "en") is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Aapne bees kaam poore kiye.",  # 20
+        "Aapne gyarah kaam kiye.",  # 11
+        "Aapne pachchees kaam kiye.",  # 25
+        "Aapne ek kaam kiya.",  # 1
+        "Aapne do kaam poore kiye.",  # 2
+        "Koi kaam poora nahi hua.",  # 0
+        "You finished a couple of jobs.",
+        "You finished a single job.",
+        "You finished a pair of jobs.",
+    ],
+)
+def test_hinglish_and_small_english_number_words_are_refused(text):
+    assert problem_in(text, CHATS, "en") == "number"
+
+
+def test_hinglish_number_words_of_the_result_pass():
+    twenty = Allowed(counts=frozenset({20, 2}))
+    assert problem_in("Aapne bees kaam poore kiye, pehle do kaam.", twenty, "en") is None
+    assert problem_in("You finished a couple of jobs.", twenty, "en") is None
+    # The English word "do" is not the number 2.
+    assert problem_in("You do have 3 jobs.", CHATS, "en") is None
+
+
+def test_sold_is_a_money_word():
+    assert problem_in("You sold work worth ₹1,499.", ALLOWED, "en") == "money_word"

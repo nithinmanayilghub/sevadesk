@@ -47,7 +47,7 @@ from app.modules.business.schemas import BusinessClock
 
 logger = logging.getLogger(__name__)
 
-# Per member: enough for a person, too few for a script. Each question is one paid AI call.
+# Per member: enough for a person, too few for a script. Each question is up to two paid AI calls.
 ASK_LIMIT = 10
 ASK_WINDOW_SECONDS = 60
 # The Owner waits on the page, so the AI gets less time than in a chat turn (15 s).
@@ -79,7 +79,7 @@ class Worked:
 
     answer: AnswerOut
     report: Report
-    words: WordsOutcome
+    words_outcome: WordsOutcome
     saved_id: uuid.UUID
 
 
@@ -258,7 +258,7 @@ def _log(outcome: str, worked: Worked | None = None) -> None:
             "outcome": outcome,
             "topic": request.topic if request else None,
             "split_by": request.split_by if request else None,
-            "words": worked.words if worked is not None else None,
+            "words": worked.words_outcome if worked is not None else None,
             "compared": request.compare_to is not None if request else None,
         },
     )

@@ -48,7 +48,7 @@ uv run --project backend pytest evals/tests                 # test the eval code
 | `eval_world.py` | The test database for golden mode: Docker, migrations, seed |
 | `play.py` | Plays one case on the real Agent; reads what happened |
 | `assistant_eval.py` | The exam for the Owner Assistant (Stories 10.1 and 10.2) |
-| `datasets/assistant.json` | Its 15 questions and the exact answers |
+| `datasets/assistant.json` | Its 17 questions and the exact answers |
 
 ## Golden Dataset (Story 7.1)
 
