@@ -14,9 +14,9 @@ BLANKS = {
 }
 
 
-def test_reply_prompt_is_v10():
+def test_reply_prompt_is_v11():
     # Behaviour: a changed prompt is a new file, so each trace names the prompt that made it (AR-17).
-    assert REPLY_PROMPT.version == "reply.v10"
+    assert REPLY_PROMPT.version == "reply.v11"
 
 
 def test_render_fills_every_blank():
@@ -88,6 +88,33 @@ def test_price_question_and_goodbye_are_not_a_handoff():
     [hand_off] = [tool for tool in TOOLS if tool.name == "hand_off"]
     reason = hand_off.parameters["properties"]["reason"]["description"]
     assert "never a price question or a goodbye" in reason
+
+
+def test_price_question_is_answered_in_the_chat():
+    # Regression (error discovery, 2027-01-02): "what does it cost?" got "the team will tell you", but
+    # the Price shows in this chat once the details are saved. The Facts rule taught the AI that.
+    text = REPLY_PROMPT.template
+    facts = text[text.index("Facts:") : text.index("What you know about this Business:")]
+    assert "If the Customer asks for a date, a time, or a promise, say that the team will confirm it soon." in facts
+    assert "Never say that the team will tell or confirm the Price" in facts
+    collect = text[text.index("At step collect:") : text.index("At step price:")]
+    assert "the Price shows in this chat after the missing details are saved" in collect
+    assert "Do not offer the team for this." in collect
+
+
+def test_asking_what_a_service_costs_names_the_service():
+    # Regression (error discovery, 2027-01-02): "how much does an AC gas refill cost?" names the Service.
+    # The AI did not save it and asked "AC service or AC gas refill?", so the Price never came.
+    assert "Asking what a Service costs also names it." in REPLY_PROMPT.template
+
+
+def test_price_step_does_not_tell_the_customer_to_wait():
+    # Regression (error discovery, 2027-01-02): the Accept button was on screen, but the reply said
+    # "the team will give you more information soon". A discount is still a question for the team.
+    text = REPLY_PROMPT.template
+    price = text[text.index("At step price:") : text.index("At step slot:")]
+    assert "Do not say that the team will contact them or send more information" in price
+    assert "asks for a lower price" in price and "offer to connect them to the team" in price
 
 
 def test_unknown_questions_offer_a_handoff():
