@@ -135,7 +135,26 @@ Model `gpt-6-luna`, temperature 0.0, prompt `reply.v6`, dataset `ae9b6b2029ec` (
 | **SM-2** correct bookings | 0.47 (target 0.90): **NOT MET** |
 | **SM-5** language match | 0.97 (target 0.95): **MET** |
 
-### The current baseline (2026-12-21, issue #114)
+### The current baseline (2027-01-02, doubled text)
+
+Prompt `reply.v10`, same model, temperature and dataset. The old baseline was from `reply.v8`, so 5 more cases could fail before the nightly run turned red.
+
+| Check | Score |
+|---|---|
+| detail_extraction | 0.97 |
+| correct_result_and_service | 0.90 |
+| no_invented_price_or_slot | 1.00 |
+| no_request_without_accepted_price | 1.00 |
+| language_match | 1.00 |
+| no_repeated_text | 1.00 |
+| **SM-2** correct bookings | 0.87 (target 0.90): **NOT MET** |
+| **SM-5** language match | 1.00 (target 0.95): **MET** |
+
+Noise: two nightly runs on `reply.v10` (2026-12-31 and 2027-01-02) gave `detail_extraction` 0.93 and 0.93, and `correct_result_and_service` 0.90 and 0.87. Both would pass this baseline.
+
+`no_repeated_text` is new: `gpt-6-luna` sometimes writes its whole answer twice in one message. The adapter now keeps one copy.
+
+### The baseline before it (2026-12-21, issue #114)
 
 Prompt `reply.v8` (a Service the Customer names is saved at once), same model, temperature and dataset.
 
@@ -189,7 +208,9 @@ uv run --project backend python -m evals.runner --smoke
 
 The first smoke baseline (2026-12-15, `gpt-6-luna`, temperature 0, prompt `reply.v6`, smoke dataset `07432a43c8cd`): `detail_extraction` 1.00, `correct_result_and_service` 0.65, both hard-zero checks 1.00, `language_match` 0.95.
 
-The current smoke baseline (2026-12-21, issue #114, prompt `reply.v8`, same dataset): `detail_extraction` 1.00, `correct_result_and_service` 0.90, both hard-zero checks 1.00, `language_match` 1.00. The only failed case is `solo-ac-service-en-discount-accepts` (both runs): the Agent hands off when the Customer asks for a discount. That bug is older than v8 (it failed on every v6 and v7 run).
+The current smoke baseline (2027-01-02, prompt `reply.v10`, same dataset): every check 1.00. The last 6 pull request runs on `reply.v10` also scored 1.00.
+
+The smoke baseline before it (2026-12-21, issue #114, prompt `reply.v8`, same dataset): `detail_extraction` 1.00, `correct_result_and_service` 0.90, both hard-zero checks 1.00, `language_match` 1.00. The only failed case is `solo-ac-service-en-discount-accepts` (both runs): the Agent hands off when the Customer asks for a discount. That bug is older than v8 (it failed on every v6 and v7 run).
 
 - **Read a failed case**: the run page keeps the result file as the artifact `eval-smoke-result` (`eval-full-result` for the nightly run), pass or fail, for 14 days. Each case (`id#run`) holds its `checks`, `result`, `missed_taps` and the real `chat`. Put the chat next to the case file in `datasets/golden/`: count the lines from 0 to find the message a missed tap points at, and read what the Agent said just before it.
 
