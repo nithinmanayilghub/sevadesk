@@ -116,6 +116,6 @@ development_status:
   # P2, second part (PRD 7.2)
   epic-10: in-progress
   10-1-an-owner-asks-a-question-and-gets-exact-numbers: done
-  10-2-answers-in-words-saved-with-follow-ups: backlog
+  10-2-answers-in-words-saved-with-follow-ups: done
   10-3-ask-about-one-customer: backlog
   epic-10-retrospective: optional
