@@ -1,4 +1,4 @@
-# Tests for evals/play.py and evals/eval_world.py (Story 7.2): a Golden case played through the
+# Tests for evals/engine/play.py and evals/engine/world.py (Story 7.2): a Golden case played through the
 # REAL agent loop (reply.answer, the worker's job body) on a seeded test database. Needs Docker.
 from sqlalchemy.orm import Session
 
@@ -6,9 +6,9 @@ from app.core.db import get_engine
 from app.core.tenancy import tenant_scope
 from app.modules.bookings import service as bookings_service
 from app.modules.inbox.schemas import ActionChip
-from evals.golden import GoldenCase
-from evals.golden_checks import GOLDEN_CHECKS, actual_result
-from evals.play import play_case
+from evals.engine.golden_cases import GoldenCase
+from evals.engine.golden_checks import GOLDEN_CHECKS, actual_result
+from evals.engine.play import play_case
 from evals.tests.script_ai import ScriptAI
 
 DETAILS = {"name": "Asha Verma", "phone": "9876500001", "address": "12 MG Road", "problem": "AC not cooling"}

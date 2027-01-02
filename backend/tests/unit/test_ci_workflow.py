@@ -276,7 +276,7 @@ def test_ci_skips_the_slow_jobs_only_for_docs_only_prs():
 def test_ci_runs_the_assistant_eval_on_every_pull_request():
     eval_job = _job_block("eval")
     step = eval_job[eval_job.index("name: Run the Owner Assistant questions") :].split("- name:", 1)[0]
-    assert "run: uv run --project backend python -m evals.assistant_eval" in step
+    assert "run: uv run --project backend python -m evals.run_assistant_eval" in step
     assert "if: github.event_name == 'pull_request'" in step
     assert "head.repo.full_name == github.repository" in step
     assert "AI_MODEL: gpt-6-luna" in step

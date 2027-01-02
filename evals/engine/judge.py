@@ -28,9 +28,9 @@ from deepeval.test_case import ConversationalTestCase, MultiTurnParams  # noqa: 
 from deepeval.test_case import Turn as DeepEvalTurn  # noqa: E402
 
 from app.modules.agent.ai import AIModel, Turn  # noqa: E402
-from evals.budget import BudgetMeter  # noqa: E402
-from evals.golden import GoldenCase  # noqa: E402
-from evals.golden_checks import Transcript  # noqa: E402
+from evals.engine.budget import BudgetMeter  # noqa: E402
+from evals.engine.golden_cases import GoldenCase  # noqa: E402
+from evals.engine.golden_checks import Transcript  # noqa: E402
 
 # A judge answer is a small JSON object; this is plenty, and still a limit.
 JUDGE_TIMEOUT_SECONDS = 60.0

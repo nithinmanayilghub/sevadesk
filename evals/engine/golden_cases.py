@@ -11,9 +11,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 
-from evals.eval_businesses import EVAL_BUSINESSES
+from evals.engine.businesses import EVAL_BUSINESSES
 
-EVALS_DIR = Path(__file__).resolve().parent
+EVALS_DIR = Path(__file__).resolve().parents[1]
 GOLDEN_DIR = EVALS_DIR / "datasets" / "golden"
 
 BusinessKey = Literal["solo", "team", "full"]  # full = never has a free time (no_free_slot only)
@@ -190,7 +190,7 @@ def reviewed_cases(folder: Path = GOLDEN_DIR) -> list[GoldenCase]:
 
 # The smoke set (Story 7.4, AR-18): a few reviewed cases that CI plays on every pull request. The full
 # set is too slow and costly for every PR; it runs nightly or on demand instead.
-SMOKE_FILE = EVALS_DIR / "datasets" / "smoke.json"
+SMOKE_FILE = EVALS_DIR / "datasets" / "golden_smoke.json"
 
 
 def smoke_cases(reviewed: list[GoldenCase], path: Path = SMOKE_FILE) -> list[GoldenCase]:

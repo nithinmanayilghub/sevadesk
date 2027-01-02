@@ -1,7 +1,7 @@
-# Unit tests for evals/scoring.py: turning check results into scores and comparing with the baseline.
+# Unit tests for evals/engine/scoring.py: turning check results into scores and comparing with the baseline.
 import pytest
 
-from evals.scoring import compare_to_baseline, hard_zero_failures, score_checks
+from evals.engine.scoring import compare_to_baseline, hard_zero_failures, score_checks
 
 
 def test_score_checks_fraction():

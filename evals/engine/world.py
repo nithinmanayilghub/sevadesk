@@ -25,9 +25,9 @@ from app.core.redis_client import get_redis
 from app.core.settings import get_settings
 from app.modules.agent.ai import get_ai
 from app.modules.demo.seed import SeededBusiness, seed_business
-from evals.eval_businesses import EVAL_BUSINESSES
+from evals.engine.businesses import EVAL_BUSINESSES
 
-ALEMBIC_INI = Path(__file__).resolve().parents[1] / "backend" / "alembic.ini"
+ALEMBIC_INI = Path(__file__).resolve().parents[2] / "backend" / "alembic.ini"
 # The same images as the backend integration tests.
 POSTGRES_IMAGE = "postgres:18"
 VALKEY_IMAGE = "valkey/valkey:9.0"

@@ -4,7 +4,7 @@ source = evals
 # judge.py needs deepeval, which CI never installs (it is added only for judge runs).
 omit =
     evals/tests/*
-    evals/judge.py
+    evals/engine/judge.py
 
 [report]
 fail_under = 80

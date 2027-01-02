@@ -1,5 +1,5 @@
 # The eval command (Story 7.2; the only mode since Story 7.4 removed the P0 placeholder).
-# Run from the repo root:  uv run --project backend python -m evals.runner
+# Run from the repo root:  uv run --project backend python -m evals.run_agent_eval
 # Plays every REVIEWED Golden case through the real agent loop on a fresh, seeded test database
 # (eval_world, play), scores the 6 code checks (golden_checks), and fails on:
 #   - a hard-zero check below 1.00 (an invented Price or time, a request without an accepted Price);
@@ -22,9 +22,17 @@ from time import sleep
 from app.core.telemetry import setup_logging
 from app.modules.agent.ai import AIConfigError, AIFailed, AIModel, get_ai
 from app.modules.agent.prompts import REPLY_PROMPT
-from evals.eval_world import World, eval_world
-from evals.golden import GOLDEN_DIR, SMOKE_FILE, BadCase, GoldenCase, dataset_version, reviewed_cases, smoke_cases
-from evals.golden_checks import (
+from app.modules.agent.tools import handoff_reason
+from evals.engine.golden_cases import (
+    GOLDEN_DIR,
+    SMOKE_FILE,
+    BadCase,
+    GoldenCase,
+    dataset_version,
+    reviewed_cases,
+    smoke_cases,
+)
+from evals.engine.golden_checks import (
     GOLDEN_CHECKS,
     HARD_ZERO_CHECKS,
     Transcript,
@@ -32,8 +40,9 @@ from evals.golden_checks import (
     language_counts,
     success_measures,
 )
-from evals.play import play_case
-from evals.scoring import compare_to_baseline, hard_zero_failures, score_checks
+from evals.engine.play import play_case
+from evals.engine.scoring import compare_to_baseline, hard_zero_failures, score_checks
+from evals.engine.world import World, eval_world
 
 EVALS_DIR = Path(__file__).resolve().parent
 GOLDEN_NAME_WIDTH = 35  # column width for check names in the printed table
@@ -122,32 +131,38 @@ def run_golden(
     return checks, outcomes
 
 
-class _FailureLog:
-    """The AI, passed through unchanged, but every AIFailed reason it raises is noted in `reasons`.
+class _AILog:
+    """The AI, passed through unchanged, but every AIFailed reason it raises is noted in `reasons`,
+    and the reason of every hand_off it asks for in `handoff_reasons` (to read WHY a chat went to a person).
     It is the innermost layer: the agent's metering and tracing wrap it, so it sees the raw error."""
 
     def __init__(self, ai: AIModel):
         self._ai = ai
         self.reasons: list[str] = []
+        self.handoff_reasons: list[str] = []
 
     def __getattr__(self, name: str):
         return getattr(self._ai, name)  # model_id, temperature, ...: the real AI's
 
     def reply(self, *args, **kwargs):
         try:
-            return self._ai.reply(*args, **kwargs)
+            answer = self._ai.reply(*args, **kwargs)
         except AIFailed as error:
             self.reasons.append(str(error))
             raise
+        if answer.tool_call is not None and answer.tool_call.name == "hand_off":
+            self.handoff_reasons.append(handoff_reason(answer.tool_call))
+        return answer
 
 
 def _play(world: World, case: GoldenCase, ai: AIModel, index: int) -> tuple[dict[str, bool], dict]:
     """Play the case once and check it. An "error" caused ONLY by provider errors gets the result
     "provider_unavailable": it says nothing about the Agent's quality (#124)."""
-    log = _FailureLog(ai)
+    log = _AILog(ai)
     checks, outcome = _check(case, play_case(world, case, log, index))
     if outcome["result"] == "error" and log.reasons and set(log.reasons) <= PROVIDER_ERRORS:
         outcome["result"] = "provider_unavailable"
+    outcome["handoff_reasons"] = log.handoff_reasons
     return checks, outcome
 
 
@@ -159,6 +174,7 @@ def _check(case: GoldenCase, transcript: Transcript) -> tuple[dict[str, bool], d
         {
             "result": actual_result(transcript),
             "missed_taps": list(transcript.missed_taps),
+            "service": transcript.service,  # the Service that was saved: a wrong one means a wrong Price
             "replies": replies,  # for SM-5, which counts replies, not cases
             "replies_in_language": in_language,
             # The real chat (Customer and Agent lines in order), to read WHY a case failed. Fake eval
@@ -198,7 +214,7 @@ def _main_golden(args: argparse.Namespace, ai: AIModel | None, world: World | No
     # The smoke set has its own baseline and result: its 10 cases score differently from the full 30.
     run_name = "golden_smoke" if args.smoke else "golden"  # file names
     dataset = "golden-smoke" if args.smoke else "golden"  # the case set, stored in results and baselines
-    baseline_path = args.baseline or EVALS_DIR / f"{run_name}_baseline.json"
+    baseline_path = args.baseline or EVALS_DIR / "baselines" / f"{run_name}.json"
     out = args.out or EVALS_DIR / "results" / f"{run_name}.json"
     repeats = SMOKE_REPEATS if args.smoke else 1
     # 1. The cases, before anything slow: a broken or empty dataset costs nothing.

@@ -1,10 +1,10 @@
-# Tests for evals/golden.py: the Golden case format (Story 7.1, FR-30).
+# Tests for evals/engine/golden_cases.py: the Golden case format (Story 7.1, FR-30).
 import json
 
 import pytest
 from pydantic import ValidationError
 
-from evals.golden import (
+from evals.engine.golden_cases import (
     BadCase,
     GoldenCase,
     ScenarioCard,
@@ -344,7 +344,7 @@ def reviewed(*ids: str) -> list[GoldenCase]:
 
 
 def smoke_file(tmp_path, ids) -> object:
-    path = tmp_path / "smoke.json"
+    path = tmp_path / "golden_smoke.json"
     path.write_text(json.dumps({"cases": ids}), encoding="utf-8")
     return path
 
@@ -375,13 +375,13 @@ def test_smoke_list_empty_refused(tmp_path):
 
 
 def test_repo_smoke_file_is_valid():
-    # Behaviour: the committed smoke.json names 10 reviewed cases of the committed Golden set.
+    # Behaviour: the committed golden_smoke.json names 10 reviewed cases of the committed Golden set.
     assert len(smoke_cases(reviewed_cases())) == 10
 
 
 def test_smoke_file_broken_refused(tmp_path):
     # Behaviour: a smoke file that is not valid JSON is bad input naming the file, never a crash.
-    path = tmp_path / "smoke.json"
+    path = tmp_path / "golden_smoke.json"
     path.write_text("{not json", encoding="utf-8")
-    with pytest.raises(BadCase, match="smoke.json"):
+    with pytest.raises(BadCase, match="golden_smoke.json"):
         smoke_cases(reviewed("a-one"), path)

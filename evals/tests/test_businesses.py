@@ -1,6 +1,6 @@
-# Tests for evals/eval_businesses.py: the eval-only Businesses (Story 7.3).
+# Tests for evals/engine/businesses.py: the eval-only Businesses (Story 7.3).
 from app.modules.demo.data import SEED_BUSINESSES
-from evals.eval_businesses import EVAL_BUSINESSES
+from evals.engine.businesses import EVAL_BUSINESSES
 
 
 def test_evals_add_full_to_the_demo_businesses():

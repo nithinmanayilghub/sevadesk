@@ -19,6 +19,9 @@ node_modules/
 
 # Eval run results (outputs, not source)
 evals/results/
+# The chat review page: saved chats and personal notes stay local
+evals/review/records.json
+evals/review/notes.json
 # DeepEval writes local settings and key files here (Story 7.4 judge runs)
 .deepeval/
 

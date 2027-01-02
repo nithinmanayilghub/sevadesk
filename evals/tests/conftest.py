@@ -5,7 +5,7 @@ import importlib.util
 
 import pytest
 
-from evals.eval_world import eval_world
+from evals.engine.world import eval_world
 
 
 @pytest.fixture(scope="session")

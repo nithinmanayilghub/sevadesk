@@ -14,9 +14,9 @@ BLANKS = {
 }
 
 
-def test_reply_prompt_is_v10():
+def test_reply_prompt_is_v11():
     # Behaviour: a changed prompt is a new file, so each trace names the prompt that made it (AR-17).
-    assert REPLY_PROMPT.version == "reply.v10"
+    assert REPLY_PROMPT.version == "reply.v11"
 
 
 def test_render_fills_every_blank():
@@ -88,6 +88,16 @@ def test_price_question_and_goodbye_are_not_a_handoff():
     [hand_off] = [tool for tool in TOOLS if tool.name == "hand_off"]
     reason = hand_off.parameters["properties"]["reason"]["description"]
     assert "never a price question or a goodbye" in reason
+
+
+def test_price_question_is_answered_in_the_chat():
+    # Regression (error discovery, 2027-01-02): "what does it cost?" got "the team will tell you", but
+    # the Price shows in this chat once the details are saved. Only step collect changes: wider rules
+    # made the AI send discount questions straight to the team (9 of 12 in three eval runs).
+    text = REPLY_PROMPT.template
+    collect = text[text.index("At step collect:") : text.index("At step price:")]
+    assert "the Price shows in this chat after the missing details are saved" in collect
+    assert "do not say that the team will tell them the Price" in collect
 
 
 def test_unknown_questions_offer_a_handoff():

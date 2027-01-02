@@ -17,12 +17,12 @@ pytest.importorskip("deepeval")  # CI has no deepeval: skip at import, before th
 
 from app.modules.agent.ai import get_ai  # noqa: E402
 from app.modules.agent.prompts import REPLY_PROMPT  # noqa: E402
-from evals import judge  # noqa: E402
-from evals.budget import BudgetMeter, BudgetSpent, MeteredAI, budget_from_env  # noqa: E402
-from evals.golden import dataset_version, reviewed_cases  # noqa: E402
-from evals.golden_checks import GOLDEN_CHECKS  # noqa: E402
-from evals.play import play_case  # noqa: E402
-from evals.runner import EVALS_DIR, _ai_env_problem  # noqa: E402
+from evals.engine import judge  # noqa: E402
+from evals.engine.budget import BudgetMeter, BudgetSpent, MeteredAI, budget_from_env  # noqa: E402
+from evals.engine.golden_cases import dataset_version, reviewed_cases  # noqa: E402
+from evals.engine.golden_checks import GOLDEN_CHECKS  # noqa: E402
+from evals.engine.play import play_case  # noqa: E402
+from evals.run_agent_eval import EVALS_DIR, _ai_env_problem  # noqa: E402
 
 METRICS = ("tone", "turn_relevancy", "role_adherence", "knowledge_retention")
 

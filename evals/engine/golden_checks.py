@@ -22,8 +22,8 @@ from app.modules.agent.guardrails import check_reply
 from app.modules.agent.settle import NO_OTHER_SLOT_TEXT, SLOT_TAKEN_TEXT
 from app.modules.inbox.agent_chat import AGENT_FALLBACK_TEXT
 from app.modules.inbox.schemas import ActionChip, ChatAction, MessageOut, SlotChip
-from evals.eval_businesses import EVAL_BUSINESSES
-from evals.golden import ExpectedDetails, GoldenCase
+from evals.engine.businesses import EVAL_BUSINESSES
+from evals.engine.golden_cases import ExpectedDetails, GoldenCase
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,7 @@ class Request:
 
 @dataclass(frozen=True)
 class Transcript:
-    """What the database held after the runner played one case (evals/play.py builds it)."""
+    """What the database held after the runner played one case (evals/engine/play.py builds it)."""
 
     agent_messages: tuple[MessageOut, ...]  # author "agent" only, in order
     system_texts: tuple[str, ...]  # bodies of "system" Messages (fallback and Handoff copy)

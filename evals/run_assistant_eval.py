@@ -1,5 +1,5 @@
 # The exam for the Owner Assistant (Stories 10.1 and 10.2, FR-35 to FR-37).
-# Run from the repo root:  uv run --project backend python -m evals.assistant_eval
+# Run from the repo root:  uv run --project backend python -m evals.run_assistant_eval
 #
 #   question -> the real AI fills in the form -> our code counts -> compare with the expected answer
 #                                              -> the AI writes it in words -> check each number in the text
@@ -17,7 +17,7 @@
 # The numbers can be exact because nothing moves: the clock stands still (NOW), and each run makes
 # its own fresh Business with the same jobs and chats (BOOKINGS, CHATS).
 #
-# Exit codes, the same as evals/runner.py: 0 = pass, 1 = a wrong answer, 2 = bad input,
+# Exit codes, the same as evals/run_agent_eval.py: 0 = pass, 1 = a wrong answer, 2 = bad input,
 # 3 = the AI was not available (run it again).
 # It needs Docker and AI_PROVIDER / AI_MODEL (and the provider's key) in the env.
 import argparse
@@ -58,8 +58,8 @@ from app.modules.business import service as business_service
 from app.modules.demo.data import TEAM
 from app.modules.demo.seed import SeededBusiness, seed_business
 from app.modules.inbox.models import Conversation, Customer, VisitorToken
-from evals.eval_world import World, eval_world
-from evals.runner import EVALS_DIR, REPLAY_WAITS, BadInput, _ai_env_problem, load_json
+from evals.engine.world import World, eval_world
+from evals.run_agent_eval import EVALS_DIR, REPLAY_WAITS, BadInput, _ai_env_problem, load_json
 
 DATASET = EVALS_DIR / "datasets" / "assistant.json"
 
@@ -407,7 +407,7 @@ def _run(cases: list[Case], shop: Shop, ai: AIModel, out: Path) -> int:
 
 
 if __name__ == "__main__":
-    # The same log format as evals/runner.py; warnings only, because the lines above are the report.
+    # The same log format as evals/run_agent_eval.py; warnings only, because the lines above are the report.
     setup_logging()
     logging.getLogger().setLevel(logging.WARNING)
     raise SystemExit(main())
