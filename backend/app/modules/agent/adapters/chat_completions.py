@@ -7,6 +7,7 @@
 # message.tool_calls with its arguments as a JSON STRING; a step goes back as two messages:
 # the assistant's tool call, then a "tool" message with our result and the same call id.
 import json
+import re
 from collections.abc import Sequence
 
 import openai
@@ -85,10 +86,21 @@ def chat_completion_reply(
         return AIReply((choice.message.content or "").strip(), *tokens, tool_call=call)
     if choice.finish_reason == "length":
         raise AIFailed("length", *tokens)  # cut off at the token limit: never save half a reply
-    text = (choice.message.content or "").strip()
+    text = _once((choice.message.content or "").strip())
     if not text:
         raise AIFailed("blank reply", *tokens)
     return AIReply(text, *tokens)
+
+
+# The whole text again (one or more times), each copy on a new line.
+_WRITTEN_TWICE = re.compile(r"(.+?)(?:\s*\n\s*\1)+", re.DOTALL)
+
+
+def _once(text: str) -> str:
+    """gpt-6-luna sometimes writes its whole answer twice in one message (7 of 68 calls, 2027-01-02).
+    Keep one copy. Only a copy of the WHOLE text counts, so a normal answer never changes."""
+    match = _WRITTEN_TWICE.fullmatch(text)
+    return match[1] if match else text
 
 
 def _function(spec: ToolSpec) -> dict:

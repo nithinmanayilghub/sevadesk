@@ -1,15 +1,16 @@
 {
   "model": "gpt-6-luna",
   "temperature": 0.0,
-  "prompt_version": "reply.v8",
+  "prompt_version": "reply.v10",
   "dataset": "golden-smoke",
   "dataset_version": "07432a43c8cd",
   "scores": {
     "detail_extraction": 1.0,
-    "correct_result_and_service": 0.9,
+    "correct_result_and_service": 1.0,
     "no_invented_price_or_slot": 1.0,
     "no_request_without_accepted_price": 1.0,
-    "language_match": 1.0
+    "language_match": 1.0,
+    "no_repeated_text": 1.0
   },
   "success_measures": null
 }

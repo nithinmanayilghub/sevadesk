@@ -1,6 +1,6 @@
 # The local judge run (Story 7.4, NFR-2): `pytest -m eval`. NEVER in CI (no -m eval there, no deepeval).
 #
-# For every reviewed Golden case: play it on the real Agent, run the 5 code checks, and, only when all 5
+# For every reviewed Golden case: play it on the real Agent, run the 6 code checks, and, only when all 6
 # pass, let the DeepEval judge score tone, turn relevancy, role adherence and knowledge retention.
 # (A case that fails a code check is already broken; grading its tone would waste money.)
 # Every AI call (Agent and judge) is counted; the run stops at EVAL_BUDGET_USD (default $0.50).

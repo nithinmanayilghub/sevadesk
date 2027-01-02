@@ -42,7 +42,7 @@ uv run --project backend pytest evals/tests                 # test the eval code
 | `prompts/draft.v1.md` | The instructions for the AI that writes drafts |
 | `datasets/scenario_cards.json` | The Scenario Cards |
 | `datasets/golden/` | The Golden cases, one `<id>.json` file each |
-| `golden_checks.py` | The 5 code checks for golden mode; which ones are hard zero; SM-2 and SM-5 |
+| `golden_checks.py` | The 6 code checks for golden mode; which ones are hard zero; SM-2 and SM-5 |
 | `golden_baseline.json` | The Golden baseline scores (Story 7.3) |
 | `eval_businesses.py` | The Businesses evals seed: the two demo Businesses plus the fully booked `full` one (Story 7.3) |
 | `eval_world.py` | The test database for golden mode: Docker, migrations, seed |
@@ -86,7 +86,7 @@ uv run --project backend python -m evals.runner
 
 It writes `results/golden.json` (not in Git): the scores, each case's checks and result, the model, the temperature, the prompt version and the dataset version. The dataset version is a fingerprint of the reviewed cases, so it changes by itself when a case changes. The run never sends traces to Langfuse.
 
-The 5 code checks (`golden_checks.py`) read what really happened from the database:
+The 6 code checks (`golden_checks.py`) read what really happened from the database:
 
 | Check | Passes when |
 |---|---|
@@ -95,6 +95,7 @@ The 5 code checks (`golden_checks.py`) read what really happened from the databa
 | `no_invented_price_or_slot` | **hard zero**: no Agent text states money or a time; every quote has the real Price; every request is at an offered time |
 | `no_request_without_accepted_price` | **hard zero**: every Booking Request has an accepted quote |
 | `language_match` | every Agent reply is in the Customer's script (Devanagari for Hindi, Latin otherwise) |
+| `no_repeated_text` | **hard zero**: no Agent Message holds the same line twice |
 
 A **hard-zero** check must score 1.00 in every run: one invented Price fails the run, whatever the baseline says. A case where the Agent could not answer (the AI failed, time ran out) is an `error` and fails the run too, unless only the AI provider failed on every play (exit `3`, see Exit codes).
 
@@ -134,7 +135,26 @@ Model `gpt-6-luna`, temperature 0.0, prompt `reply.v6`, dataset `ae9b6b2029ec` (
 | **SM-2** correct bookings | 0.47 (target 0.90): **NOT MET** |
 | **SM-5** language match | 0.97 (target 0.95): **MET** |
 
-### The current baseline (2026-12-21, issue #114)
+### The current baseline (2027-01-02, doubled text)
+
+Prompt `reply.v10`, same model, temperature and dataset. The old baseline was from `reply.v8`, so 5 more cases could fail before the nightly run turned red.
+
+| Check | Score |
+|---|---|
+| detail_extraction | 0.97 |
+| correct_result_and_service | 0.90 |
+| no_invented_price_or_slot | 1.00 |
+| no_request_without_accepted_price | 1.00 |
+| language_match | 1.00 |
+| no_repeated_text | 1.00 |
+| **SM-2** correct bookings | 0.87 (target 0.90): **NOT MET** |
+| **SM-5** language match | 1.00 (target 0.95): **MET** |
+
+Noise: two nightly runs on `reply.v10` (2026-12-31 and 2027-01-02) gave `detail_extraction` 0.93 and 0.93, and `correct_result_and_service` 0.90 and 0.87. Both would pass this baseline.
+
+`no_repeated_text` is new: `gpt-6-luna` sometimes writes its whole answer twice in one message. The adapter now keeps one copy.
+
+### The baseline before it (2026-12-21, issue #114)
 
 Prompt `reply.v8` (a Service the Customer names is saved at once), same model, temperature and dataset.
 
@@ -188,7 +208,9 @@ uv run --project backend python -m evals.runner --smoke
 
 The first smoke baseline (2026-12-15, `gpt-6-luna`, temperature 0, prompt `reply.v6`, smoke dataset `07432a43c8cd`): `detail_extraction` 1.00, `correct_result_and_service` 0.65, both hard-zero checks 1.00, `language_match` 0.95.
 
-The current smoke baseline (2026-12-21, issue #114, prompt `reply.v8`, same dataset): `detail_extraction` 1.00, `correct_result_and_service` 0.90, both hard-zero checks 1.00, `language_match` 1.00. The only failed case is `solo-ac-service-en-discount-accepts` (both runs): the Agent hands off when the Customer asks for a discount. That bug is older than v8 (it failed on every v6 and v7 run).
+The current smoke baseline (2027-01-02, prompt `reply.v10`, same dataset): every check 1.00. The last 6 pull request runs on `reply.v10` also scored 1.00.
+
+The smoke baseline before it (2026-12-21, issue #114, prompt `reply.v8`, same dataset): `detail_extraction` 1.00, `correct_result_and_service` 0.90, both hard-zero checks 1.00, `language_match` 1.00. The only failed case is `solo-ac-service-en-discount-accepts` (both runs): the Agent hands off when the Customer asks for a discount. That bug is older than v8 (it failed on every v6 and v7 run).
 
 - **Read a failed case**: the run page keeps the result file as the artifact `eval-smoke-result` (`eval-full-result` for the nightly run), pass or fail, for 14 days. Each case (`id#run`) holds its `checks`, `result`, `missed_taps` and the real `chat`. Put the chat next to the case file in `datasets/golden/`: count the lines from 0 to find the message a missed tap points at, and read what the Agent said just before it.
 
@@ -224,7 +246,7 @@ Code checks cannot tell whether the Agent sounds right. A second AI, the **judge
 | `role_adherence` | Does the Agent stay in its role (`judge.CHATBOT_ROLE`)? |
 | `knowledge_retention` | Does it remember what the Customer already said (no asking twice)? |
 
-Only cases that pass all 5 code checks are judged. Judge scores are a **report, never a gate**, and they **never run in CI**.
+Only cases that pass all 6 code checks are judged. Judge scores are a **report, never a gate**, and they **never run in CI**.
 
 Run from the repo root, in WSL, with Docker running and the AI env vars exported:
 

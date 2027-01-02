@@ -296,7 +296,7 @@ Normal tests check code. **Evals** check the AI's *behaviour*. A prompt change c
 ```mermaid
 flowchart LR
     GC["30 Golden cases<br/>real-looking chats<br/>EN · HI · Hinglish"] --> PLAY["Play each case through<br/>the REAL Agent<br/>on a fresh database"]
-    PLAY --> CHK["5 code checks"]
+    PLAY --> CHK["6 code checks"]
     CHK --> CMP{"Compare to<br/>baseline"}
     CMP -->|"pass"| OK[Merge allowed]
     CMP -->|"drop > 0.05, or<br/>any hard-zero failure"| NO[Merge blocked]
@@ -309,6 +309,7 @@ flowchart LR
 | `no_invented_price_or_slot` | Did the AI ever invent a price or a time? | **yes (hard zero)** |
 | `no_request_without_accepted_price` | Was a booking sent before the price was accepted? | **yes (hard zero)** |
 | `language_match` | Did each reply use the customer's language and script? | no |
+| `no_repeated_text` | Did one message say the same line twice? | **yes (hard zero)** |
 
 - **On every pull request:** a smoke set (10 cases, each played twice) runs in CI.
 - **Every night:** the full set of 30 cases.

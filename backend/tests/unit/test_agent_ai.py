@@ -507,6 +507,30 @@ def test_openai_blank_cut_off_or_api_error_fails(env, completions):
         _openai(completions).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
 
 
+@pytest.mark.parametrize(
+    ("raw", "kept"),
+    [
+        # Seen on gpt-6-luna (2027-01-02): one answer holds the same text twice, with a line break between.
+        (
+            "The team can answer that. Shall I ask?\nThe team can answer that. Shall I ask?",
+            "The team can answer that. Shall I ask?",
+        ),
+        ("नमस्ते! टीम बता सकती है।\n\nनमस्ते! टीम बता सकती है।\n\nनमस्ते! टीम बता सकती है।", "नमस्ते! टीम बता सकती है।"),
+        (
+            "Thanks, Riya.\nWhat is your address?\nThanks, Riya.\nWhat is your address?",
+            "Thanks, Riya.\nWhat is your address?",
+        ),
+        # Not the whole text twice: kept as it is.
+        ("Thanks, Riya.\nWhat is your address?", "Thanks, Riya.\nWhat is your address?"),
+        ("Thanks. Thanks.", "Thanks. Thanks."),
+        ("Thanks.\nThanks. What is your address?", "Thanks.\nThanks. What is your address?"),
+    ],
+)
+def test_openai_answer_written_twice_is_kept_once(env, raw, kept):
+    reply = _openai(StubCompletions(raw)).reply("system", [Turn("customer", "hi")], timeout_seconds=T)
+    assert reply.text == kept
+
+
 # ---------------------------------------------------------------- tools over chat completions (story 6.4)
 SAVE = ToolCall("call_1", "save_booking_details", {"address": "Flat 4"})
 
