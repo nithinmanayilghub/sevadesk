@@ -200,7 +200,7 @@ The current smoke baseline (2026-12-21, issue #114, prompt `reply.v8`, same data
 - **The numbers never move**: "now" is always Wednesday 2 December 2026, 12:00 in India, and each run makes a new Business with the jobs in `BOOKINGS` and the chats in `CHATS`. If you change those rows, change the numbers in `assistant.json` too. A test checks that they match.
 - **`"expect": null`** means "the assistant must say that it cannot answer".
 - **`"after": "<case id>"`** marks a follow-up ("And this month?"). It must come right after that case, because the app uses the newest saved answer. Every other case also has an older question before it, and must take nothing from it.
-- **The AI's text is checked too**: each number in it must be a number of the expected answer. The check is separate from the app's own (`check_words.py`), so one bug cannot hide in both.
+- **The AI's text is checked too**: each number in it must be a number of the expected answer. The check is separate from the app's own (`check_words.py`), so one bug cannot hide in both. It reads digits only: number words ("three", "doubled") are checked by the app, and its unit tests (`test_check_words.py`) hold the list.
 - **A missing text is not wrong**: the app shows the plain result when its own check refuses the text. But when fewer than half of the answers have a text, the run fails (or stops with `3` when the AI did not answer).
 - **Exit codes** are the same as above. A failed AI call is tried again after 10, 30 and 60 seconds. If it still fails, the run stops with `3`. A wrong answer is never tried again.
 - **Read a wrong answer**: the run prints the case and the field. `results/assistant.json` holds the full answers (in CI: the artifact `eval-smoke-result`).

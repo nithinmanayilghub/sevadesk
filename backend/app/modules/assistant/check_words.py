@@ -123,11 +123,20 @@ _DAYS = {
 _MONEY_WORD = re.compile(
     _words(
         "earn earns earned earning earnings revenue income profit profits sales turnover paid payment payments "
-        "कमाई कमाया कमाए आय आमदनी मुनाफा राजस्व बिक्री भुगतान kamai kamaya".split()
+        "revenues incomes sale pay paying कमाई कमायी कमाया कमाये कमाए कमा आय आमदनी मुनाफा राजस्व बिक्री भुगतान "
+        "kamai kamayi kamaya kamaye".split()
     )
 )
 # Fine for chats ("You received 3 new chats"), but with an amount they also mean "earned".
-_GOT_MONEY = re.compile(_words(["brought in", *"made got received collected मिले मिला मिली".split()]))
+_GOT_MONEY = re.compile(
+    _words(
+        [
+            "brought in",
+            "took in",
+            *"made got receive received collect collected generate generated मिले मिला मिली प्राप्त वसूल".split(),
+        ]
+    )
+)
 
 
 # ---------------------------------------------------------------- numbers in digits
@@ -170,42 +179,69 @@ def _number_words() -> dict[str, int]:
     for ten, name in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), start=2):
         words[name] = ten * 10
         words |= {f"{name} {small[unit]}": ten * 10 + unit for unit in range(1, 10)}
-    words |= {_plain(word): number for number, spellings in enumerate(_HINDI.split()) for word in spellings.split("/")}
+    words |= {_plain(word): number for number, spellings in enumerate(_HINDI.split()) for word in _spellings(spellings)}
     # Not "ek" and "do": "do" is an English word.
     hinglish = {"teen": 3, "char": 4, "chaar": 4, "paanch": 5, "panch": 5, "chhe": 6, "saat": 7, "aath": 8}
     return words | hinglish | {"nau": 9, "das": 10}
 
 
+def _spellings(entry: str) -> set[str]:
+    """The spellings of one entry, and two common short forms of each: "चालिस" for "चालीस", and a
+    word without its dot: "चौतीस" for "चौंतीस". A spelling that is missing would pass unseen."""
+    words = {_plain(word) for word in entry.split("/")}
+    words |= {word.replace("लीस", "लिस") for word in words}
+    return words | {word.replace("\u0902", "") for word in words}
+
+
 # One entry for each number from 0 to 99, in order; "/" between two spellings.
 _HINDI = """
-शून्य एक दो तीन चार पांच छह/छः/छे सात आठ नौ
+शून्य एक दो तीन चार पांच छह/छः/छे/छ सात आठ नौ
 दस ग्यारह बारह तेरह चौदह पंद्रह/पन्द्रह सोलह सत्रह/सतरह अठारह/अट्ठारह उन्नीस
 बीस इक्कीस बाईस/बाइस तेईस/तेइस चौबीस पच्चीस छब्बीस सत्ताईस/सत्ताइस अट्ठाईस/अट्ठाइस/अठाईस उनतीस/उन्तीस
 तीस इकतीस/इकत्तीस बत्तीस तैंतीस/तेंतीस चौंतीस पैंतीस छत्तीस सैंतीस अड़तीस उनतालीस/उन्तालीस
 चालीस इकतालीस बयालीस/बयालिस तैंतालीस/तेंतालीस चौवालीस/चवालीस पैंतालीस छियालीस सैंतालीस अड़तालीस उनचास/उन्चास
 पचास इक्यावन बावन तिरपन/तिरेपन चौवन पचपन छप्पन सत्तावन अट्ठावन/अठावन उनसठ
 साठ इकसठ बासठ तिरसठ/तिरेसठ चौंसठ/चौसठ पैंसठ छियासठ सड़सठ अड़सठ उनहत्तर/उनहतर
-सत्तर इकहत्तर बहत्तर तिहत्तर चौहत्तर पचहत्तर छिहत्तर सतहत्तर अठहत्तर उनासी/उन्यासी
+सत्तर इकहत्तर बहत्तर तिहत्तर चौहत्तर पचहत्तर छिहत्तर सतहत्तर अठहत्तर उनासी/उन्यासी/उन्नासी
 अस्सी इक्यासी बयासी तिरासी चौरासी पचासी छियासी सत्तासी/सतासी अट्ठासी/अठासी नवासी
 नब्बे इक्यानवे/इक्यानबे बानवे/बानबे तिरानवे/तिरानबे चौरानवे/चौरानबे पचानवे/पंचानवे/पचानबे छियानवे/छियानबे सत्तानवे/सत्तानबे अट्ठानवे/अठानवे/अट्ठानबे निन्यानवे/निन्यानबे
 """  # noqa: E501 - one line for each ten, so a missing word is easy to see
 _NUMBER_WORDS = _number_words()
-_NUMBER_WORD = re.compile(_words(_NUMBER_WORDS))
+_NUMBER_WORD = re.compile(
+    rf"(?P<before>{_BEFORE}{_CURRENCY}\s*)?(?P<word>{_words(_NUMBER_WORDS)})(?P<after>\s*{_CURRENCY}{_AFTER})?"
+)
 
 # Too big for the list above, or worked out by the AI.
 _NEVER = re.compile(
     _words(
-        "hundred thousand million billion lakh lakhs crore crores dozen half third quarter double twice triple times "
-        "percent सौ हजार लाख करोड़ अरब दर्जन आधा आधे आधी डेढ़ ढाई सवा साढ़े पौने तिहाई चौथाई गुना दोगुना दोगुने दोगुनी "
+        "hundred hundreds thousand thousands million millions billion billions lakh lakhs crore crores dozen dozens "
+        "half halves halved halving third thirds quarter quarters double doubled doubles doubling twice twofold "
+        "triple tripled triples tripling threefold quadrupled times percent "
+        "सैकड़ा सैकड़ों हजारों लाखों करोड़ों अरबों दर्जनों दुगुना दुगुने दुगुनी दुगना दुगने दुगनी तिगुना तिगुने तिगुनी चौगुना चौगुने चौगुनी "
+        "सौ हजार लाख करोड़ अरब दर्जन आधा आधे आधी डेढ़ ढाई सवा साढ़े पौने तिहाई चौथाई गुना दोगुना दोगुने दोगुनी "
         "प्रतिशत फीसदी sau hazaar hazar".split()
     )
 )
-# "No jobs" says 0. In Hindi the "no" is two words with others between: "कोई काम पूरा नहीं हुआ".
-_NOTHING = re.compile(_words(["no", "none", "nothing"]) + rf"|{_BEFORE}कोई{_AFTER}[^.!?।]*{_BEFORE}नहीं{_AFTER}")
+# "No jobs" says 0, and so does "did not finish any jobs". In Hindi: "कोई काम पूरा नहीं हुआ", "काम नहीं हुए".
+# A "not" alone is fine: "this week is not finished yet".
+_NOTHING = re.compile(
+    "|".join(
+        [
+            _words(["no", "none", "nothing"]),
+            rf"(?:{_BEFORE}not|n['’]t){_AFTER}[^.!?।]*{_BEFORE}any{_AFTER}",
+            rf"{_BEFORE}कोई{_AFTER}[^.!?।]*{_BEFORE}नहीं{_AFTER}",
+            rf"{_BEFORE}(?:काम|बुकिंग|चैट)\s+(?:(?:पूरा|पूरे|पूरी)\s+)?नहीं{_AFTER}",
+        ]
+    )
+)
 
 
 def _has_wrong_number_word(text: str, allowed: Allowed) -> bool:
     if _NEVER.search(text) or (_NOTHING.search(text) and 0 not in allowed.counts):
         return True
-    found = (re.sub(r"[\s-]+", " ", match.group()) for match in _NUMBER_WORD.finditer(text))
-    return any(_NUMBER_WORDS[word] not in allowed.counts for word in found)
+    for match in _NUMBER_WORD.finditer(text):
+        number = _NUMBER_WORDS[re.sub(r"[\s-]+", " ", match["word"])]
+        # "three rupees" is an amount, as "₹3" is: a count of 3 does not excuse it.
+        if number not in (allowed.rupees if match["before"] or match["after"] else allowed.counts):
+            return True
+    return False

@@ -342,6 +342,7 @@ erDiagram
   price_quotes ||--o| bookings : "accepted into"
   customers ||--o{ bookings : books
   memberships ||--o{ bookings : "technician on"
+  memberships ||--o{ saved_answers : asked
 ```
 
 ## Capability → Architecture Map

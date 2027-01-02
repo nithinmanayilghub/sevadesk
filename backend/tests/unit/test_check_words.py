@@ -183,3 +183,81 @@ def test_a_currency_word_inside_another_word_is_not_money():
     assert problem_in("New customers 3 in total.", ALLOWED, "en") is None
     assert problem_in("3 रुके हुए काम।", ALLOWED, "hi") is None
     assert problem_in("Rs3 in total.", ALLOWED, "en") == "number"
+
+
+# ---------------------------------------------------------------- regressions (review of story 10.2)
+# Each of these texts once passed the check.
+
+
+@pytest.mark.parametrize(
+    ("text", "language"),
+    [
+        ("Your total sale was ₹1,499.", "en"),
+        ("Your revenues were ₹1,499.", "en"),
+        ("You generated ₹1,499.", "en"),
+        ("You took in ₹1,499.", "en"),
+        ("आपने 3 काम करके ₹1,499 कमाये।", "hi"),
+        ("कमायी ₹1,499 है।", "hi"),
+        ("आपने ₹1,499 कमा लिए।", "hi"),
+        ("₹1,499 प्राप्त हुए।", "hi"),
+        ("Aapne ₹1,499 kamaye.", "en"),
+    ],
+)
+def test_more_money_words_are_refused(text, language):
+    assert problem_in(text, ALLOWED, language) == "money_word"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Your jobs more than doubled: 3 this week, 2 last week.",
+        "Jobs tripled.",
+        "Jobs halved.",
+        "A threefold rise.",
+        "Hundreds of jobs.",
+        "Thousands of jobs.",
+        "Dozens of jobs.",
+        "The value is three rupees.",  # 3 is a count, not an amount
+        "The value is Rs. three.",
+        "You did not finish any jobs.",
+        "You haven't finished any jobs.",
+        "You haven’t finished any jobs.",
+    ],
+)
+def test_more_number_words_are_refused(text):
+    assert problem_in(text, ALLOWED, "en") == "number"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "काम दुगुने हुए।",
+        "काम दुगना हुआ।",
+        "काम तिगुना हुआ।",
+        "सैकड़ों काम पूरे हुए।",
+        "हज़ारों काम पूरे हुए।",
+        "लाखों काम पूरे हुए।",
+        "चालिस काम पूरे हुए।",
+        "चौतीस काम पूरे हुए।",
+        "छियालिस काम पूरे हुए।",
+        "उन्नासी काम पूरे हुए।",
+        "छ काम पूरे हुए।",
+        "छ: काम पूरे हुए।",
+        "कीमत तीन रुपये है।",
+        "इस हफ़्ते काम नहीं हुए।",
+        "इस हफ़्ते काम पूरे नहीं हुए।",
+    ],
+)
+def test_more_hindi_number_words_are_refused(text):
+    assert problem_in(text, ALLOWED, "hi") == "number"
+
+
+def test_the_new_rules_keep_right_texts():
+    # "not" alone does not say 0: the facts themselves say "not finished yet".
+    assert problem_in("This week is not finished yet. You finished 3 jobs.", ALLOWED, "en") is None
+    assert problem_in("यह हफ़्ता अभी पूरा नहीं हुआ। तीन काम पूरे हुए।", ALLOWED, "hi") is None
+    # An amount in words is fine when it is an amount of the result.
+    five = Allowed(counts=frozenset({3}), rupees=frozenset({Decimal(50)}))
+    assert problem_in("3 jobs, worth fifty rupees.", five, "en") is None
+    zero = Allowed(counts=frozenset({0}))
+    assert problem_in("You did not finish any jobs.", zero, "en") is None
